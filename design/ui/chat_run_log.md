@@ -1,8 +1,8 @@
-# Raw log tab
+# Chat run log
 
-The raw log tab shows an item chat's wire log in the page: every entry the harness recorded at the
+The chat run log — the raw log tab, as the page captions it — shows an item chat's wire log in the page: every entry the harness recorded at the
 API boundaries of the chat, as it was recorded, in the order of the log. It is a tab of the bottom
-tab panel, next to the run consoles, and a reader only. The page never edits or clears the log,
+tab panel, next to the test run consoles, and a reader only. The page never edits or clears the log,
 and nothing the tab shows goes back to the AI. Its only source is the read API of the wire log
 design: the entries route of a chat, read from a number on and long-polled for the next entry, and
 the blob route for a payload too large to travel inline.

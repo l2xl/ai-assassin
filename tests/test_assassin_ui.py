@@ -2483,21 +2483,44 @@ def ran(page, count=1):
         page.wait("[...document.querySelectorAll('#bottom-tabs [role=tab]')].every((el) => el.title.includes('--build-dir'))")  # named from the run's argv
 
 
-@pytest.mark.syngate("ASSASSIN-UI-RUN-TAB")
-def test_every_run_opens_a_new_selected_tab_of_the_bottom_panel_streaming_its_output_the_earlier_tabs_staying_until_closed(page):
+@pytest.mark.syngate("ASSASSIN-UI-TEST-RUN-OPEN")
+def test_every_run_opens_a_new_selected_tab_of_the_bottom_panel_captioned_with_its_number_and_action(page):
     assert page.eval(f"[{BOTTOM_SHOWN}, document.querySelectorAll('#bottom-tabs [role=tab]').length]") == [False, 0]  # absent before a run
     page.eval("document.querySelector('#tree [data-uid=\"LEAF-001\"] .status').click()")
     page.eval("document.querySelector('#tests-pop [data-run=\"test\"]').click()")
     page.wait("document.querySelector('#bottom-tabs [role=tab][data-end=ok]')?.title.includes('--build-dir')")
-    assert page.eval(RUN_TABS) == [["1. Test", "true"]] and page.eval(BOTTOM_SHOWN)  # numbered by the run, the exact run in the console
-    body = page.eval(RUN_BODY)
-    assert body[1].startswith("test LEAF-001 --build-dir") and body[2].startswith("stub: test LEAF-001 --build-dir") and [body[0], *body[3:]] == [1, True, "✓ done"]  # the console heads with the exact run
+    assert page.eval(RUN_TABS) == [["1. Test", "true"]] and page.eval(BOTTOM_SHOWN)  # numbered by the run, selected and shown
     ran(page)
     page.wait("document.querySelectorAll('#bottom-tabs [role=tab][data-end=ok]').length === 2")
-    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["2. Test", "true"]]  # a new tab, selected, the earlier one kept
+    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["2. Test", "true"]]  # a new tab, selected
     assert page.eval("document.querySelectorAll('#bottom-tabs [role=tab]')[1].title").startswith("test LEAF-001 --build-dir")
     page.eval("document.querySelectorAll('#bottom-tabs [role=tab]')[0].click()")
     assert page.eval(RUN_TABS) == [["1. Test", "true"], ["2. Test", "false"]] and page.eval(RUN_BODY)[0] == 1  # one body shown: the selected tab's
+
+
+@pytest.mark.syngate("ASSASSIN-UI-TEST-RUN-OUTPUT")
+def test_the_console_heads_with_the_run_state_and_argv_over_its_streamed_output_and_its_stop_pill_ends_the_run(page, server):
+    base, app = server
+    ran(page)
+    body = page.eval(RUN_BODY)
+    assert body[1].startswith("test LEAF-001 --build-dir") and body[2].startswith("stub: test LEAF-001 --build-dir") and [body[0], *body[3:]] == [1, True, "✓ done"]  # an ended run: its argv over its output, no stop pill
+    app.cli_prefix = HELD
+    try:
+        page.eval("run('test', ['LEAF-001'])")
+        page.wait(f"{RUN_PANEL}?.querySelector('.job-out').textContent.includes('held') && {RUN_PANEL}.querySelector('.argv').textContent.includes('--build-dir')")
+        body = page.eval(RUN_BODY)
+        assert body[1].startswith("test LEAF-001 --build-dir") and body[2].startswith("held test LEAF-001 --build-dir") and body[3:] == [False, "running…"]  # streamed while the run goes on
+        page.eval(f"{RUN_PANEL}.querySelector('.run-stop').click()")
+        page.wait("state.job === null")
+        assert page.eval(RUN_BODY)[3:] == [True, "■ stopped"]  # the stop pill ended it
+    finally:
+        app.jobs.cancel()
+
+
+@pytest.mark.syngate("ASSASSIN-UI-TEST-RUN-CLOSE")
+def test_the_close_mark_removes_an_ended_run_console_a_new_run_closing_none_and_the_panel_going_with_its_last_tab(page):
+    ran(page, 2)
+    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["2. Test", "true"]]  # the new run closed nothing
     inside = "(() => { const close = document.querySelector('#bottom-tabs .tab-close').getBoundingClientRect(), tab = document.querySelector('#bottom-tabs .tab').getBoundingClientRect();" \
              " return close.left >= tab.left && close.right <= tab.right && close.top >= tab.top && close.bottom <= tab.bottom; })()"
     assert page.eval(inside)  # the close mark stands inside its tab's frame
@@ -2507,7 +2530,7 @@ def test_every_run_opens_a_new_selected_tab_of_the_bottom_panel_streaming_its_ou
     assert page.eval(f"[{BOTTOM_SHOWN}, document.querySelectorAll('#bottom-body .run-panel').length]") == [False, 0]  # the panel goes with its last tab
 
 
-@pytest.mark.syngate("ASSASSIN-UI-RUN-KEEP")
+@pytest.mark.syngate("ASSASSIN-UI-TEST-RUN-KEEP")
 def test_the_run_consoles_stay_across_a_page_reload_replayed_as_the_server_kept_them_the_selected_one_selected(page, server):
     base, app = server
     ran(page, 2)
@@ -2545,7 +2568,7 @@ WIRE_ROWS = ("[...document.querySelectorAll('#bottom-body .wire-entry')].map((ro
 WIRE_COUNT = "document.querySelectorAll('#bottom-body .wire-entry').length"
 
 
-@pytest.mark.syngate("ASSASSIN-UI-WIRE-AUTO")
+@pytest.mark.syngate("ASSASSIN-UI-CHAT-RUN-OPEN")
 def test_a_turn_of_a_chat_opens_its_raw_log_tab_selected_and_shown_one_tab_per_chat_however_many_turns(server, chrome):
     base, app = server
     held = HeldConnector()
@@ -2565,7 +2588,7 @@ def test_a_turn_of_a_chat_opens_its_raw_log_tab_selected_and_shown_one_tab_per_c
     assert page.eval("!document.body.classList.contains('bottom-folded')")  # selected and shown again
 
 
-@pytest.mark.syngate("ASSASSIN-UI-WIRE-LIVE")
+@pytest.mark.syngate("ASSASSIN-UI-CHAT-RUN-ENTRIES")
 def test_raw_log_entries_stand_in_log_order_folded_to_their_header_a_failure_marked_and_unfolded_a_blob_fetched_at_unfold(page, server):
     base, app = server
     body = {"body": "x" * 5000}  # past the blob limit: a reference until unfolded
@@ -2592,7 +2615,7 @@ def test_raw_log_entries_stand_in_log_order_folded_to_their_header_a_failure_mar
     assert page.eval(WIRE_ROWS)[0][3] is True  # folded again
 
 
-@pytest.mark.syngate("ASSASSIN-UI-WIRE-KEEP")
+@pytest.mark.syngate("ASSASSIN-UI-CHAT-RUN-KEEP")
 def test_raw_log_tabs_stay_across_a_reload_the_selected_one_selected_and_close_with_their_close_mark(page, server):
     base, app = server
     app.wire.append("LEAF-001", "LEAF-001:1", "message", "user", "orchestrator", {"text": "hi"})
@@ -2610,7 +2633,7 @@ def test_raw_log_tabs_stay_across_a_reload_the_selected_one_selected_and_close_w
     assert page.eval(RUN_TABS) == [["1. Test", "true"]]  # a closed raw log stays closed
 
 
-@pytest.mark.syngate("ASSASSIN-UI-WIRE-MENU")
+@pytest.mark.syngate("ASSASSIN-UI-CHAT-RUN-MENU")
 def test_the_raw_log_entry_of_the_chat_setup_menu_opens_the_chat_raw_log_tab_with_no_turn_running(server, chrome):
     base, app = server
     app.wire.append("LEAF-001", "LEAF-001:1", "message", "user", "orchestrator", {"text": "hi"})

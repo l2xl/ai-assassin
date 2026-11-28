@@ -2325,7 +2325,7 @@ function stopJob() {
   api(`/api/job/${state.job.id}/cancel`, {}).catch((err) => toast(err.message));
 }
 
-// ---- raw log tabs: the wire log of an item's chat, a tab of the bottom panel beside the run consoles (design/ui/wire_tab.md) ----
+// ---- raw log tabs: the wire log of an item's chat, a tab of the bottom panel beside the test run consoles (design/ui/chat_run_log.md) ----
 
 // One tab per chat, opened by a turn of the chat this page sees start or finds running -- unless the tab was closed during that turn -- or
 // from the chat's setup menu. It reads the chat's entries from the start, then keeps one long poll for the next ones while it is open.

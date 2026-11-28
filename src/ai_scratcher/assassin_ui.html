@@ -372,20 +372,7 @@ mark.finding-span { background: var(--red-soft); color: var(--red); border-radiu
 #status-menu button:hover:not(:disabled) { background: var(--sel-fill); color: var(--text); }
 #status-menu button.danger:hover:not(:disabled) { color: var(--red); }
 .section-label { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.7rem; text-transform: uppercase; color: var(--dim); margin: 0.9rem 0 0.3rem; letter-spacing: 0.04em; }
-.leaf-toggle { display: inline-flex; gap: 0.4em; align-items: center; font-size: 0.85rem; }
-.binding-row { display: flex; gap: 0.6rem; align-items: baseline; margin: 0.3rem 0; flex-wrap: wrap; }
-.binding-row .name { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85rem; min-width: 7rem; }
-.binding-row .sha { color: var(--dim); font-size: 0.75rem; }
-.binding-row .loc { font-size: 0.78rem; color: var(--accent); }
-.binding-row .miss { color: var(--yellow-text); font-size: 0.78rem; }
-.binding-row button.unbind { border: none; background: none; padding: 0 0.15em; color: var(--dim); }
-.binding-row button.unbind:hover:not(:disabled) { color: var(--red); }
-.binding-row .new-uid { flex: 1 1 14rem; min-width: 0; }
-.setup-editor { display: flex; flex-direction: column; gap: 0.3rem; }
-.setup-editor input, .setup-editor textarea { font-size: 0.82rem; min-width: 0; }
-.setup-actions { display: flex; gap: 0.6rem; }
-.testrec summary { cursor: pointer; font-size: 0.85rem; overflow-wrap: anywhere; }
-.testrec pre { background: var(--accent-soft); border: 1px solid var(--line); border-radius: 3px; padding: 0.5rem 0.7rem; font-size: 0.75rem; overflow-x: auto; }
+.popup-uid { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9rem; margin-bottom: 0.3rem; overflow-wrap: anywhere; }
 
 #console { border-top: 1px solid var(--line); background: var(--console-bg); color: var(--console-text); display: none; flex-direction: column; max-height: 40vh; }
 #console.open { display: flex; }
@@ -412,8 +399,8 @@ mark.finding-span { background: var(--red-soft); color: var(--red); border-radiu
   .block-ai .pill { padding-block: 0.45rem; }
   .block-foot { margin-bottom: -1.9rem; }
   :root { --mark: 2rem; }
-  .tools button, .binding-row button.unbind, #help { min-height: 2.5rem; }
-  .tools button:only-child, .binding-row button.unbind, #help { min-width: 2.5rem; }
+  .tools button, #help { min-height: 2.5rem; }
+  .tools button:only-child, #help { min-width: 2.5rem; }
   .msg-tools { opacity: 1; pointer-events: auto; }
   .msg-tools button { min-width: 0; min-height: 0; }
   .chat-msg:has(> .msg-tools.right) { min-height: calc(var(--mark) + 1.55em + 1rem); }
@@ -1093,35 +1080,26 @@ function fileViewHtml(f, path) {
 
 // The items a run addresses below `uid`: those with own tests, or -- with the test feature off -- the childless ones.
 function leavesUnder(uid) { return [uid, ...descendants(uid)].filter((u) => (feature("test", item(u)) ? item(u).is_leaf : !item(u).children.length)); }
-const where = (l) => `${l.path}:${l.line}` + (l.name.startsWith(l.path + "::") ? " · " + l.name.slice(l.path.length + 2) : "");
-const unbound = (uid, name) => `no test bound yet — tag one with ${uid}${name ? " · " + name : ""}`;
 
-// The status lines of the popup, the axes whose features are on: a leaf by its bindings, a branch by its leaves, the review, then the problems.
+// The status lines of the popup, the axes whose features are on: the test status and, on a branch, the tally of its leaves, then the review status.
 function statusLines(uid, it) {
   const line = (state, text) => `<div class="tip-${state}">${esc(text)}</div>`, test = feature("test", it), review = feature("review", it);
   let lines = test ? line(it.test, TEST_LABEL[it.test]) : "";
-  if (test && it.is_leaf) {
-    lines += it.bindings.map((b) => {
-      const runs = it.tests.filter((t) => t.binding === b.name), result = !runs.length ? "unknown" : runs.some((t) => !t.passed) ? "test_failed" : "test_passed";
-      return line(result, `${b.name || "(default)"} · ${TEST_LABEL[result]} · ${b.locations.length ? b.locations.map(where).join(", ") : unbound(uid, b.name)}`);
-    }).join("");
-  }
   if (test && it.children.length) {
     const below = leavesUnder(uid).filter((u) => u !== uid), tally = new Map();
     for (const u of below) tally.set(item(u).test, (tally.get(item(u).test) || 0) + 1);
     lines += [...tally].map(([state, n]) => line(state, `${plural(n, "item")} below ${TEST_LABEL[state]}`)).join("");
   }
   if (review) lines += line(it.review, `${REVIEW_MARK[it.review]} ${it.review.replace(/_/g, " ")}`);
-  return lines + it.problems.map((p) => line("review_violated", p)).join("");
+  return lines;
 }
 
-// The popup: the status lines, the binding editor and test runs of a childless item, the setup editor, then the run actions.
+// The popup: the item's UID, its status lines, then the run section.
 // While git is at hand the review waits for its footprint to be committed, and a commit is offered whenever the project holds changes.
 function popupHtml(uid, it) {
   const n = leavesUnder(uid).length, own = leavesUnder(uid).includes(uid), pending = pendingUnder(uid), below = pending.filter((u) => u !== uid).length;
   const blocked = it.uncommitted || [], held = !pending.length ? "nothing here needs review" : blocked.length ? `commit first: ${blocked.join(", ")}` : "";
-  return `<div class="status-lines">${statusLines(uid, it)}</div>` + (feature("test", it) && !it.children.length ? testsHtml(uid, it) : "")
-    + (feature("test", it) || it.setup ? setupHtml(uid, it) : "")
+  return `<div class="popup-uid">${esc(uid)}</div><div class="status-lines">${statusLines(uid, it)}</div>`
     + '<div class="section-label">run</div><div class="run-actions">'
     + `<button data-run="test" ${n ? "" : "disabled"}>▶ ${own ? "Run test" : `Run tests of ${plural(n, "leaf item")}`}</button>`
     + (feature("review", it) ? `<button data-run="review" ${held ? `disabled title="${esc(held)}"` : ""}>👀 ${below ? `Mark reviewed with ${plural(below, "item")} below` : "Mark reviewed"}</button>` : "")
@@ -1142,72 +1120,10 @@ function commitWithAi(uid) {
   sendChat(row, null, false, COMMIT_TEXT);
 }
 
-// The statement, then the key source files as links opening inside the block like any linked file, then the item's validation problems.
+// The statement, then the key source files as links opening inside the block like any linked file.
 function viewHtml(uid, it) {
   const sources = it.sources.length ? `<div class="block-sources md">📎 ${it.sources.map((path) => linkHtml(path, path, "")).join("")}</div>` : "";
-  const problems = it.problems.length ? `<div class="block-problems">${it.problems.map((p) => `<div>${esc(p)}</div>`).join("")}</div>` : "";
-  return `<div class="block-text md">${md(currentText(uid, "description"), "")}</div>${sources}${problems}`;
-}
-
-function testsHtml(uid, it) {
-  let body = `<label class="leaf-toggle"><input type="checkbox" id="f-isleaf" ${it.is_leaf ? "checked" : ""}> <span>tested on its own</span></label>`;
-  if (it.is_leaf) {
-    body += it.bindings.map((b, i) => {
-      const locHtml = b.locations.length
-        ? b.locations.map((l) => '<span class="loc mono" title="' + esc(l.name) + '">' + esc(l.path) + ":" + l.line + "</span>").join(" ")
-        : '<span class="miss">' + esc(unbound(uid, b.name)) + "</span>";
-      const sha = b.sha ? '<span class="sha" title="frozen at ' + esc(b.sha.slice(0, 12)) + '… — the test routine as it was reviewed; a change of it reads as review violated">frozen by review</span>' : '<span class="sha" title="frozen by the next review">not frozen</span>';
-      const records = b.records ? '<span class="note">' + plural(b.records, "run") + "</span>" : "";
-      return '<div class="binding-row"><span class="name">' + (b.name ? esc(b.name) : "(default)") + "</span>" + sha + locHtml + records
-        + `<button class="unbind" data-unbind="${i}" title="remove binding">✕</button></div>`;
-    }).join("");
-    body += `<div class="binding-row"><input type="text" id="f-add-binding" placeholder="Binding name (default if empty)" class="new-uid mono" spellcheck="false"><button id="add-binding-btn">add binding</button></div>`;
-  }
-  const runs = it.tests.length ? '<div class="section-label">test runs</div>' + it.tests.map((t) =>
-    '<details class="testrec"><summary><span class="chip st-' + (t.passed ? "test_passed" : "test_failed") + '"><span class="ball"></span>' + (t.passed ? "passed" : "failed")
-    + "</span> <span class='mono'>" + esc(t.name) + "</span></summary><pre>" + esc(t.log || "(no captured output)") + "</pre></details>").join("") : "";
-  return '<div class="section-label">' + esc(uid) + " tests</div>" + body + runs;
-}
-
-// The setup editor: the item's own test setup, or which item's holds for it, written or removed through the item edit. A refused setup stays
-// typed, its refusal in place, until it is saved or removed.
-let setupDraft = null;  // {uid, value, error}
-function setupHtml(uid, it) {
-  const draft = setupDraft && setupDraft.uid === uid ? setupDraft : null, s = draft ? draft.value : it.setup || {};
-  const origin = it.setup ? "own setup" : it.setup_from ? `setup of ${it.setup_from} holds` : "built-in setup holds";
-  const env = Object.entries(s.env || {}).map(([k, v]) => `${k}=${v}`).join("\n");
-  return `<div class="section-label">${esc(uid)} test setup</div><div class="setup-editor"><div class="note setup-origin">${esc(origin)}</div>`
-    + `<input type="text" id="f-setup-run" class="mono" placeholder="run: command line" spellcheck="false" value="${esc(s.run || "")}">`
-    + `<input type="text" id="f-setup-files" class="mono" placeholder="files: root-relative globs, space-separated" spellcheck="false" value="${esc((s.files || []).join(" "))}">`
-    + `<select id="f-setup-report">${["", "junit", "tap", "ctrf"].map((f) => `<option value="${f}" ${(s.report || "") === f ? "selected" : ""}>${f || "no report"}</option>`).join("")}</select>`
-    + `<textarea id="f-setup-env" class="mono" rows="2" placeholder="env: NAME=value per line" spellcheck="false">${esc(env)}</textarea>`
-    + `<div class="setup-actions"><button id="setup-save">save setup</button>${it.setup ? '<button id="setup-remove" class="danger">remove setup</button>' : ""}</div>`
-    + (draft ? `<div class="block-problems setup-refusal">${esc(draft.error)}</div>` : "") + "</div>";
-}
-
-// The setup the editor holds, as the item edit takes it; a malformed env line is refused here.
-function typedSetup() {
-  const files = $("f-setup-files").value.split(/\s+/).filter(Boolean), report = $("f-setup-report").value, env = {};
-  for (const line of $("f-setup-env").value.split("\n").filter((l) => l.trim())) {
-    const at = line.indexOf("=");
-    if (at < 1) throw new Error(`env lines read NAME=value: '${line}'`);
-    env[line.slice(0, at).trim()] = line.slice(at + 1);
-  }
-  return { run: $("f-setup-run").value, ...(files.length && { files }), ...(report && { report }), ...(Object.keys(env).length && { env }) };
-}
-
-async function saveSetup(uid, remove) {
-  const it = item(uid);
-  let value = null;
-  try {
-    if (!remove) value = typedSetup();
-    await api(`/api/item/${uid}`, { setup: value, base: { setup: it.setup } });
-    setupDraft = null;
-  } catch (err) {
-    setupDraft = { uid, value: value || { run: $("f-setup-run").value }, error: err.message };
-  }
-  await refresh();
-  renderTests();
+  return `<div class="block-text md">${md(currentText(uid, "description"), "")}</div>${sources}`;
 }
 
 function renderEditor(body, uid, field, readOnly, why) {
@@ -2033,10 +1949,9 @@ function renderDoc() {
 function renderTests() {
   const pop = $("tests-pop");
   if (!pop.matches(":popover-open")) return;
-  const uid = pop.dataset.uid, adding = $("f-add-binding");
-  const typing = document.activeElement && document.activeElement.closest("#tests-pop .setup-editor") && document.activeElement.matches("input, textarea, select");
+  const uid = pop.dataset.uid;
   if (uid !== state.selected || !item(uid)) { pop.hidePopover(); return; }
-  if (!(adding && adding === document.activeElement && adding.value) && !typing) setHtml(pop, popupHtml(uid, item(uid)));
+  setHtml(pop, popupHtml(uid, item(uid)));
 }
 
 function placeBy(pop, anchor) {
@@ -2171,22 +2086,6 @@ function closeChat(row) {
   if (state.views.has(row.path) && !busy(chatOf(row.uid))) hideChat(row.path);
   renderDoc();
   blockEl(row.path)?.focus({ preventScroll: true });
-}
-
-async function saveTests(uid, names) {
-  const it = item(uid);
-  try { await api(`/api/item/${uid}`, { tests: names, base: { tests: it.is_leaf ? it.bindings.map((b) => b.name) : null } }); }
-  catch (err) { toast(err.message); }
-  await refresh();
-}
-
-function addBinding(uid) {
-  const names = item(uid).bindings.map((b) => b.name), name = $("f-add-binding").value.trim();
-  if (names.includes(name)) { toast(`binding '${name || "(default)"}' already present`); return; }
-  if (name && !/^[a-z0-9_]+$/.test(name)) { toast("binding names are lowercase letters, digits and underscores"); return; }
-  if ((name === "" && names.length) || names.includes("")) { toast("the default binding stands alone; name all bindings to have several"); return; }
-  $("f-add-binding").value = "";
-  saveTests(uid, [...names, name]);
 }
 
 // ---- runs (review / clear) ----------------------------------------------
@@ -2626,15 +2525,8 @@ addEventListener("resize", hideMenus);
 const testsPop = $("tests-pop");
 testsPop.addEventListener("click", (event) => {
   const uid = state.selected, target = event.target;
-  if (target.id === "add-binding-btn") addBinding(uid);
-  if (target.id === "setup-save" || target.id === "setup-remove") saveSetup(uid, target.id === "setup-remove");
   if (target.dataset.run) { testsPop.hidePopover(); startRun(target.dataset.run, uid); }
   if (target.dataset.commit !== undefined) { testsPop.hidePopover(); commitWithAi(uid); }
-  if (target.dataset.unbind !== undefined) {
-    const bindings = item(uid).bindings, gone = bindings[Number(target.dataset.unbind)];
-    if (gone.sha && !confirm(`Binding '${gone.name || "(default)"}' was frozen by a review; removing it releases that. Remove?`)) return;
-    saveTests(uid, bindings.filter((b) => b !== gone).map((b) => b.name));
-  }
 });
 // Text selected inside one message gets the marks of the selected text on the border lines in place of that message's own. A boundary of the
 // selection inside a kept part is found by counting the alphanumerics shown before it and matching them in the part's source -- exact for
@@ -2716,13 +2608,6 @@ doc.addEventListener("dblclick", (event) => {
   const view = event.target.closest(".file-view");
   if (view && !event.target.closest("[data-act], a")) startEditing(view.dataset.path);
 });
-testsPop.addEventListener("change", (event) => {
-  if (event.target.id !== "f-isleaf") return;
-  const uid = state.selected, frozen = item(uid).bindings && item(uid).bindings.filter((b) => b.sha).length;
-  if (!event.target.checked && frozen && !confirm(`${uid} stops being tested on its own: ${plural(frozen, "frozen test")} released. Continue?`)) { event.target.checked = true; return; }
-  saveTests(uid, event.target.checked ? [""] : null);
-});
-testsPop.addEventListener("keydown", (event) => { if (event.target.id === "f-add-binding" && event.key === "Enter") addBinding(state.selected); });
 
 $("counts").addEventListener("click", (event) => {
   const chip = event.target.closest("[data-status]");

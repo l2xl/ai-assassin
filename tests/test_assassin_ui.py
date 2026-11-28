@@ -737,7 +737,7 @@ def test_a_block_carries_the_status_label_without_title_or_menu_on_its_top_borde
 
 POPUP = "(() => { const pop = document.getElementById('tests-pop'); return [pop.matches(':popover-open'), pop.dataset.uid, pop.getAttribute('aria-label')," \
         " [...pop.querySelectorAll('.status-lines > div')].map((el) => [el.className, el.textContent]), [...pop.querySelectorAll('[data-run]')].map((el) => el.dataset.run + ':' + el.textContent + ':' + el.disabled)," \
-        " [...pop.querySelectorAll('.section-label')].map((el) => el.textContent), [...pop.querySelectorAll('.binding-row .name')].map((el) => el.textContent)]; })()"
+        " [...pop.querySelectorAll('.section-label')].map((el) => el.textContent), [...pop.querySelectorAll('.popup-uid')].map((el) => el.textContent)]; })()"
 
 
 @pytest.mark.syngate("ASSASSIN-UI-STATUS-POPUP", "label")
@@ -746,17 +746,16 @@ def test_the_status_icon_on_the_block_label_opens_the_popup_listing_status_bindi
     assert page.eval("document.querySelectorAll('#doc .block-status, #doc .tip, #tree [data-act=\"tests\"]').length") == 0  # nothing else shows the status
     icon = "document.querySelector('#doc .block[data-uid=\"%s\"] legend .status')"
     page.eval(f"{icon % 'LEAF-002'}.click()")
-    opened, uid, label, lines, runs, sections, bindings = page.eval(POPUP)
-    assert (opened, uid, label, sections, bindings) == (True, "LEAF-002", "status, tests and review of LEAF-002", ["LEAF-002 tests", "LEAF-002 test setup", "run"], ["(default)"])
-    assert lines[0] == ["tip-unknown", "not run"] and lines[1][0] == "tip-unknown" and lines[1][1].startswith("(default) · not run · no test bound yet — tag one with LEAF-002")
-    assert lines[2] == ["tip-review_violated", "⚠ review violated"] and lines[-1][0] == "tip-review_violated" and "no test routine tagged [LEAF-002] found" in lines[-1][1]
+    opened, uid, label, lines, runs, sections, shown = page.eval(POPUP)
+    assert (opened, uid, label, sections, shown) == (True, "LEAF-002", "status, tests and review of LEAF-002", ["run"], ["LEAF-002"])  # the UID, the status lines, the run section
+    assert lines == [["tip-unknown", "not run"], ["tip-review_violated", "⚠ review violated"]]  # the test and the review status: no binding lines, no problems
     assert runs == ["test:▶ Run test:false", "review:👀 Mark reviewed:false", "clear:✕ Clear review:false"]
     place = f"(() => {{ const at = {icon % 'LEAF-002'}.getBoundingClientRect(), el = document.getElementById('tests-pop'), pop = el.getBoundingClientRect(); return [pop.top >= at.bottom, Math.abs(pop.left - at.left) < 2, el.scrollWidth <= el.clientWidth]; }})()"
     assert page.eval(place) == [True, True, True] and page.eval("[state.selected, state.panel, Boolean(document.querySelector('#doc .block.editing'))]") == ["LEAF-002", True, False]
-    assert page.eval("[document.querySelector('#tests-pop #f-isleaf').checked, Boolean(document.querySelector('#tests-pop #f-add-binding')), document.querySelector('#tests-pop .binding-row .sha').textContent]") == [True, True, "frozen by review"]
+    assert page.eval("document.querySelectorAll('#tests-pop input, #tests-pop select, #tests-pop textarea, #tests-pop details').length") == 0  # no editors, no test runs
     page.eval(f"{icon % 'ROOT'}.click()")
-    opened, uid, label, lines, runs, sections, bindings = page.eval(POPUP)
-    assert (opened, uid, sections, bindings) == (True, "ROOT", ["ROOT test setup", "run"], [])  # a branch: its tally and setup, no binding editor
+    opened, uid, label, lines, runs, sections, shown = page.eval(POPUP)
+    assert (opened, uid, sections, shown) == (True, "ROOT", ["run"], ["ROOT"])  # a branch: its tally of the leaves below
     assert lines[:2] == [["tip-unknown", "not run"], ["tip-unknown", "2 items below not run"]] and runs[0] == "test:▶ Run tests of 2 leaf items:false" and runs[1] == "review:👀 Mark reviewed with 2 items below:false"
     assert page.eval("document.querySelectorAll(':popover-open').length") == 1
     page.eval("window.asked = []; window.confirm = (text) => { window.asked.push(text); return false; }")
@@ -769,8 +768,8 @@ def test_the_status_icon_in_the_tree_row_opens_the_same_popup_selecting_the_row_
     page = violated_page
     page.eval(SCROLL_SPY)
     page.eval("document.querySelector('#tree [data-uid=\"LEAF-001\"] .status').click()")
-    opened, uid, label, lines, runs, sections, bindings = page.eval(POPUP)
-    assert (opened, uid, label, lines[0], runs[0], bindings) == (True, "LEAF-001", "status, tests and review of LEAF-001", ["tip-unknown", "not run"], "test:▶ Run test:false", ["(default)"])
+    opened, uid, label, lines, runs, sections, shown = page.eval(POPUP)
+    assert (opened, uid, label, lines[0], runs[0], shown) == (True, "LEAF-001", "status, tests and review of LEAF-001", ["tip-unknown", "not run"], "test:▶ Run test:false", ["LEAF-001"])
     assert page.eval("[state.selected, state.panel, document.querySelectorAll('#doc .block.selected').length, window.scrolled.includes('block')]") == ["LEAF-001", False, 0, False]  # a row selection, the document left alone
     page.eval("document.querySelector('#tree [data-uid=\"LEAF-002\"] .status .eyes').click()")
     assert page.eval(POPUP)[1] == "LEAF-002" and page.eval("document.querySelectorAll(':popover-open').length") == 1
@@ -1964,7 +1963,7 @@ def test_a_feature_switched_off_has_no_affordances_on_the_page(server, chrome, s
     look = f"[{icon % 'tree'}.className, {icon % 'tree'}.title, getComputedStyle({icon % 'tree'}).backgroundColor, document.querySelectorAll('#tree .status .eyes, #tree [data-act=\"tests\"], #doc .block-status').length]"
     assert page.eval(look) == ["status bare", "run actions", "rgba(0, 0, 0, 0)", 0]  # no fill, no glyph, no test button: the icon stays as the anchor of a run
     entries = "[...document.querySelectorAll('#tests-pop [data-run]')].map((el) => el.dataset.run + ':' + el.textContent)"
-    detail = "document.querySelectorAll('#tests-pop .status-lines > div, #tests-pop .leaf-toggle, #tests-pop .binding-row').length"
+    detail = "document.querySelectorAll('#tests-pop .status-lines > div').length"
     page.eval(f"{icon % 'doc'}.click()")
     assert page.eval(entries) == ["test:▶ Run test"] and page.eval(detail) == 0  # the tree awaits no tests, but a run stays offered
     page.eval("document.getElementById('tests-pop').hidePopover()")
@@ -2352,18 +2351,6 @@ def test_the_panes_stack_under_60rem_and_everything_stays_shown_without_hover(vi
     assert page.eval(hit) == [True, True, True, "absolute"]  # finger-sized: the pills, the row menu, the hit box around the status icon
 
 
-@pytest.mark.syngate("ASSASSIN-UI-RENDER", "problems")
-def test_validation_problems_show_inline_in_the_block(violated_page):
-    page = violated_page
-    shown = "[...document.querySelectorAll('#doc .block')].map((el) => [el.dataset.uid, [...el.querySelectorAll(':scope > .block-body .block-problems > div')].map((p) => p.textContent)])"
-    problems = dict(page.eval(shown))
-    assert [uid for uid, lines in problems.items() if lines] == ["LEAF-002"]
-    assert any("no test routine tagged [LEAF-002] found" in line for line in problems["LEAF-002"])
-    where = "(() => { const body = document.querySelector('#doc .block[data-uid=\"LEAF-002\"] .block-body'), box = body.querySelector('.block-problems');" \
-            " return [body.lastElementChild === box, getComputedStyle(box).color]; })()"
-    assert page.eval(where) == [True, css_color(page, "--red")]  # under the statement, in the failure colour
-
-
 @pytest.mark.syngate("AI_CHAT-011", "scheme")
 def test_the_waiting_spinner_and_the_permission_pills_use_the_scheme_tokens(server, chrome):
     gated = GatedConnector()
@@ -2648,87 +2635,6 @@ def test_a_save_refused_for_a_disk_change_raises_the_conflict_bar_and_the_save_m
     page.eval("document.querySelector('#doc .block.editing .save-mark').click()")
     page.wait("drafts.size === 0")
     assert tree_item(server, "LEAF-001")["description_raw"] == "It shall leaf, blocked.\n"  # the click retries
-
-
-@pytest.mark.syngate("ASSASSIN-UI-BINDINGS")
-def test_the_binding_editor_switches_the_test_key_and_adds_or_removes_named_bindings_as_a_compare_and_swap(violated_page, server, syngate_tree):
-    page, (base, app), (syngate_dir, _) = violated_page, server, syngate_tree
-    icon = "document.querySelector('#doc .block[data-uid=\"%s\"] legend .status')"
-    names = "[...document.querySelectorAll('#tests-pop .binding-row .name')].map((el) => el.textContent)"
-    on_disk = lambda: syngatelib.parse_item((syngate_dir / "LEAF-001.yml").read_text()).get("test", "absent")
-    settled = lambda expected: page.wait(f"JSON.stringify({names}) === {json.dumps(json.dumps(expected, separators=(',', ':')))}")
-    page.eval(f"{icon % 'LEAF-001'}.click()")
-    assert page.eval(f"[document.getElementById('f-isleaf').checked, {names}, getComputedStyle(document.getElementById('f-add-binding')).flexGrow]") == [True, ["(default)"], "1"]  # the name field takes the row's width
-    page.eval("document.getElementById('f-isleaf').click()")
-    page.wait("document.getElementById('f-isleaf') && !document.getElementById('f-isleaf').checked && !document.getElementById('f-add-binding')")
-    assert on_disk() == "absent"  # the test key switched off: a branch-like item, no bindings to edit
-    page.eval("document.getElementById('f-isleaf').click()")
-    settled(["(default)"])
-    assert on_disk() is None  # the default binding alone, unfrozen
-    add = lambda name: page.eval(f"(() => {{ document.getElementById('f-add-binding').value = '{name}'; document.getElementById('add-binding-btn').click(); }})()")
-    add("alpha")
-    assert page.eval(TOASTS)[-1] == "toast :the default binding stands alone; name all bindings to have several"
-    page.eval("document.querySelector('#tests-pop .unbind').click()")
-    settled([])
-    add("alpha")
-    settled(["alpha"])
-    add("Alpha!")
-    assert page.eval(TOASTS)[-1] == "toast :binding names are lowercase letters, digits and underscores"
-    add("beta")
-    settled(["alpha", "beta"])
-    assert list(on_disk()) == ["alpha", "beta"]
-    with pytest.raises(urllib.error.HTTPError) as stale:
-        call(base, app, "/api/item/LEAF-001", {"tests": ["gamma"], "base": {"tests": ["alpha"]}})
-    assert stale.value.code == 409 and list(on_disk()) == ["alpha", "beta"]  # every change is a compare-and-swap of the list
-    page.eval(f"{icon % 'LEAF-002'}.click()")
-    page.wait("document.getElementById('tests-pop').dataset.uid === 'LEAF-002'")
-    page.eval(ASK % "false")
-    page.eval("document.querySelector('#tests-pop .unbind').click()")
-    assert page.eval("window.asked") == ["Binding '(default)' was frozen by a review; removing it releases that. Remove?"]
-    assert page.eval(names) == ["(default)"] and syngatelib.parse_item((syngate_dir / "LEAF-002.yml").read_text())["test"] == "a" * 64  # declined: the frozen binding stays
-
-
-@pytest.mark.syngate("ASSASSIN-UI-TEST-SETUP")
-def test_the_setup_editor_shows_whose_setup_holds_and_writes_or_removes_the_items_own_a_refusal_shown_in_place(violated_page, server, syngate_tree):
-    page, (base, app), (syngate_dir, _) = violated_page, server, syngate_tree
-    on_disk = lambda: syngatelib.parse_item((syngate_dir / "LEAF-001.yml").read_text()).get("test", "absent")
-    origin = "document.querySelector('#tests-pop .setup-origin')?.textContent"
-    fill = lambda field, value: page.eval(f"document.getElementById('f-setup-{field}').value = {json.dumps(value)}")
-    page.eval("document.querySelector('#doc .block[data-uid=\"LEAF-001\"] legend .status').click()")
-    assert page.eval(origin) == "built-in setup holds" and not page.eval("!!document.getElementById('setup-remove')")
-    fill("run", "forge test --match-test ^({names:|})$")
-    fill("files", "test/**/*.t.sol  test/*.sol")
-    fill("report", "junit")
-    fill("env", "SEED=0x01\nKEY=$KEY")
-    page.eval("document.getElementById('setup-save').click()")
-    page.wait(f"{origin} === 'own setup' && !!document.getElementById('setup-remove')")
-    setup = {"run": "forge test --match-test ^({names:|})$", "files": ["test/**/*.t.sol", "test/*.sol"], "report": "junit", "env": {"SEED": "0x01", "KEY": "$KEY"}}
-    stored = on_disk()
-    assert {key: stored[key] for key in setup} == setup and "stamp" in stored  # the whole setup, the item's binding under `stamp`
-    assert tree_item(server, "LEAF-001")["setup"] == setup
-    assert page.eval("document.getElementById('f-setup-run').value") == setup["run"] and page.eval("document.getElementById('f-setup-env').value") == "SEED=0x01\nKEY=$KEY"
-    with pytest.raises(urllib.error.HTTPError) as stale:
-        call(base, app, "/api/item/LEAF-001", {"setup": {"run": "go test"}, "base": {"setup": None}})
-    assert stale.value.code == 409 and on_disk()["run"] == setup["run"]  # a compare-and-swap of the setup
-
-    fill("run", "  ")
-    page.eval("document.getElementById('setup-save').click()")
-    page.wait("!!document.querySelector('#tests-pop .setup-refusal')")
-    assert "'run'" in page.eval("document.querySelector('#tests-pop .setup-refusal').textContent") and on_disk()["run"] == setup["run"]  # refused in place, nothing written
-    fill("run", "forge test")
-    fill("env", "no equals sign")
-    page.eval("document.getElementById('setup-save').click()")
-    page.wait("(document.querySelector('#tests-pop .setup-refusal')?.textContent || '').includes('NAME=value')")
-    assert on_disk()["run"] == setup["run"]
-
-    page.eval("document.getElementById('setup-remove').click()")
-    page.wait(f"{origin} === 'built-in setup holds' && !document.querySelector('#tests-pop .setup-refusal')")
-    assert on_disk() is None and "setup" not in {key for key, value in tree_item(server, "LEAF-001").items() if value}  # removed, the binding kept
-
-    call(base, app, "/api/item/ROOT", {"setup": {"run": "go test ./..."}})
-    assert tree_item(server, "LEAF-001")["setup_from"] == "ROOT" and tree_item(server, "ROOT")["setup_from"] == "ROOT"
-    page.eval("refresh().then(() => renderTests())")
-    page.wait(f"{origin} === 'setup of ROOT holds'")
 
 
 @pytest.mark.syngate("AI_CHAT-CONTROLS")

@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-CHAT-RUN]
+order: 30
+test: ~
+---
+Chat run log menu entry
+of the chat's setup menu, `≡ Raw log`, opens the chat's run log on demand, whether or not a turn runs.

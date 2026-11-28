@@ -1,7 +1,7 @@
 ---
-parents: [ASSASSIN-UI-WIRE]
+parents: [ASSASSIN-UI-CHAT-RUN]
 order: 20
 test: ~
 ---
-Kept raw log tabs
+Kept chat run logs
 stay open across a reload of the page, the selected one still selected, and close with their ✕.

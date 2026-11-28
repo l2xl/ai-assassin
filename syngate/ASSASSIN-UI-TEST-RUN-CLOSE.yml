@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-TEST-RUN]
+order: 40
+test: ~
+---
+Test run console close mark
+removes the console of an ended run, a new run closing none of the earlier ones and the panel going away with its last tab.

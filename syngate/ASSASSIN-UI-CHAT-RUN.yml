@@ -1,0 +1,8 @@
+---
+parents: [ASSASSIN-UI-BOTTOM]
+order: 40
+---
+Chat run log
+is the tab of the bottom tab panel showing the wire log of an item's chat entry by entry, as its turns run.
+
+[design/ui/chat_run_log.md](design/ui/chat_run_log.md)

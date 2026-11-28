@@ -1,0 +1,6 @@
+---
+parents: [ASSASSIN-UI-CHAT-RUN]
+test: ~
+---
+Chat run log opening
+is automatic: the tab of an item's chat opens, selected and shown, when a turn of the chat starts or is found running by the page, captioned `<UID> raw`, one tab per chat however many turns it holds.

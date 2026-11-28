@@ -1,8 +1,0 @@
----
-parents: [ASSASSIN-UI-BOTTOM]
-order: 40
----
-Raw log tab
-of an item's chat is a tab of the bottom tab panel showing the chat's wire log entry by entry, beside the run consoles.
-
-[design/ui/wire_tab.md](design/ui/wire_tab.md)

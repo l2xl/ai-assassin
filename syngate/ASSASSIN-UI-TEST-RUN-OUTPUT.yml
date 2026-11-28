@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-TEST-RUN]
+order: 30
+test: ~
+---
+Test run output
+streams into the console under a head naming the run's state and argv, whose stop pill ends the run.

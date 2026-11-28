@@ -1,7 +1,7 @@
 ---
-parents: [ASSASSIN-UI-WIRE]
+parents: [ASSASSIN-UI-CHAT-RUN]
 order: 10
 test: ~
 ---
-Raw log entries
+Chat run log entries
 stand in the tab in the order of the log as they arrive, each folded to its header of time, kind, `origin → target` and outcome and unfolding to its raw payload verbatim, a failure entry marked as one and shown unfolded.

@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TREE]
 order: 90
-test: ~
+test: 371ec26caf3fbe80d3a4494eaebeb0e278ebb1820d89284a96cb9a304e8a5221
+review: 7d7f89e4c841d0b9d94f9889fb94b1dc9bcd8698e5165beeff2d369bd0cf38aa
 ---
 Outline hide mark
 ◂, a round mark over the top of the outline splitter, centred on it, folds the outline to a rail at the window's left edge holding the ☰ button, the project title set vertically and the syngate status bulb without text; a click on the title or on ☰ unfolds the outline at the width it had.

@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-BOTTOM]
 order: 30
-test: ~
+test: 337238d77c20fe0e6f1651c7e529f6f74870bed2563636e3198336f74c099630
+review: 9223a4ed54e4554515afe0edb2b7839a8773165689084bd9d860596d1932a7da
 ---
 Kept run consoles
 stay open across a reload of the page, each showing its run again as the server kept it, the selected one still selected and a closed one gone.

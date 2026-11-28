@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI]
 order: 10
-test: {csp: e6d5a6d4fd34d83b5c1299acb752f69918338052ac2d6c24b6a677dd905f67bc, render: dd96e54ef7af00e883e53df0724e5f8d5322496e6d6165cec552a3d42cf10a85}
-review: 532a07f7e5607b4a803ee39721ed9520c0dfe509911126bb0673bc98e5e36185
+test: {csp: e6d5a6d4fd34d83b5c1299acb752f69918338052ac2d6c24b6a677dd905f67bc, render: 6357cdd2d17eda63624d0c2f7e9cb5eeda3bf3bdb511be584cd23faf70021210}
+review: ef589ca18d5b07462791a24d39a6f025c0c511e9bbfd01116396ba24a19982ca
 ---
 Browser rendering
 builds the whole item tree in the page from the served tree model, the page running only its own nonced script.

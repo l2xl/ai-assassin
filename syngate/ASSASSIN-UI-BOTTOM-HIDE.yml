@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-BOTTOM]
 order: 10
-test: ~
+test: 9e02d9d545fcec02254171e0af93fd611a4b2fe3c740531c468abaafc5e861ca
+review: 4bca4fcd1b34746b6ab66ad98212c0f9300a316738424ed516d3c84c4d3a0d93
 ---
 Bottom hide mark
 ▾, a round mark centred over the bottom splitter near its right end, folds the panel to its strip with every tab still shown, a click on a tab or on the mark showing it again.

@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI]
 order: 110
-test: 6c70e20a9454eb182fdc3486e0be677f06058a19a6a32e4c25713ed19d6c2100
-review: 307325566645d01e3bcfc5f4c301dc7cdd8d7a7d703c78d55367a3bc59890038
+test: 48fc35f2e0294a55d0ed9073d1b953d2ca6ee2f2492cdebd2dd40272f606dbee
+review: 6e18d2d873bd13597f4a1a9a13c0f385b0f5f3d560ad83fc6aaee222622d712d
 ---
 Keyboard navigation
 moves the selection in the pane holding the focus and reaches every action from the keyboard, ? listing the keys.

@@ -1,6 +1,7 @@
 ---
 parents: [ASSASSIN-UI-BOTTOM]
-test: ~
+test: f553531b7dde5439ab8df0fc0907da679b49a33864a535391f8687a11066a15c
+review: 5d9b3fdde2091cdc6703fa3ec46109cf97599b4b611244349af8890f59fba3b0
 ---
 Bottom splitter
 resizes the bottom tab panel by dragging within its height limits, a double click restoring its default height.

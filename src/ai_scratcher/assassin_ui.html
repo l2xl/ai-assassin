@@ -7,7 +7,7 @@
   AI Assassin, single-page frontend for assassin_ui.py: outline tree (the TOC, every row the
   label, chat state and first line of an item) + the whole tree as one document
   of statement blocks edited in place, each holding its AI chat and the files it
-  links to + the status popup from every label's icon + run console. Every visual definition lives in
+  links to + the status popup from every label's icon + a run console per run, a tab of the bottom panel. Every visual definition lives in
   the one stylesheet below (see design/ui/assassin_ui.md); the markup carries classes only.
   Vanilla JS, no build step, no external assets in the page; talks JSON to /api/*. Markdown is rendered by markdown.js, inlined
   in its slot as the page is served, and its diagrams are drawn by a third-party library in a sandboxed frame of their own.
@@ -49,10 +49,15 @@ input:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-colo
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 code, .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
 
-header { display: flex; align-items: center; gap: 0.8rem; padding: 0.55rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-header h1 { font-size: 1rem; margin: 0; white-space: nowrap; }
-header .counts { display: flex; gap: 0.4rem; }
-#filter { width: 14rem; }
+/* The page has no header: the tree panel's head, pinned over the scrolling outline, holds the title, the syngate status, the engine, page update
+   and save states and the filter; a line of it holding nothing shown takes no room. */
+#tree-head { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 0.35rem; margin: 0 -0.4rem 0.4rem; padding: 0.5rem 0.6rem 0.5rem 0.8rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+.head-line { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+.head-line.wrap { flex-wrap: wrap; row-gap: 0.3rem; }
+.head-line.wrap:not(:has(> :not([hidden]):not(:empty))) { display: none; }
+#project-title { flex: 1; min-width: 0; font-size: 1rem; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tree-head .counts { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+#filter { width: 100%; }
 #gate-banner { color: var(--red); font-size: 0.82rem; }
 #engine-state { color: var(--yellow-text); font-size: 0.82rem; white-space: nowrap; }
 #engine-state.failed { color: var(--red); }
@@ -63,15 +68,43 @@ header .counts { display: flex; gap: 0.4rem; }
 .spacer { flex: 1; }
 
 main { flex: 1; display: flex; min-height: 0; }
-#tree-pane { width: clamp(18rem, 30vw, 40rem); min-width: 18rem; max-width: 75vw; flex: none; overflow: auto; padding: 0.6rem 0.4rem 2rem; }
+#tree-pane { width: clamp(18rem, 30vw, 40rem); min-width: 18rem; max-width: 75vw; flex: none; overflow: auto; padding: 0 0.4rem 2rem; }
+/* The rail the folded outline leaves at the window's left edge: ☰, the project title set vertically, read bottom up, and the status bulb. */
+#tree-rail { display: none; flex: none; flex-direction: column; align-items: center; gap: 0.7rem; width: 2.4rem; padding: 0.5rem 0; background: var(--bg); border-right: 1px solid var(--line); overflow: hidden; }
+body.tree-folded #tree-rail { display: flex; }
+body.tree-folded #tree-pane { display: none; }
+#tree-rail button { border: none; background: none; padding: 0.2rem; color: var(--text); }
+#rail-open { font-size: 1.1rem; line-height: 1; }
+#rail-title { min-height: 0; overflow: hidden; font-weight: 600; }
+#rail-title .vertical { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+.bulb { display: inline-block; flex: none; width: 0.9rem; height: 0.9rem; border-radius: 50%; }
+.bulb.gray { background: var(--gray); } .bulb.green { background: var(--green); } .bulb.red { background: var(--red); }
 /* The splitter's hit zone reaches 6px into both panes; it takes the focus so the arrows move it too. */
 #splitter { position: relative; flex: none; width: 5px; cursor: col-resize; background: var(--line); touch-action: none; }
 #splitter::after { content: ""; position: absolute; inset: 0 -6px; }
 #splitter:hover, #splitter:focus-visible, #splitter.dragging { background: var(--accent); outline: none; }
 /* The document fills the pane: its left margin holds only the fold marks sticking out of a top-level block's left border by half a mark,
    the right one the message hover band (.chat-msg::after) is computed from. */
-#doc-pane { flex: 1; overflow: auto; background: var(--panel); padding: 1.1rem 1.6rem 0 calc(var(--mark) / 2 + 0.2rem); }
+#doc-pane { min-height: 0; overflow: auto; background: var(--panel); padding: 1.1rem 1.6rem 0 calc(var(--mark) / 2 + 0.2rem); }
 #doc { padding-bottom: 70vh; }
+/* The tab panels are the page's own markup: a strip of role=tab buttons over the role=tabpanel bodies, the selected tab joining the body below it. */
+#main-panel { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); background: var(--panel); }
+.tabstrip { flex: none; display: flex; align-items: flex-end; gap: 0.4rem; padding: 0.3rem 0.6rem 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+/* A strip holding more tabs than its width scrolls sideways; a tab is as wide as its caption up to 14rem, a longer one cut with an ellipsis. */
+.tablist { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 0.2rem; min-width: 0; margin-bottom: -1px; overflow: auto hidden; scrollbar-width: thin; }
+.tab-wrap { display: inline-flex; flex: none; align-items: center; max-width: 16rem; }
+.tab { display: inline-flex; flex: none; align-items: center; min-width: 0; max-width: 14rem; padding: 0.2em 0.9em; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: none; color: var(--dim); font-size: 0.82rem; white-space: nowrap; }
+.tab .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .run-mark { flex: none; }
+.tab[aria-selected=true] { background: var(--panel); border-color: var(--line); color: var(--text); }
+#help { flex: none; margin-bottom: 0.25rem; }
+/* The hide marks stand over the splitters they fold: the outline's at the top of its splitter, the bottom panel's near the right end of its own,
+   each centred on the line, above the panes beside it. */
+.edge { position: relative; flex: none; display: flex; }
+.edge-mark { position: absolute; z-index: 4; }
+#tree-edge > .edge-mark { top: 0.45rem; left: 50%; transform: translateX(-50%); }
+body.tree-folded #tree-edge { display: none; }
+#help { padding: 0.05em 0.6em; }
 
 .chip { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.72rem; padding: 0.12em 0.55em 0.12em 0.4em; border-radius: 3px; white-space: nowrap; border: 1px solid transparent; cursor: pointer; background: none; }
 .chip .ball { display: inline-block; width: 0.62em; height: 0.62em; border-radius: 50%; margin-right: 0.35em; }
@@ -211,10 +244,11 @@ main { flex: 1; display: flex; min-height: 0; }
 .msg-tools.right { right: calc(-0.95rem - var(--mark) / 2); top: 0; bottom: 0; width: calc(0.95rem + var(--mark) / 2); min-height: calc(var(--mark) + 1.55em + 1rem); padding-block: calc(0.35rem + (1.55em - var(--mark)) / 2); box-sizing: border-box; align-items: flex-end; }
 /* The one shape of a mark -- the message marks, the selection's, the reply line's clear mark: a circle of --mark whose glyph is an inline
    SVG path centred in it, so it draws the same at any font, browser and density. */
-.msg-tools button, .reply-clear { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: var(--mark); height: var(--mark); margin: 0; padding: 0; border: 1px solid color-mix(in oklab, currentColor 45%, transparent); border-radius: 50%; background: var(--panel); color: var(--text); font-size: 1rem; line-height: 0; cursor: pointer; }
-.msg-tools button svg, .reply-clear svg { display: block; width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.msg-tools button svg .fill { fill: currentColor; stroke: none; }
-.msg-tools button:hover, .msg-tools button:focus-visible, .reply-clear:hover, .reply-clear:focus-visible { color: var(--accent); border-color: currentColor; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); }
+.msg-tools button, .reply-clear, .round-mark { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: var(--mark); height: var(--mark); margin: 0; padding: 0; border: 1px solid color-mix(in oklab, currentColor 45%, transparent); border-radius: 50%; background: var(--panel); color: var(--text); font-size: 1rem; line-height: 0; cursor: pointer; }
+.msg-tools button svg, .reply-clear svg, .round-mark svg { display: block; width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.msg-tools button svg .fill, .round-mark svg .fill { fill: currentColor; stroke: none; }
+.round-mark[aria-expanded=false] svg { transform: rotate(180deg); }
+.msg-tools button:hover, .msg-tools button:focus-visible, .reply-clear:hover, .reply-clear:focus-visible, .round-mark:hover, .round-mark:focus-visible { color: var(--accent); border-color: currentColor; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); }
 .msg-tools button.msg-drop:hover { color: var(--red); background: linear-gradient(var(--red-soft), var(--red-soft)), var(--panel); }
 .msg-fold[aria-disabled=true] { opacity: 0.45; pointer-events: none; }
 /* The prune switch of a step block or an AI message: dim with an eye while the session keeps it, lit with a cross once it is pruned or set to be
@@ -374,17 +408,35 @@ mark.finding-span { background: var(--red-soft); color: var(--red); border-radiu
 .section-label { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.7rem; text-transform: uppercase; color: var(--dim); margin: 0.9rem 0 0.3rem; letter-spacing: 0.04em; }
 .popup-uid { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9rem; margin-bottom: 0.3rem; overflow-wrap: anywhere; }
 
-#console { border-top: 1px solid var(--line); background: var(--console-bg); color: var(--console-text); display: none; flex-direction: column; max-height: 40vh; }
-#console.open { display: flex; }
-#console .bar { display: flex; gap: 0.8rem; align-items: center; padding: 0.3rem 0.9rem; font-size: 0.8rem; border-bottom: 1px solid #ffffff22; }
-#console .bar .argv { font-family: ui-monospace, Menlo, Consolas, monospace; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#console pre { flex: 1; overflow: auto; margin: 0; padding: 0.6rem 0.9rem; font-size: 0.78rem; }
-#console .bar button { background: none; border-color: #ffffff44; color: var(--console-text); }
+/* The bottom tab panel: absent until it holds a run console's tab, its splitter on its top edge, folded to its strip by its hide mark. */
+#bottom-splitter { display: none; position: relative; flex: none; height: 5px; cursor: row-resize; background: var(--line); touch-action: none; }
+#bottom-splitter::after { content: ""; position: absolute; inset: -6px 0; }
+#bottom-splitter:hover, #bottom-splitter:focus-visible, #bottom-splitter.dragging { background: var(--accent); outline: none; }
+#bottom-edge { display: none; flex-direction: column; }
+body.has-runs #bottom-edge { display: flex; }
+#bottom-edge > .edge-mark { right: 1.2rem; top: 50%; transform: translateY(-50%); }
+#bottom-panel { display: none; flex: none; flex-direction: column; background: var(--console-bg); color: var(--console-text); }
+body.has-runs #bottom-panel { display: flex; }
+body.has-runs:not(.bottom-folded) #bottom-splitter { display: block; }
+body.bottom-folded #bottom-body { display: none; }
+#bottom-panel .tabstrip { padding-right: 3rem; background: var(--console-bg); border-bottom-color: #ffffff22; }
+#bottom-panel .tab { color: var(--tip-dim); }
+#bottom-panel .tab[aria-selected=true] { background: #ffffff14; border-color: #ffffff33; color: var(--console-text); }
+#bottom-panel .tab .run-mark { display: inline-block; min-width: 1em; margin-right: 0.3em; text-align: center; }
+#bottom-panel .tab[data-end=ok] .run-mark { color: var(--tip-ok); } #bottom-panel .tab[data-end=failed] .run-mark, #bottom-panel .tab[data-end=lost] .run-mark { color: var(--tip-fail); }
+.tab-close { padding: 0 0.35em; border: none; background: none; color: var(--tip-dim); font-size: 0.72rem; }
+#bottom-body { display: flex; flex-direction: column; height: 30vh; min-height: 5rem; max-height: 75vh; }
+.run-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.run-panel[hidden] { display: none; }
+.run-panel .bar { display: flex; gap: 0.8rem; align-items: center; padding: 0.3rem 0.9rem; font-size: 0.8rem; border-bottom: 1px solid #ffffff22; }
+.run-panel .argv { font-family: ui-monospace, Menlo, Consolas, monospace; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-panel pre { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0.6rem 0.9rem; font-size: 0.78rem; }
+.run-panel .bar button { background: none; border-color: #ffffff44; color: var(--console-text); }
 .status-run { color: var(--yellow); } .status-ok { color: var(--tip-ok); } .status-fail { color: var(--tip-fail); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .spinner { display: inline-block; width: 0.85em; height: 0.85em; border: 2px solid color-mix(in oklab, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -0.1em; }
 
-#toasts { position: fixed; top: 3.2rem; right: 1rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 30; }
+#toasts { position: fixed; top: 2.6rem; right: 1rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 30; }
 .toast { background: var(--panel); border: 1px solid var(--red); color: var(--red); border-radius: 4px; padding: 0.5rem 0.9rem; max-width: 26rem; font-size: 0.85rem; box-shadow: 0 2px 10px #0003; cursor: pointer; }
 .toast.info { border-color: var(--accent); color: var(--accent); }
 .empty { color: var(--dim); margin-top: 3rem; text-align: center; }
@@ -413,6 +465,9 @@ mark.finding-span { background: var(--red-soft); color: var(--red); border-radiu
   #splitter { display: none; }
   #tree-pane { width: auto !important; min-width: 0; max-width: none; max-height: 38vh; border-bottom: 1px solid var(--line); padding-bottom: 0.6rem; }
   #doc-pane { padding: 0.8rem 1rem 0 calc(var(--mark) / 2 + 0.2rem); overflow-x: hidden; }
+  #tree-rail { flex-direction: row; width: auto; padding: 0.3rem 0.6rem; border-right: none; border-bottom: 1px solid var(--line); }
+  #rail-title .vertical { writing-mode: horizontal-tb; transform: none; }
+  #tree-edge > .edge-mark { top: 0; left: auto; right: 0.6rem; transform: translateY(-50%); }
   .chat-msg::after { width: calc(0.95rem + 1rem - 2px); }
   #filter { width: 100%; }
   #toasts { left: 1rem; right: 1rem; }
@@ -426,33 +481,43 @@ mark.finding-span { background: var(--red-soft); color: var(--red); border-radiu
 </style>
 </head>
 <body>
-<header>
-  <h1>AI Assassin</h1>
-  <span class="counts" id="counts"></span>
-  <span id="gate-banner" hidden></span>
-  <span class="spacer"></span>
-  <span id="engine-state" hidden></span>
-  <button id="engine-restart" hidden title="stop what runs and restart the engine now">restart now</button>
-  <button id="page-update" hidden title="the page changed on the server — reload it here, the selection, filter, open files and reply text kept">⟳ page updated</button>
-  <span id="save-state"></span>
-  <button id="help" title="keys (?)">?</button>
-  <input id="filter" type="search" placeholder="Filter by UID or text (press /)" aria-label="filter">
-</header>
-<div id="conflicts"></div>
 <main>
-  <nav id="tree-pane"><div id="tree" role="treegrid" aria-label="Item outline"></div></nav>
-  <div id="splitter" role="separator" aria-orientation="vertical" aria-controls="tree-pane" tabindex="0" title="drag or press ← → to resize the outline, double-click to reset"></div>
-  <section id="doc-pane"><div id="doc" aria-label="Item document"></div></section>
-</main>
-<footer id="console">
-  <div class="bar">
-    <span id="job-state"></span>
-    <span class="argv" id="job-argv"></span>
-    <span class="spacer"></span>
-    <button id="console-stop" class="danger" title="stop the run — a turn awaiting it gets it as cancelled" hidden>■ stop</button>
-    <button id="console-close">hide</button>
+  <div id="tree-rail">
+    <button id="rail-open" title="show the outline" aria-label="show the outline" aria-controls="tree-pane">☰</button>
+    <button id="rail-title" title="show the outline" aria-controls="tree-pane"><span class="vertical">AI Assassin</span></button>
+    <span id="rail-bulb" class="bulb gray" role="img" aria-label="syngate status"></span>
   </div>
-  <pre id="job-out"></pre>
+  <nav id="tree-pane">
+    <div id="tree-head">
+      <div class="head-line"><h1 id="project-title">AI Assassin</h1></div>
+      <div class="head-line wrap"><span class="counts" id="counts"></span><span id="gate-banner" hidden></span></div>
+      <div class="head-line wrap">
+        <span id="engine-state" hidden></span>
+        <button id="engine-restart" hidden title="stop what runs and restart the engine now">restart now</button>
+        <button id="page-update" hidden title="the page changed on the server — reload it here, the selection, filter, open files and reply text kept">⟳ page updated</button>
+        <span id="save-state"></span>
+      </div>
+      <input id="filter" type="search" placeholder="Filter by UID or text (press /)" aria-label="filter">
+    </div>
+    <div id="tree" role="treegrid" aria-label="Item outline"></div>
+  </nav>
+  <div id="tree-edge" class="edge">
+    <div id="splitter" role="separator" aria-orientation="vertical" aria-controls="tree-pane" tabindex="0" title="drag or press ← → to resize the outline, double-click to reset"></div>
+    <button id="tree-collapse" class="round-mark edge-mark" title="hide the outline" aria-label="hide the outline" aria-controls="tree-pane" aria-expanded="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="fill" d="M10.75 3.5v9L5.25 8z"/></svg></button>
+  </div>
+  <section id="main-panel" aria-label="main panel">
+    <div class="tabstrip"><div class="tablist" role="tablist" aria-label="main tabs"><button id="tab-doc" class="tab" role="tab" aria-selected="true" aria-controls="doc-pane"><span class="tab-label">document</span></button></div><span class="spacer"></span><button id="help" title="keys (?)">?</button></div>
+    <div id="conflicts"></div>
+    <div id="doc-pane" role="tabpanel" aria-labelledby="tab-doc"><div id="doc" aria-label="Item document"></div></div>
+  </section>
+</main>
+<div id="bottom-edge" class="edge">
+  <div id="bottom-splitter" role="separator" aria-orientation="horizontal" aria-controls="bottom-body" tabindex="0" title="drag or press ↑ ↓ to resize the bottom panel, double-click to reset"></div>
+  <button id="bottom-hide" class="round-mark edge-mark" title="hide the bottom panel" aria-label="hide the bottom panel" aria-controls="bottom-body" aria-expanded="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="fill" d="M3.5 5.25h9L8 10.75z"/></svg></button>
+</div>
+<footer id="bottom-panel" aria-label="bottom panel">
+  <div class="tabstrip"><div id="bottom-tabs" class="tablist" role="tablist" aria-label="run consoles"></div></div>
+  <div id="bottom-body"></div>
 </footer>
 <div id="toasts" role="status" aria-live="polite"></div>
 <div id="tests-pop" popover></div>
@@ -644,7 +709,7 @@ const flushAll = () => Promise.all([...drafts.values()].map(flush));
 
 const saveText = (draft) => !draft ? "✓ saved" : draft.error ? "✗ not saved — click to retry" : "conflict" in draft ? "⚠ conflict" : draft.saving ? "saving…" : "● unsaved";
 
-// The header reads the state of the most pressing draft; the edited block carries the mark of its own statement.
+// The tree panel head reads the state of the most pressing draft; the edited block carries the mark of its own statement.
 function renderSaveState() {
   const all = [...drafts.values()], el = $("save-state");
   const lead = all.find((d) => d.error) || all.find((d) => "conflict" in d) || all.find((d) => d.saving) || all[0];
@@ -839,7 +904,9 @@ function renderTree() {
     }
   }
   const name = m.roots.length ? item(m.roots[0]).title : "";
-  document.querySelector("header h1").textContent = name || "AI Assassin";
+  $("project-title").textContent = $("rail-title").firstElementChild.textContent = name || "AI Assassin";
+  $("tab-doc").firstElementChild.textContent = name || "document";
+  $("tab-doc").title = name;
   document.title = name ? `${name} · AI Assassin` : "AI Assassin";
   setHtml($("counts"), ["test_failed", "unknown", "test_passed"]
     .filter((s) => m.counts[s])
@@ -852,6 +919,17 @@ function renderTree() {
   gate.title = m.load_errors.join("\n");
   if (troubles) gate.textContent = "⛔ gate closed: " + [m.load_errors.length && plural(m.load_errors.length, "tree error"), problemItems && plural(problemItems, "item") + " with problems"].filter(Boolean).join(" · ")
     + (m.load_errors.length ? " — hover for details" : "");
+  renderBulb(m, troubles);
+}
+
+// The rail's syngate status bulb: red while a test failed or the gate is closed, grey while an item is not run, green once every one passed;
+// its title tells the counts.
+function renderBulb(m, troubles) {
+  const bulb = $("rail-bulb"), told = ["test_failed", "unknown", "test_passed"].filter((s) => m.counts[s]).map((s) => m.counts[s] + " " + TEST_LABEL[s]);
+  if (troubles) told.push("gate closed");
+  bulb.className = "bulb " + (m.counts.test_failed || troubles ? "red" : m.counts.unknown || !m.counts.test_passed ? "gray" : "green");
+  bulb.title = told.join(" · ") || "no items";
+  bulb.setAttribute("aria-label", "syngate status: " + bulb.title);
 }
 
 function toggle(uid) {
@@ -2099,35 +2177,118 @@ async function run(action, uids) {
   } catch (err) { toast(err.message); }
 }
 
-// The console follows a run from its first line: the one this tab started, or the one found live after a reload, named from its argv.
-const RUN_ACTIONS = ["test", "review", "clear"];
-function attachJob(id, label = null) {
-  $("console").classList.add("open");
-  $("console-stop").hidden = false;
-  $("job-out").textContent = "";
-  $("job-argv").textContent = label ?? "";
-  if (label === null) api(`/api/job/${id}`).then(({ argv }) => { $("job-argv").textContent = argv.slice(argv.findIndex((a) => RUN_ACTIONS.includes(a))).join(" "); }).catch(() => {});
-  $("job-state").innerHTML = '<span class="spinner"></span> <span class="status-run">running…</span>';
-  state.job?.es.close();
+// ---- run consoles: a new one for every run, a tab of the bottom panel ----
+
+// The console follows a run from its first line: the one this tab started, the one found live, or one kept across a reload, replayed -- each
+// named from its argv. A run this page already holds a console of -- in this run of the server -- keeps it; a new run never closes another.
+// `live` is the run going on now, the one the page's stop and refresh follow; a kept one the server no longer holds leaves no console.
+const RUN_ACTIONS = ["test", "review", "clear"], RUN_MARKS = { ok: "✓", failed: "✗", stopped: "■", lost: "⚠" }, RUNS_KEY = "assassin-runs";
+const runs = [];
+let runSerial = 0;
+
+function attachJob(id, label = null, { live = true, select = true } = {}) {
+  const held = runs.find((r) => r.id === id && r.boot === state.boot);
+  if (held) return;
+  const key = ++runSerial, wrap = document.createElement("span"), panel = document.createElement("div");
+  wrap.className = "tab-wrap";
+  wrap.innerHTML = `<button type="button" class="tab" role="tab" id="run-tab-${key}" aria-controls="run-${key}" aria-selected="false" data-run="${key}">`
+    + '<span class="run-mark"><span class="spinner"></span></span><span class="tab-label"></span></button>'
+    + `<button type="button" class="tab-close" data-close="${key}" title="close this console" aria-label="close this console" hidden>✕</button>`;
+  Object.assign(panel, { className: "run-panel", id: `run-${key}`, hidden: true });
+  panel.setAttribute("role", "tabpanel");
+  panel.setAttribute("aria-labelledby", `run-tab-${key}`);
+  panel.innerHTML = '<div class="bar"><span class="job-state"><span class="spinner"></span> <span class="status-run">running…</span></span><span class="argv"></span>'
+    + '<span class="spacer"></span><button type="button" class="run-stop danger" title="stop the run — a turn awaiting it gets it as cancelled">■ stop</button></div><pre class="job-out"></pre>';
+  $("bottom-tabs").append(wrap);
+  $("bottom-body").append(panel);
   const es = new EventSource(`/api/job/${id}/events?token=${encodeURIComponent(TOKEN)}`);
-  state.job = { id, es };
-  const end = (html) => { es.close(); state.job = null; $("console-stop").hidden = true; $("job-state").innerHTML = html; };
+  const run = { key, id, boot: state.boot, wrap, panel, es, live };
+  runs.push(run);
+  nameRun(run, label ?? "");
+  api(`/api/job/${id}`).then(({ argv }) => nameRun(run, argv.slice(argv.findIndex((a) => RUN_ACTIONS.includes(a))).join(" ")))  // the exact run, from its argv
+    .catch(() => { if (!live) closeRun(key); });
+  document.body.classList.add("has-runs");
+  if (select || runs.length === 1) selectRun(key, select);
+  if (live) state.job = { id, es, run };
+  persistRuns();
+  const end = (kind, html) => {
+    es.close();
+    if (state.job?.run === run) state.job = null;
+    panel.querySelector(".run-stop").hidden = true;
+    panel.querySelector(".job-state").innerHTML = html;
+    const tab = wrap.querySelector(".tab");
+    tab.dataset.end = kind;
+    tab.querySelector(".run-mark").textContent = RUN_MARKS[kind];
+    wrap.querySelector(".tab-close").hidden = false;
+  };
   es.onmessage = (event) => {
-    const out = $("job-out");
+    const out = panel.querySelector(".job-out");
     out.textContent += event.data + "\n";
     out.scrollTop = out.scrollHeight;
   };
   es.addEventListener("done", async (event) => {
-    const rc = event.data, stopped = state.job?.stopping || Number(rc) < 0;
-    end(rc === "0" ? '<span class="status-ok">✓ done</span>' : stopped ? '<span class="status-run">■ stopped</span>' : `<span class="status-fail">✗ failed (exit ${esc(rc)})</span>`);
-    await refresh();
+    const rc = event.data, stopped = run.stopping || Number(rc) < 0;
+    if (rc === "0") end("ok", '<span class="status-ok">✓ done</span>');
+    else if (stopped) end("stopped", '<span class="status-run">■ stopped</span>');
+    else end("failed", `<span class="status-fail">✗ failed (exit ${esc(rc)})</span>`);
+    if (run.live) await refresh();
   });
-  es.onerror = () => { if (state.job && state.job.id === id) end('<span class="status-fail">output lost — the run goes on; the statuses recolor when it ends</span>'); };
+  es.onerror = () => {
+    if (state.job?.run === run) end("lost", '<span class="status-fail">output lost — the run goes on; the statuses recolor when it ends</span>');
+    else if (!run.live) es.close();
+  };
+}
+
+// The consoles this tab shows -- of the server's current run -- and the selected one, kept for the browser session.
+function persistRuns() {
+  const kept = runs.filter((r) => r.boot === state.boot), chosen = kept.find((r) => !r.panel.hidden);
+  sessionStorage.setItem(RUNS_KEY, JSON.stringify({ boot: state.boot, ids: kept.map((r) => r.id), selected: chosen?.id ?? null }));
+}
+
+// The consoles kept across a reload, opened again in their order -- `running` the one still going on -- the selected one selected again.
+function restoreRuns(running) {
+  const kept = JSON.parse(sessionStorage.getItem(RUNS_KEY) || "null");
+  if (!kept || kept.boot !== state.boot || !Array.isArray(kept.ids)) return;
+  for (const id of kept.ids) attachJob(id, null, { live: id === running, select: false });
+  const chosen = runs.find((r) => r.id === kept.selected);
+  if (chosen) selectRun(chosen.key, false);
+}
+
+// The tab reads the run's number on the server and its action (`2. Test`), its tooltip and the console the exact run.
+function nameRun(run, label) {
+  const action = label.split(" ")[0], tab = run.wrap.querySelector(".tab");
+  tab.querySelector(".tab-label").textContent = `${run.id}.` + (action ? " " + action[0].toUpperCase() + action.slice(1) : "");
+  tab.title = label;
+  run.panel.querySelector(".argv").textContent = label;
+}
+
+// Select the console `key`: its tab marked, its body the only one shown; `show` unfolds a folded bottom panel.
+function selectRun(key, show) {
+  for (const run of runs) {
+    run.wrap.querySelector(".tab").setAttribute("aria-selected", String(run.key === key));
+    run.wrap.querySelector(".tab").tabIndex = run.key === key ? 0 : -1;
+    run.panel.hidden = run.key !== key;
+  }
+  if (show) setBottomFolded(false);
+  persistRuns();
+}
+
+// Remove the console `key` with its tab; the panel goes away with its last tab, another one taking the selection.
+function closeRun(key) {
+  const at = runs.findIndex((r) => r.key === key);
+  if (at < 0) return;
+  const [run] = runs.splice(at, 1), selected = run.wrap.querySelector(".tab").getAttribute("aria-selected") === "true";
+  run.es.close();
+  run.wrap.remove();
+  run.panel.remove();
+  if (!runs.length) document.body.classList.remove("has-runs");
+  else if (selected) selectRun(runs[Math.min(at, runs.length - 1)].key, false);
+  persistRuns();
 }
 
 function stopJob() {
   if (!state.job) return;
-  state.job.stopping = true;
+  state.job.run.stopping = true;
   api(`/api/job/${state.job.id}/cancel`, {}).catch((err) => toast(err.message));
 }
 
@@ -2233,7 +2394,7 @@ addEventListener("resize", () => { if (mention.el) placeBy($("mention-hint"), me
 
 // ---- live engine: a changed page reloads itself, a changed server restarts in place -------------
 
-// The header reads the engine watch: an update that does not load, one waiting for what runs -- with a restart now that stops it -- or the
+// The tree panel head reads the engine watch: an update that does not load, one waiting for what runs -- with a restart now that stops it -- or the
 // restart under way; and, while the tab is busy, the page update it waits to reload.
 function renderEngine() {
   const engine = state.engine, el = $("engine-state"), wanted = Boolean(engine?.watch && (engine.changed.length || engine.requested));
@@ -2314,6 +2475,7 @@ async function refresh() {
   state.path = state.selected && docPath(state.selected, state.path);
   if (state.editing && !flatten(true).some((r) => r.path === state.editing) && ![...state.files.values()].some((f) => f.anchor + "#" + f.path === state.editing)) stopEditing();
   if (state.adding && !model.items[state.adding.parent]) state.adding = null;
+  if (booting) restoreRuns(model.job);
   if (model.job && state.job?.id !== model.job) attachJob(model.job);
   await reloadFiles();
   render();
@@ -2603,7 +2765,13 @@ $("engine-restart").addEventListener("click", async () => {
   if (!confirm(`Stop the ${plural(running, "running turn or run", "running turns and runs")} and restart the engine now?`)) return;
   try { state.engine = await api("/api/engine", { stop: true }); renderEngine(); } catch (err) { toast(err.message); }
 });
-$("console-stop").addEventListener("click", stopJob);
+$("bottom-body").addEventListener("click", (event) => { if (event.target.closest(".run-stop")) stopJob(); });
+$("bottom-tabs").addEventListener("click", (event) => {
+  const close = event.target.closest("[data-close]"), tab = event.target.closest("[data-run]");
+  if (close) closeRun(Number(close.dataset.close));
+  else if (tab) selectRun(Number(tab.dataset.run), true);
+});
+$("bottom-hide").addEventListener("click", () => setBottomFolded(!document.body.classList.contains("bottom-folded")));
 doc.addEventListener("dblclick", (event) => {
   const view = event.target.closest(".file-view");
   if (view && !event.target.closest("[data-act], a")) startEditing(view.dataset.path);
@@ -2618,7 +2786,6 @@ $("counts").addEventListener("click", (event) => {
   render();
 });
 $("filter").addEventListener("input", () => { state.filter = $("filter").value.trim(); render(); });
-$("console-close").addEventListener("click", () => $("console").classList.remove("open"));
 
 // One screenful along `pane`, never less than one row.
 function pageTarget(rows, index, dir, pane) {
@@ -2700,6 +2867,54 @@ $("splitter").addEventListener("keydown", (event) => {
   setTreeWidth(Math.round($("tree-pane").getBoundingClientRect().width) + (event.key === "ArrowRight" ? 16 : -16));
 });
 setTreeWidth(Number(sessionStorage.getItem("assassin-tree-width")) || 0);
+
+// The outline's hide mark folds it to the rail, whose ☰ and title unfold it; the width stays on the folded pane, so it comes back as it was.
+function setTreeFolded(folded) {
+  document.body.classList.toggle("tree-folded", folded);
+  $("tree-collapse").setAttribute("aria-expanded", String(!folded));
+  folded ? sessionStorage.setItem("assassin-tree-folded", "1") : sessionStorage.removeItem("assassin-tree-folded");
+}
+$("tree-collapse").addEventListener("click", () => { setTreeFolded(true); $("rail-title").focus({ preventScroll: true }); });
+for (const id of ["rail-open", "rail-title"]) $(id).addEventListener("click", () => { setTreeFolded(false); $("tree-collapse").focus({ preventScroll: true }); });
+setTreeFolded(sessionStorage.getItem("assassin-tree-folded") === "1");
+
+// The bottom panel's hide mark folds it to its tab strip, every tab still shown; the mark or a tab shows it again.
+function setBottomFolded(folded) {
+  document.body.classList.toggle("bottom-folded", folded);
+  const mark = $("bottom-hide"), title = folded ? "show the bottom panel" : "hide the bottom panel";
+  mark.setAttribute("aria-expanded", String(!folded));
+  mark.title = title;
+  mark.setAttribute("aria-label", title);
+}
+
+// The bottom splitter sets the height of the panel's body between 5rem and 75vh; 0 restores the default.
+function setBottomHeight(px) {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  px = px ? Math.round(Math.min(Math.max(px, 5 * rem), 0.75 * innerHeight)) : 0;
+  $("bottom-body").style.height = px ? px + "px" : "";
+  px ? sessionStorage.setItem("assassin-bottom-height", px) : sessionStorage.removeItem("assassin-bottom-height");
+}
+
+$("bottom-splitter").addEventListener("pointerdown", (event) => {
+  const splitter = event.currentTarget, top = event.clientY, height = $("bottom-body").getBoundingClientRect().height;
+  const drag = (move) => setBottomHeight(height + top - move.clientY);
+  splitter.setPointerCapture(event.pointerId);
+  splitter.classList.add("dragging");
+  splitter.addEventListener("pointermove", drag);
+  splitter.addEventListener("pointerup", () => {
+    splitter.removeEventListener("pointermove", drag);
+    splitter.classList.remove("dragging");
+  }, { once: true });
+  event.preventDefault();
+});
+$("bottom-splitter").addEventListener("dblclick", () => setBottomHeight(0));
+$("bottom-splitter").addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  event.preventDefault();
+  event.stopPropagation();
+  setBottomHeight(Math.round($("bottom-body").getBoundingClientRect().height) + (event.key === "ArrowUp" ? 16 : -16));
+});
+setBottomHeight(Number(sessionStorage.getItem("assassin-bottom-height")) || 0);
 
 if (!TOKEN) {
   document.body.innerHTML = '<div class="empty"><h2>Missing session token</h2><p>Open the exact URL printed by <code>assassin</code> (it carries <code>?token=…</code>).</p></div>';

@@ -1,0 +1,6 @@
+---
+parents: [ASSASSIN-UI]
+order: 160
+---
+Bottom tab panel
+spans the foot of the window under the outline and the main tab panel while it holds a tab, absent before.

@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-BOTTOM]
+order: 30
+test: ~
+---
+Kept run consoles
+stay open across a reload of the page, each showing its run again as the server kept it, the selected one still selected and a closed one gone.

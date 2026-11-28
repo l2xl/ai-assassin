@@ -74,6 +74,8 @@ LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DEFAULT_COVERAGE = ("pytest-coverage.jsonl", "syngate_coverage.jsonl", "build-ci/syngate_coverage.jsonl")
 # Test / review runs started from the page fold their records in here, so a run recolors the statuses.
 RUN_COVERAGE = "syngate_coverage.jsonl"
+# The ended runs the runner keeps with their output, so a reloaded page opens their consoles again.
+JOB_HISTORY = 20
 TURN_ROUTE = r"/api/turn/([A-Za-z0-9_\-]+:\d+)"
 # Project files opened from a link: git-tracked files are readable, only markdown is written.
 FILE_LIMIT = 1 << 20
@@ -632,12 +634,14 @@ def kill_group(proc):
 
 class JobRunner:
     """Single-flight subprocess runner: review runs stamp files and share the
-    build tree, so exactly one job may be live at a time."""
+    build tree, so exactly one job may be live at a time; the last `JOB_HISTORY`
+    ended ones stay readable, so a reloaded page shows their consoles again."""
 
     def __init__(self):
         self._lock = threading.Lock()
         self._counter = 0
         self.current = None
+        self.ended = collections.deque(maxlen=JOB_HISTORY)
 
     def start(self, argv, cwd, then=None):
         with self._lock:
@@ -650,6 +654,8 @@ class JobRunner:
                                             stderr=subprocess.STDOUT, text=True, bufsize=1, start_new_session=True)
             except OSError as exc:
                 raise ApiError(500, f"failed to start {argv[0]}: {exc}")
+            if self.current is not None:
+                self.ended.append(self.current)
             self.current = job
         threading.Thread(target=self._pump, args=(job,), daemon=True).start()
         return job
@@ -668,8 +674,8 @@ class JobRunner:
             job.cond.notify_all()
 
     def get(self, job_id):
-        job = self.current
-        return job if job and job.id == job_id else None
+        """The live job or one of the ended ones kept, by its id; None once it is no longer kept."""
+        return next((job for job in (self.current, *self.ended) if job is not None and job.id == job_id), None)
 
     def cancel(self, job=None):
         """End the live job (or `job`) with its whole process group -- asked to terminate, killed after a grace period -- and await

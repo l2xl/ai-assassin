@@ -1,0 +1,6 @@
+---
+parents: [ASSASSIN-UI-BOTTOM]
+test: ~
+---
+Bottom splitter
+resizes the bottom tab panel by dragging within its height limits, a double click restoring its default height.

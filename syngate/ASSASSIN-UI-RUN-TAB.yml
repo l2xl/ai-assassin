@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-BOTTOM]
+order: 20
+test: ~
+---
+Run console
+is a new one for every run the page starts or finds running, opened as a tab of the bottom tab panel, selected and shown, captioned with the run's number and action (`2. Test`) while the console heads with the run's state and argv, the output streaming into it and its stop pill ending the run; the consoles of earlier runs stay until their tab's close mark removes them.

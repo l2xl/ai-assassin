@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-TREE]
+order: 80
+test: ~
+---
+Tree panel head
+holds the project title, the syngate status — the status chips and the gate banner —, the engine, page update and save states and the filter field, the page having no header above its panels.

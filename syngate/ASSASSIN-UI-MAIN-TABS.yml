@@ -1,0 +1,9 @@
+---
+parents: [ASSASSIN-UI]
+order: 132
+test: ~
+---
+Main tab panel
+fills the window right of the outline, the content panel its first tab captioned with the project title, the keys button ? closing its tab strip on the right.
+
+The tab handles of both tab panels are bounded in width, a longer caption cut with an ellipsis.

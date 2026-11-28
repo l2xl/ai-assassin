@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import pruning
 from . import synthetic
+from . import wirelog
 from .synthetic import connection_error
 
 # The output budget of a turn when the settings name none: a provider default cuts a long answer of tree calls short, reasoning included.
@@ -46,6 +47,8 @@ LOAD_REFUSED_RE = re.compile(r"failed to load|not loaded|not running", re.IGNORE
 FORMAT_REFUSED_RE = re.compile(r"response_format|json_schema", re.IGNORECASE)
 # The forms of the answer schema a request goes with, in the order tried: the schema as the library builds it, its strict form, none.
 FORMATS = ("schema", "strict", None)
+# Seconds the streamed lines of a request gather before they are recorded as one chunk entry of the wire log.
+CHUNK_EVERY = 0.25
 JSON_TYPES = {str: "string", bool: "boolean", int: "integer", float: "number"}
 SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 JSON_FENCE_RE = re.compile(r"\A```[a-z]*[ \t]*\n(.*)\n[ \t]*```\Z", re.DOTALL)
@@ -57,6 +60,13 @@ class load_refused(connection_error):
 
 class format_refused(connection_error):
     """The server refused the response format of a request."""
+
+
+def refusal(kind, message, status, body):
+    """The `kind` of connection error for an HTTP refusal, carrying its `status` and `body` for the wire log."""
+    err = kind(message)
+    err.status, err.body = status, body
+    return err
 
 
 def flat_calls(schema):
@@ -406,12 +416,20 @@ class api_connection:
 
     def load(self, config, key, model):
         """Ask a llama.cpp router to load `model`; True once it took the request. A model loading or loaded already is refused, harmlessly."""
-        request = urllib.request.Request(self.root_url(config) + "/models/load", data=json.dumps({"model": model}).encode("utf-8"), method="POST",
+        url, origin = self.root_url(config) + "/models/load", f"connection {self.name}"
+        request = urllib.request.Request(url, data=json.dumps({"model": model}).encode("utf-8"), method="POST",
                                          headers={"Content-Type": "application/json", **self.auth(key)})
+        asked = wirelog.record("request", origin, f"POST {url}", {"body": {"model": model}})
         try:
-            with self.open(request, 30, config):
+            with self.open(request, 30, config) as response:
+                wirelog.record("response", f"POST {url}", origin, {"status": getattr(response, "status", None)}, answers=asked)
                 return True
-        except (OSError, ValueError, connection_error):
+        except urllib.error.HTTPError as err:
+            wirelog.record("response", f"POST {url}", origin, {"status": err.code, "body": err.read().decode("utf-8", "replace")}, answers=asked)
+            wirelog.failure(origin, f"load of {model} refused: {err.code}", answers=asked)
+            return False
+        except (OSError, ValueError, connection_error) as err:
+            wirelog.failure(origin, f"load of {model} failed: {err}", answers=asked)
             return False
         finally:
             self.forget_listing()
@@ -491,12 +509,15 @@ class api_connection:
 
     # -- turn -------------------------------------------------------------
 
-    def read_stream(self, config, opener, request, timeout, lines, cancelled):
-        """Put every `data:` payload of the streamed answer into `lines`, then None; a failure goes in as its `connection_error`, a
-        refusal for a model that did not load as `load_refused`, one of the response format as `format_refused`."""
+    def read_stream(self, config, opener, request, timeout, lines, cancelled, seen=None):
+        """Put every `data:` payload of the streamed answer into `lines`, then None, the response status into `seen`; a failure goes in as
+        its `connection_error`, a refusal for a model that did not load as `load_refused`, one of the response format as `format_refused`,
+        a refusal carrying its status and body."""
         label = self.label_of(config)
         try:
             with opener.open(request, timeout=timeout) as response:
+                if seen is not None:
+                    seen["status"] = getattr(response, "status", None)
                 for raw in response:
                     if cancelled.is_set():
                         return
@@ -505,30 +526,46 @@ class api_connection:
                         lines.put(line[5:].strip())
             lines.put(None)
         except urllib.error.HTTPError as err:
-            message = api_message(label, err.read().decode("utf-8", "replace"), err.code)
+            text = err.read().decode("utf-8", "replace")
+            message = api_message(label, text, err.code)
             refused = (load_refused if LOAD_REFUSED_RE.search(message) else format_refused if err.code in (400, 422) and FORMAT_REFUSED_RE.search(message)
                        else connection_error)
-            lines.put(refused(message))
+            lines.put(refusal(refused, message, err.code, text))
         except connection_error as err:
             lines.put(err)
         except (OSError, ValueError) as err:
             lines.put(connection_error(f"{label} is unreachable: {getattr(err, 'reason', None) or err}"))
 
-    def stream(self, config, key, body, timeout, halted, on_step, started):
+    def stream(self, config, key, body, timeout, halted, on_step, started, note=None):
         """(content, finish reason, usage) of one streamed request, its reasoning announced as a growing step and the prompt progress a
-        llama.cpp router reports as a growing prompt step; a stop fails it at once, the connection shut down even before an answer began."""
-        request = urllib.request.Request(self.base_url(config) + "/chat/completions", data=json.dumps(body).encode("utf-8"), method="POST",
-                                         headers={"Content-Type": "application/json", "Accept": "text/event-stream", **self.auth(key)})
-        lines, cancelled, held = queue.Queue(), threading.Event(), []
+        llama.cpp router reports as a growing prompt step; a stop fails it at once, the connection shut down even before an answer began.
+        The wire log records the request -- its body as sent, its headers and the `note` of its response format and attempt --, the `data:`
+        lines as received in chunks, and its response or, for a refusal, its status and body, then the failure."""
+        url, origin = self.base_url(config) + "/chat/completions", f"connection {self.name}"
+        target = f"POST {url}"
+        headers = {"Content-Type": "application/json", "Accept": "text/event-stream", **self.auth(key)}
+        request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST", headers=headers)
+        asked = wirelog.record("request", origin, target, {"body": body, "headers": headers, **(note or {})})
+        lines, cancelled, held, seen, received = queue.Queue(), threading.Event(), [], {}, []
         opener = closable_opener(self.context(config), cancelled, held)
-        threading.Thread(target=self.read_stream, args=(config, opener, request, timeout, lines, cancelled), daemon=True).start()
-        content, reasoning, prompt, usage, announced, finish = [], None, None, None, 0.0, None
+        threading.Thread(target=self.read_stream, args=(config, opener, request, timeout, lines, cancelled, seen), daemon=True).start()
+        content, reasoning, prompt, usage, announced, finish, flushed = [], None, None, None, 0.0, None, time.monotonic()
+
+        def flush(due=False):
+            nonlocal flushed
+            if received and (not due or time.monotonic() - flushed >= CHUNK_EVERY):
+                wirelog.record("chunk", target, origin, list(received), answers=asked)
+                received.clear()
+                flushed = time.monotonic()
         try:
             while True:
                 try:
                     line = lines.get(timeout=0.1)
                 except queue.Empty:
                     line = ""
+                if isinstance(line, str) and line:
+                    received.append(f"data: {line}")
+                flush(due=True)
                 if halted():
                     raise connection_error("turn stopped")
                 if line == "":
@@ -567,9 +604,17 @@ class api_connection:
                             on_step(reasoning)
                     if isinstance(delta.get("content"), str):
                         content.append(delta["content"])
+        except connection_error as err:
+            flush()
+            if getattr(err, "status", None) is not None:
+                wirelog.record("response", target, origin, {"status": err.status, "body": err.body}, answers=asked)
+            wirelog.failure(origin, str(err), answers=asked)
+            raise
         finally:
             cancelled.set()
             shut(held)
+        flush()
+        wirelog.record("response", target, origin, {"status": seen.get("status"), "finish": finish, "usage": usage}, answers=asked)
         if reasoning is not None:
             on_step(reasoning)
         return "".join(content), finish, usage
@@ -631,7 +676,8 @@ class api_connection:
                 try:
                     for attempt in range(retries + 1):
                         try:
-                            reply, finish, usage = self.stream(config, key, body, timeout, halted, on_step, started)
+                            reply, finish, usage = self.stream(config, key, body, timeout, halted, on_step, started,
+                                                               {"format": FORMATS[form] or "none", "attempt": attempt})
                             break
                         except load_refused:
                             if attempt == retries or halted():

@@ -7,7 +7,7 @@
   AI Assassin, single-page frontend for assassin_ui.py: outline tree (the TOC, every row the
   label, chat state and first line of an item) + the whole tree as one document
   of statement blocks edited in place, each holding its AI chat and the files it
-  links to + the status popup from every label's icon + a run console per run, a tab of the bottom panel. Every visual definition lives in
+  links to + the status popup from every label's icon + a run console per run and a raw log per chat, tabs of the bottom panel. Every visual definition lives in
   the one stylesheet below (see design/ui/assassin_ui.md); the markup carries classes only.
   Vanilla JS, no build step, no external assets in the page; talks JSON to /api/*. Markdown is rendered by markdown.js, inlined
   in its slot as the page is served, and its diagrams are drawn by a third-party library in a sandboxed frame of their own.
@@ -55,8 +55,8 @@ code, .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monos
 .head-line { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
 .head-line.wrap { flex-wrap: wrap; row-gap: 0.3rem; }
 .head-line.wrap:not(:has(> :not([hidden]):not(:empty))) { display: none; }
-#project-title { flex: 1; min-width: 0; font-size: 1rem; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#tree-head .counts { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+#project-title { flex: 1 1 auto; min-width: 0; max-width: 100%; font-size: 1rem; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tree-head .counts { display: flex; flex: none; flex-wrap: wrap; gap: 0.4rem; max-width: 100%; }
 #filter { width: 100%; }
 #gate-banner { color: var(--red); font-size: 0.82rem; }
 #engine-state { color: var(--yellow-text); font-size: 0.82rem; white-space: nowrap; }
@@ -92,7 +92,7 @@ body.tree-folded #tree-pane { display: none; }
 .tabstrip { flex: none; display: flex; align-items: flex-end; gap: 0.4rem; padding: 0.3rem 0.6rem 0; background: var(--bg); border-bottom: 1px solid var(--line); }
 /* A strip holding more tabs than its width scrolls sideways; a tab is as wide as its caption up to 14rem, a longer one cut with an ellipsis. */
 .tablist { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 0.2rem; min-width: 0; margin-bottom: -1px; overflow: auto hidden; scrollbar-width: thin; }
-.tab-wrap { display: inline-flex; flex: none; align-items: center; max-width: 16rem; }
+.tab-wrap { position: relative; display: inline-flex; flex: none; align-items: center; max-width: 16rem; }
 .tab { display: inline-flex; flex: none; align-items: center; min-width: 0; max-width: 14rem; padding: 0.2em 0.9em; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: none; color: var(--dim); font-size: 0.82rem; white-space: nowrap; }
 .tab .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab .run-mark { flex: none; }
@@ -408,7 +408,7 @@ mark.finding-span { background: var(--red-soft); color: var(--red); border-radiu
 .section-label { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.7rem; text-transform: uppercase; color: var(--dim); margin: 0.9rem 0 0.3rem; letter-spacing: 0.04em; }
 .popup-uid { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9rem; margin-bottom: 0.3rem; overflow-wrap: anywhere; }
 
-/* The bottom tab panel: absent until it holds a run console's tab, its splitter on its top edge, folded to its strip by its hide mark. */
+/* The bottom tab panel: absent until it holds a tab -- a run console or a raw log -- its splitter on its top edge, folded to its strip by its hide mark. */
 #bottom-splitter { display: none; position: relative; flex: none; height: 5px; cursor: row-resize; background: var(--line); touch-action: none; }
 #bottom-splitter::after { content: ""; position: absolute; inset: -6px 0; }
 #bottom-splitter:hover, #bottom-splitter:focus-visible, #bottom-splitter.dragging { background: var(--accent); outline: none; }
@@ -424,7 +424,9 @@ body.bottom-folded #bottom-body { display: none; }
 #bottom-panel .tab[aria-selected=true] { background: #ffffff14; border-color: #ffffff33; color: var(--console-text); }
 #bottom-panel .tab .run-mark { display: inline-block; min-width: 1em; margin-right: 0.3em; text-align: center; }
 #bottom-panel .tab[data-end=ok] .run-mark { color: var(--tip-ok); } #bottom-panel .tab[data-end=failed] .run-mark, #bottom-panel .tab[data-end=lost] .run-mark { color: var(--tip-fail); }
-.tab-close { padding: 0 0.35em; border: none; background: none; color: var(--tip-dim); font-size: 0.72rem; }
+/* The close mark stands inside its tab's frame, at its right end, the tab making room for it. */
+.tab-close { position: absolute; right: 0.3em; top: 50%; transform: translateY(-50%); padding: 0 0.3em; border: none; background: none; color: var(--tip-dim); font-size: 0.72rem; line-height: 1.4; }
+.tab-wrap:has(.tab-close:not([hidden])) .tab { padding-right: 2em; }
 #bottom-body { display: flex; flex-direction: column; height: 30vh; min-height: 5rem; max-height: 75vh; }
 .run-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .run-panel[hidden] { display: none; }
@@ -432,6 +434,30 @@ body.bottom-folded #bottom-body { display: none; }
 .run-panel .argv { font-family: ui-monospace, Menlo, Consolas, monospace; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-panel pre { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0.6rem 0.9rem; font-size: 0.78rem; }
 .run-panel .bar button { background: none; border-color: #ffffff44; color: var(--console-text); }
+/* The raw log tab of a chat: its wire log entries in their order, each folded to its header line, a failure marked and shown unfolded. */
+#bottom-panel .tab[data-failed] .run-mark { color: var(--tip-fail); }
+.wire-panel { position: relative; }
+.wire-panel .wire-state { color: var(--tip-fail); }
+.wire-log { flex: 1; min-height: 0; overflow: auto; padding: 0.3rem 0; font: 0.76rem/1.45 ui-monospace, Menlo, Consolas, monospace; }
+.wire-turn { margin-top: 0.3rem; padding: 0.2rem 0.9rem 0.1rem; color: var(--tip-dim); border-top: 1px solid #ffffff22; }
+.wire-line { display: flex; align-items: baseline; gap: 0.8em; padding: 0 0.9rem 0 0; }
+.wire-line:hover { background: #ffffff10; }
+.wire-line button { padding: 0.05rem 0; border: none; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
+.wire-line .wire-head { display: flex; flex: 0 1 auto; min-width: 0; gap: 0.8em; padding-left: 0.9rem; }
+.wire-head > * { flex: none; }
+.wire-head .wire-route { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wire-n, .wire-time, .wire-size, .wire-answers { color: var(--tip-dim); }
+.wire-n { min-width: 2.5em; text-align: right; }
+.wire-kind { min-width: 5.5em; }
+.wire-answers { text-decoration: underline dotted; }
+.wire-entry.failure .wire-head, .wire-entry.failure .wire-n { color: var(--tip-fail); }
+.wire-body { margin: 0.1rem 0.9rem 0.4rem 3.4rem; padding-left: 0.6rem; border-left: 2px solid #ffffff22; }
+.wire-body[hidden] { display: none; }
+.run-panel .wire-body pre { flex: none; overflow: visible; padding: 0; font-size: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wire-tools { display: flex; justify-content: flex-end; }
+.wire-body button { background: none; border-color: #ffffff44; color: var(--console-text); font-size: 0.72rem; }
+.wire-wait { color: var(--tip-dim); }
+.wire-follow { position: absolute; right: 1.2rem; bottom: 0.6rem; }
 .status-run { color: var(--yellow); } .status-ok { color: var(--tip-ok); } .status-fail { color: var(--tip-fail); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .spinner { display: inline-block; width: 0.85em; height: 0.85em; border: 2px solid color-mix(in oklab, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -0.1em; }
@@ -489,8 +515,7 @@ body.bottom-folded #bottom-body { display: none; }
   </div>
   <nav id="tree-pane">
     <div id="tree-head">
-      <div class="head-line"><h1 id="project-title">AI Assassin</h1></div>
-      <div class="head-line wrap"><span class="counts" id="counts"></span><span id="gate-banner" hidden></span></div>
+      <div class="head-line wrap"><h1 id="project-title">AI Assassin</h1><span class="counts" id="counts"></span><span id="gate-banner" hidden></span></div>
       <div class="head-line wrap">
         <span id="engine-state" hidden></span>
         <button id="engine-restart" hidden title="stop what runs and restart the engine now">restart now</button>
@@ -1278,12 +1303,14 @@ function takeChats({ version, chats, setup }) {
   state.setup = setup || null;  // the step of the first setup under way, every reply line's hint while it runs
   settleStops();
   watchChats();
+  noteWire();
 }
 // One chat's record as a reply to this tab's own request, stamped with the chats version it made; a later read of all chats overtakes it.
 function takeChat({ version, ...chat }) {
   if (version < state.chatsVersion) return;
   state.chats.set(chat.uid, chat);
   settleStops();
+  noteWire();
   renderDoc();
 }
 function settleStops() {
@@ -1946,7 +1973,8 @@ function chatMenuHtml(chat, draft) {
     + '<div class="menu-label">chat</div>'
     + `<button role="menuitem" data-chat-reset="session" ${off} title="keep the messages, start a new connector session with them as the transcript">↺ New session</button>`
     + `<button role="menuitem" data-chat-reset="begin" ${off} title="start a new conversation — this one is kept, ▾ lists it">＋ New chat</button>`
-    + `<button role="menuitem" data-chat-reset="chat" class="danger" ${off} title="erase the messages and the session of this conversation">✕ Delete chat</button>`;
+    + `<button role="menuitem" data-chat-reset="chat" class="danger" ${off} title="erase the messages and the session of this conversation">✕ Delete chat</button>`
+    + '<button role="menuitem" data-chat-wire="open" title="open the raw log of this chat — every exchange it had with the model services and connections, as it crossed">≡ Raw log</button>';
 }
 function openChatMenu(chat, anchor) {
   const draft = draftSetup(chat, chat.connector, chat.model);
@@ -2241,8 +2269,10 @@ function attachJob(id, label = null, { live = true, select = true } = {}) {
 
 // The consoles this tab shows -- of the server's current run -- and the selected one, kept for the browser session.
 function persistRuns() {
-  const kept = runs.filter((r) => r.boot === state.boot), chosen = kept.find((r) => !r.panel.hidden);
-  sessionStorage.setItem(RUNS_KEY, JSON.stringify({ boot: state.boot, ids: kept.map((r) => r.id), selected: chosen?.id ?? null }));
+  const kept = runs.filter((r) => r.kind !== "wire" && r.boot === state.boot), chosen = runs.find((r) => !r.panel.hidden);
+  sessionStorage.setItem(RUNS_KEY, JSON.stringify({ boot: state.boot, ids: kept.map((r) => r.id), selected: chosen && chosen.kind !== "wire" ? chosen.id : null }));
+  sessionStorage.setItem(WIRE_KEY, JSON.stringify({ uids: runs.filter((r) => r.kind === "wire").map((r) => r.uid), closed: [...wireClosed].slice(-50),
+    order: runs.map(tabToken), selected: chosen ? tabToken(chosen) : null }));
 }
 
 // The consoles kept across a reload, opened again in their order -- `running` the one still going on -- the selected one selected again.
@@ -2268,6 +2298,7 @@ function selectRun(key, show) {
     run.wrap.querySelector(".tab").setAttribute("aria-selected", String(run.key === key));
     run.wrap.querySelector(".tab").tabIndex = run.key === key ? 0 : -1;
     run.panel.hidden = run.key !== key;
+    if (run.kind === "wire" && run.key === key && run.following) wireToEnd(run);
   }
   if (show) setBottomFolded(false);
   persistRuns();
@@ -2278,6 +2309,8 @@ function closeRun(key) {
   const at = runs.findIndex((r) => r.key === key);
   if (at < 0) return;
   const [run] = runs.splice(at, 1), selected = run.wrap.querySelector(".tab").getAttribute("aria-selected") === "true";
+  const turn = run.kind === "wire" && state.chats.get(run.uid)?.turn;
+  if (turn) wireClosed.add(turn);  // closed while a turn runs: that turn opens it no more
   run.es.close();
   run.wrap.remove();
   run.panel.remove();
@@ -2290,6 +2323,235 @@ function stopJob() {
   if (!state.job) return;
   state.job.run.stopping = true;
   api(`/api/job/${state.job.id}/cancel`, {}).catch((err) => toast(err.message));
+}
+
+// ---- raw log tabs: the wire log of an item's chat, a tab of the bottom panel beside the run consoles (design/ui/wire_tab.md) ----
+
+// One tab per chat, opened by a turn of the chat this page sees start or finds running -- unless the tab was closed during that turn -- or
+// from the chat's setup menu. It reads the chat's entries from the start, then keeps one long poll for the next ones while it is open.
+const WIRE_KEY = "assassin-wire", WIRE_SHOWN = 256 * 1024, WIRE_RETRY_MS = 2000;
+const wireSeen = new Set(), wireClosed = new Set(), wireBlobs = new Map();
+let wireReady = false;  // set once the tabs kept across a reload are back, so a running turn's tab does not take the kept selection
+const tabToken = (r) => (r.kind === "wire" ? `wire:${r.uid}` : `run:${r.id}`);
+const wireTab = (uid) => runs.find((r) => r.kind === "wire" && r.uid === uid);
+const wireIsBlob = (p) => Boolean(p && typeof p === "object" && !Array.isArray(p) && typeof p.blob === "string");
+const wireBytes = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / (1 << 20)).toFixed(1)} MiB`);
+
+function attachWire(uid, { select = true } = {}) {
+  const held = wireTab(uid);
+  if (held) { if (select) selectRun(held.key, true); return held; }
+  const key = ++runSerial, wrap = document.createElement("span"), panel = document.createElement("div"), caption = `${uid} raw`;
+  wrap.className = "tab-wrap";
+  wrap.innerHTML = `<button type="button" class="tab" role="tab" id="run-tab-${key}" aria-controls="run-${key}" aria-selected="false" data-run="${key}" data-wire="${esc(uid)}" title="${esc(caption)}">`
+    + `<span class="run-mark"></span><span class="tab-label">${esc(caption)}</span></button>`
+    + `<button type="button" class="tab-close" data-close="${key}" title="close this raw log" aria-label="close this raw log">✕</button>`;
+  Object.assign(panel, { className: "run-panel wire-panel", id: `run-${key}`, hidden: true });
+  panel.setAttribute("role", "tabpanel");
+  panel.setAttribute("aria-labelledby", `run-tab-${key}`);
+  panel.innerHTML = '<div class="bar"><span class="wire-state"></span><span class="spacer"></span></div>'
+    + '<div class="wire-log" tabindex="0"></div><button type="button" class="pill wire-follow" hidden></button>';
+  $("bottom-tabs").append(wrap);
+  $("bottom-body").append(panel);
+  const abort = new AbortController();
+  const run = { key, kind: "wire", uid, wrap, panel, abort, last: 0, turn: null, rows: new Map(), following: true, unseen: 0, read: false, closed: false, gone: false };
+  run.es = { close: () => { run.closed = true; abort.abort(); } };
+  runs.push(run);
+  document.body.classList.add("has-runs");
+  if (select || runs.length === 1) selectRun(key, select);
+  persistRuns();
+  panel.querySelector(".wire-log").addEventListener("scroll", () => wireScrolled(run));
+  markWire(run);
+  followWire(run);
+  return run;
+}
+
+// The turns of the chats as the page sees them: a turn not seen before opens its chat's tab, selected and shown; every tab's mark follows its chat.
+function noteWire() {
+  if (!wireReady) return;
+  for (const [uid, chat] of state.chats) {
+    if (!chat.turn || wireSeen.has(chat.turn)) continue;
+    wireSeen.add(chat.turn);
+    if (!wireClosed.has(chat.turn)) attachWire(uid);
+  }
+  for (const run of runs) if (run.kind === "wire") markWire(run);
+}
+
+// A spinner while a turn of the chat runs, ✗ while its last turn failed; a tab whose item was removed keeps its entries and reads no more.
+function markWire(run) {
+  const chat = state.chats.get(run.uid), tab = run.wrap.querySelector(".tab"), failed = !chat?.turn && chat?.state === "failed";
+  const mark = chat?.turn ? '<span class="spinner"></span>' : failed ? "✗" : "";
+  if (tab.querySelector(".run-mark").innerHTML !== mark) tab.querySelector(".run-mark").innerHTML = mark;
+  tab.toggleAttribute("data-failed", failed);
+  if (state.model && !state.model.items[run.uid] && !run.gone) {
+    run.gone = true;
+    run.abort.abort();
+    wireHeading(run, "item removed");
+  }
+}
+
+const wireHeading = (run, text) => { run.panel.querySelector(".wire-state").textContent = text; };
+
+async function followWire(run) {
+  while (!run.closed && !run.gone) {
+    try {
+      const path = `/api/wire/${encodeURIComponent(run.uid)}?after=${run.last}&wait=${run.read ? 30 : 0}`;
+      const res = await fetch(path, { headers: { "X-Assassin-Token": TOKEN }, signal: run.abort.signal });
+      if (!res.ok) throw new Error(`${res.status} on ${path}`);
+      const { entries } = await res.json();
+      if (run.closed || run.gone) return;
+      run.read = true;
+      wireHeading(run, "");
+      appendWire(run, entries || []);
+    } catch {
+      if (run.closed || run.gone) return;
+      wireHeading(run, "log unreachable");
+      await new Promise((wake) => setTimeout(wake, WIRE_RETRY_MS));
+    }
+  }
+}
+
+function appendWire(run, entries) {
+  const log = run.panel.querySelector(".wire-log"), following = run.following;
+  for (const e of entries) {
+    if (!(e.n > run.last)) continue;
+    run.last = e.n;
+    if (e.turn !== run.turn) {
+      run.turn = e.turn;
+      const line = document.createElement("div");
+      line.className = "wire-turn";
+      line.textContent = `turn ${e.turn ?? "—"}`;
+      log.append(line);
+    }
+    const row = wireRow(run, e);
+    log.append(row);
+    run.rows.set(e.n, { row, entry: e });
+    const asked = (e.kind === "response" || e.kind === "failure") && e.answers != null && run.rows.get(e.answers);
+    if (asked && (asked.entry.kind === "request" || asked.entry.kind === "dispatch"))
+      asked.row.querySelector(".wire-outcome").textContent = e.kind === "failure" ? "failed" : String(wireStatus(e.payload) ?? "answered");
+    if (e.kind === "failure") unfoldWire(run, row, true);
+    if (!following) run.unseen++;
+  }
+  if (following) wireToEnd(run);
+  showFollow(run);
+}
+
+const wireStatus = (p) => (p && typeof p === "object" && !Array.isArray(p) && !wireIsBlob(p) ? p.status ?? p.exit ?? p.returncode ?? null : null);
+const wireMessage = (p) => (p && typeof p === "object" && typeof p.message === "string" ? p.message.split("\n")[0] : "");
+function wireOutcome(e) {
+  const p = e.payload;
+  if (e.kind === "response") return String(wireStatus(p) ?? "");
+  if (e.kind === "failure") return [e.stage, wireMessage(p)].filter(Boolean).join(" ");
+  if (e.kind === "chunk") return Array.isArray(p) ? plural(p.length, "line") : typeof p === "string" ? plural(p.split("\n").length, "line") : "";
+  return "";
+}
+const wireText = (p) => (typeof p === "string" ? p : Array.isArray(p) && p.every((line) => typeof line === "string") ? p.join("\n") : JSON.stringify(p, null, 2));
+const wireSize = (p) => (p == null ? null : wireIsBlob(p) ? p.size : new Blob([wireText(p)]).size);
+function wireTime(at) {
+  const d = new Date(at * 1000), two = (v) => String(v).padStart(2, "0");
+  return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, "0")}`;
+}
+
+// An entry's header: its number, time, kind, origin → target, outcome, the entry it answers and the size of its payload.
+function wireRow(run, e) {
+  const row = document.createElement("div"), size = wireSize(e.payload);
+  row.className = "wire-entry" + (e.kind === "failure" ? " failure" : "");
+  row.id = `wire-${run.key}-${e.n}`;
+  Object.assign(row.dataset, { n: e.n, kind: e.kind });
+  row.innerHTML = '<div class="wire-line"><button type="button" class="wire-head" aria-expanded="false" title="unfold the payload">'
+    + `<span class="wire-n">${e.kind === "failure" ? "✗ " : ""}${esc(e.n)}</span><span class="wire-time">${wireTime(e.at)}</span><span class="wire-kind">${esc(e.kind)}</span>`
+    + `<span class="wire-route">${esc(e.origin ?? "")} → ${esc(e.target ?? "")}</span><span class="wire-outcome">${esc(wireOutcome(e))}</span>`
+    + (size != null ? `<span class="wire-size">${wireBytes(size)}</span>` : "") + "</button>"
+    + (e.answers != null ? `<button type="button" class="wire-answers" data-goto="${esc(e.answers)}" title="go to the entry it answers">↩ ${esc(e.answers)}</button>` : "")
+    + '</div><div class="wire-body" hidden></div>';
+  return row;
+}
+
+// Unfold (or fold) an entry to its payload verbatim; a blob is fetched at its first unfold and kept for the tab.
+async function unfoldWire(run, row, open = row.querySelector(".wire-body").hidden) {
+  const body = row.querySelector(".wire-body"), entry = run.rows.get(Number(row.dataset.n))?.entry;
+  row.querySelector(".wire-head").setAttribute("aria-expanded", String(open));
+  body.hidden = !open;
+  if (!open || body.dataset.filled || !entry) return;
+  body.dataset.filled = "1";
+  const p = entry.payload;
+  if (!wireIsBlob(p)) return fillWire(body, p == null ? "" : wireText(p));
+  body.innerHTML = `<div class="wire-wait">loading ${wireBytes(p.size ?? 0)}…</div>`;
+  try { fillWire(body, await wireBlob(p)); }
+  catch {
+    delete body.dataset.filled;
+    body.innerHTML = '<div class="wire-wait">blob unavailable <button type="button" class="wire-retry">retry</button></div>';
+  }
+}
+
+function wireBlob(p) {
+  if (!wireBlobs.has(p.blob)) {
+    const fetched = fetch(`/api/wire/blob/${encodeURIComponent(p.blob)}`, { headers: { "X-Assassin-Token": TOKEN } }).then(async (res) => {
+      if (!res.ok) throw new Error(`${res.status}`);
+      const text = await res.text();
+      if (p.type !== "json") return text;
+      try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+    });
+    fetched.catch(() => wireBlobs.delete(p.blob));
+    wireBlobs.set(p.blob, fetched);
+  }
+  return wireBlobs.get(p.blob);
+}
+
+function fillWire(body, text) {
+  body.full = text;
+  body.innerHTML = '<div class="wire-tools"><button type="button" class="wire-copy" title="copy the whole payload">copy</button></div><pre class="wire-payload"></pre>';
+  body.querySelector("pre").textContent = text.length > WIRE_SHOWN ? text.slice(0, WIRE_SHOWN) : text;
+  if (text.length > WIRE_SHOWN) body.insertAdjacentHTML("beforeend", `<button type="button" class="wire-more">show all — ${wireBytes(new Blob([text]).size)}</button>`);
+}
+
+function wireToEnd(run) {
+  const log = run.panel.querySelector(".wire-log");
+  log.scrollTop = log.scrollHeight;
+}
+// Scrolled to its end the tab follows the new entries; scrolled up it stays, the follow pill counting what arrived since.
+function wireScrolled(run) {
+  const log = run.panel.querySelector(".wire-log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  if (run.panel.hidden || atEnd === run.following) return;
+  run.following = atEnd;
+  if (atEnd) run.unseen = 0;
+  showFollow(run);
+}
+function showFollow(run) {
+  const pill = run.panel.querySelector(".wire-follow");
+  pill.hidden = run.following;
+  pill.textContent = `↓ follow${run.unseen ? ` · ${run.unseen}` : ""}`;
+}
+
+function wireClick(run, target) {
+  const row = target.closest(".wire-entry"), body = row?.querySelector(".wire-body");
+  if (target.closest(".wire-follow")) { Object.assign(run, { following: true, unseen: 0 }); wireToEnd(run); showFollow(run); }
+  else if (target.closest(".wire-answers")) document.getElementById(`wire-${run.key}-${target.closest(".wire-answers").dataset.goto}`)?.scrollIntoView({ block: "nearest" });
+  else if (target.closest(".wire-copy")) navigator.clipboard?.writeText(body.full).then(() => toast("copied", "info"), () => toast("the copy failed"));
+  else if (target.closest(".wire-more")) { body.querySelector("pre").textContent = body.full; target.closest(".wire-more").remove(); }
+  else if (target.closest(".wire-retry")) unfoldWire(run, row, true);
+  else if (target.closest(".wire-head")) unfoldWire(run, row);
+}
+
+// The tabs kept across a reload -- run consoles and raw logs -- back in their order, the selected one selected; then the running turns open theirs.
+function restoreTabs(running) {
+  const kept = JSON.parse(sessionStorage.getItem(WIRE_KEY) || "null");
+  restoreRuns(running);
+  if (kept && Array.isArray(kept.uids)) {
+    for (const turn of kept.closed || []) wireClosed.add(turn);
+    for (const uid of kept.uids) {
+      if (!state.model?.items[uid]) continue;
+      attachWire(uid, { select: false });
+      const turn = state.chats.get(uid)?.turn;
+      if (turn) wireSeen.add(turn);
+    }
+    const order = Array.isArray(kept.order) ? kept.order : [], at = (r) => (order.includes(tabToken(r)) ? order.indexOf(tabToken(r)) : order.length);
+    runs.sort((a, b) => at(a) - at(b));
+    for (const r of runs) $("bottom-tabs").append(r.wrap);
+    const chosen = runs.find((r) => tabToken(r) === kept.selected);
+    if (chosen) selectRun(chosen.key, false);
+  }
+  wireReady = true;
+  noteWire();
 }
 
 // ---- mention hint: `@` typed in a statement editor or a reply line hints the items and project files it may name ----
@@ -2475,7 +2737,7 @@ async function refresh() {
   state.path = state.selected && docPath(state.selected, state.path);
   if (state.editing && !flatten(true).some((r) => r.path === state.editing) && ![...state.files.values()].some((f) => f.anchor + "#" + f.path === state.editing)) stopEditing();
   if (state.adding && !model.items[state.adding.parent]) state.adding = null;
-  if (booting) restoreRuns(model.job);
+  if (booting) restoreTabs(model.job);
   if (model.job && state.job?.id !== model.job) attachJob(model.job);
   await reloadFiles();
   render();
@@ -2658,13 +2920,14 @@ const closeMenu = () => {
   if (anchor && document.activeElement !== anchor) anchor.closest(".row, .block")?.focus({ preventScroll: true });
 };
 statusMenu.addEventListener("click", (event) => {
-  const { chatModel, chatEffort, chatConnector, chatReset, chatMode, chatResume, chatBehaviour, rowAct } = event.target.dataset, chat = statusMenu.chat, row = statusMenu.row;
+  const { chatModel, chatEffort, chatConnector, chatReset, chatMode, chatResume, chatBehaviour, chatWire, rowAct } = event.target.dataset, chat = statusMenu.chat, row = statusMenu.row;
   if (!event.target.closest("[role^=menuitem]")) return;
   const draft = statusMenu.draft;
   if (chat && chatConnector) return stepChatMenu(draftSetup(chat, chatConnector), "model");
   if (chat && chatModel && effortsOf(draft.connector, chatModel).length) return stepChatMenu(draftSetup(chat, draft.connector, chatModel), "effort");
   closeMenu();
-  if (chat && chatReset) resetChat(chat, chatReset);
+  if (chat && chatWire) attachWire(chat.uid);
+  else if (chat && chatReset) resetChat(chat, chatReset);
   else if (row && chatResume !== undefined) chatResume === "live" ? openChat(row, true) : resumeConversation(row, Number(chatResume));
   else if (chat && chatMode) toggleChatMode(chat, chatMode);
   else if (chat && chatBehaviour) updateChat(chat.uid, { recommendations: chatBehaviour });
@@ -2765,7 +3028,11 @@ $("engine-restart").addEventListener("click", async () => {
   if (!confirm(`Stop the ${plural(running, "running turn or run", "running turns and runs")} and restart the engine now?`)) return;
   try { state.engine = await api("/api/engine", { stop: true }); renderEngine(); } catch (err) { toast(err.message); }
 });
-$("bottom-body").addEventListener("click", (event) => { if (event.target.closest(".run-stop")) stopJob(); });
+$("bottom-body").addEventListener("click", (event) => {
+  if (event.target.closest(".run-stop")) return stopJob();
+  const run = runs.find((r) => r.kind === "wire" && r.panel.contains(event.target));
+  if (run) wireClick(run, event.target);
+});
 $("bottom-tabs").addEventListener("click", (event) => {
   const close = event.target.closest("[data-close]"), tab = event.target.closest("[data-run]");
   if (close) closeRun(Number(close.dataset.close));

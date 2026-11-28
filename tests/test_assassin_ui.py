@@ -2498,6 +2498,9 @@ def test_every_run_opens_a_new_selected_tab_of_the_bottom_panel_streaming_its_ou
     assert page.eval("document.querySelectorAll('#bottom-tabs [role=tab]')[1].title").startswith("test LEAF-001 --build-dir")
     page.eval("document.querySelectorAll('#bottom-tabs [role=tab]')[0].click()")
     assert page.eval(RUN_TABS) == [["1. Test", "true"], ["2. Test", "false"]] and page.eval(RUN_BODY)[0] == 1  # one body shown: the selected tab's
+    inside = "(() => { const close = document.querySelector('#bottom-tabs .tab-close').getBoundingClientRect(), tab = document.querySelector('#bottom-tabs .tab').getBoundingClientRect();" \
+             " return close.left >= tab.left && close.right <= tab.right && close.top >= tab.top && close.bottom <= tab.bottom; })()"
+    assert page.eval(inside)  # the close mark stands inside its tab's frame
     page.eval("document.querySelectorAll('#bottom-tabs .tab-close')[0].click()")
     assert page.eval(RUN_TABS) == [["2. Test", "true"]]
     page.eval("document.querySelector('#bottom-tabs .tab-close').click()")
@@ -2523,6 +2526,104 @@ def test_the_run_consoles_stay_across_a_page_reload_replayed_as_the_server_kept_
     reload(page)
     page.wait("document.querySelector('#bottom-tabs [role=tab][data-end=ok]')")
     page.wait("document.querySelectorAll('#bottom-tabs [role=tab]').length === 1")  # a run the server no longer holds leaves no tab
+
+
+class HeldConnector(EchoConnector):
+    """An echo whose turns run until `go` is set."""
+
+    def __init__(self):
+        super().__init__()
+        self.go = threading.Event()
+
+    def dispatch(self, *args, **kwargs):
+        self.go.wait(20)
+        return super().dispatch(*args, **kwargs)
+
+
+WIRE_ROWS = ("[...document.querySelectorAll('#bottom-body .wire-entry')].map((row) => [row.dataset.kind, row.querySelector('.wire-route').textContent,"
+             " row.querySelector('.wire-outcome').textContent, row.querySelector('.wire-body').hidden, row.classList.contains('failure')])")
+WIRE_COUNT = "document.querySelectorAll('#bottom-body .wire-entry').length"
+
+
+@pytest.mark.syngate("ASSASSIN-UI-WIRE-AUTO")
+def test_a_turn_of_a_chat_opens_its_raw_log_tab_selected_and_shown_one_tab_per_chat_however_many_turns(server, chrome):
+    base, app = server
+    held = HeldConnector()
+    page = item_page(server, chrome, echo=held)
+    assert page.eval(f"[{BOTTOM_SHOWN}, document.querySelectorAll('#bottom-tabs [role=tab]').length]") == [False, 0]  # no tab before a turn
+    call(base, app, "/api/turn", {"uid": "LEAF-001", "text": "hi", "connector": "echo", "model": "model-a", "effort": "low"})
+    page.wait("document.querySelector('#bottom-tabs [data-wire=\"LEAF-001\"] .spinner')", timeout=15)  # a turn started elsewhere, found running
+    assert page.eval(RUN_TABS) == [["LEAF-001 raw", "true"]] and page.eval(BOTTOM_SHOWN)
+    page.wait(f"{WIRE_COUNT} >= 2")  # the turn's entries so far, live
+    held.go.set()
+    page.wait("!document.querySelector('#bottom-tabs [data-wire] .spinner')", timeout=15)
+    page.eval("setBottomFolded(true)")
+    enter_reply(page, "LEAF-001")
+    page.eval("sendChat(state.docRows.find((r) => r.uid === 'LEAF-001'), null, false, 'again')")  # a turn started from this page
+    page.wait("document.querySelectorAll('#bottom-body .wire-turn').length === 2", timeout=15)
+    assert page.eval(RUN_TABS) == [["LEAF-001 raw", "true"]]  # the same tab, not another
+    assert page.eval("!document.body.classList.contains('bottom-folded')")  # selected and shown again
+
+
+@pytest.mark.syngate("ASSASSIN-UI-WIRE-LIVE")
+def test_raw_log_entries_stand_in_log_order_folded_to_their_header_a_failure_marked_and_unfolded_a_blob_fetched_at_unfold(page, server):
+    base, app = server
+    body = {"body": "x" * 5000}  # past the blob limit: a reference until unfolded
+    asked = app.wire.append("LEAF-001", "LEAF-001:1", "request", "connection mix", "POST https://mix.example/v1", body)
+    app.wire.append("LEAF-001", "LEAF-001:1", "chunk", "connection mix", "orchestrator", ["data: a", "data: b"], answers=asked)
+    app.wire.append("LEAF-001", "LEAF-001:1", "response", "connection mix", "orchestrator", {"status": 200}, answers=asked)
+    page.eval("attachWire('LEAF-001')")
+    page.wait(f"{WIRE_COUNT} === 3")
+    assert page.eval(WIRE_ROWS) == [["request", "connection mix → POST https://mix.example/v1", "200", True, False],  # its outcome: the response answering it
+                                    ["chunk", "connection mix → orchestrator", "2 lines", True, False],
+                                    ["response", "connection mix → orchestrator", "200", True, False]]
+    times = page.eval("[...document.querySelectorAll('#bottom-body .wire-time')].map((el) => el.textContent)")
+    assert all(len(time) == 12 and time[2] == time[5] == ":" and time[8] == "." for time in times)  # local time to the millisecond
+    assert page.eval("[...document.querySelectorAll('#bottom-body .wire-answers')].map((el) => el.textContent)") == [f"↩ {asked}"] * 2
+    app.wire.append("LEAF-001", "LEAF-001:2", "failure", "cli claude", "orchestrator", {"message": "exit 1\nstderr tail"}, stage="cli claude")
+    page.wait(f"{WIRE_COUNT} === 4")  # arrived by the long poll
+    assert page.eval(WIRE_ROWS)[3] == ["failure", "cli claude → orchestrator", "cli claude exit 1", False, True]  # marked, shown unfolded
+    assert page.eval("document.querySelectorAll('#bottom-body .wire-entry')[3].querySelector('pre').textContent") == json.dumps({"message": "exit 1\nstderr tail"}, indent=2)
+    assert page.eval("[...document.querySelectorAll('#bottom-body .wire-turn')].map((el) => el.textContent)") == ["turn LEAF-001:1", "turn LEAF-001:2"]
+    page.eval("document.querySelector('#bottom-body .wire-entry .wire-head').click()")
+    page.wait("document.querySelector('#bottom-body .wire-entry[data-kind=request] pre')")
+    assert page.eval("document.querySelector('#bottom-body .wire-entry[data-kind=request] pre').textContent") == json.dumps(body, indent=2)  # the blob verbatim
+    page.eval("document.querySelector('#bottom-body .wire-entry .wire-head').click()")
+    assert page.eval(WIRE_ROWS)[0][3] is True  # folded again
+
+
+@pytest.mark.syngate("ASSASSIN-UI-WIRE-KEEP")
+def test_raw_log_tabs_stay_across_a_reload_the_selected_one_selected_and_close_with_their_close_mark(page, server):
+    base, app = server
+    app.wire.append("LEAF-001", "LEAF-001:1", "message", "user", "orchestrator", {"text": "hi"})
+    ran(page)
+    page.eval("attachWire('LEAF-001')")
+    page.wait(f"{WIRE_COUNT} === 1")
+    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["LEAF-001 raw", "true"]]
+    reload(page)
+    page.wait(f"document.querySelector('#bottom-tabs [data-end=ok] .tab-label')?.textContent === '1. Test' && {WIRE_COUNT} === 1")
+    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["LEAF-001 raw", "true"]]  # back in their order, the raw log selected and read again
+    page.eval("document.querySelector('#bottom-tabs [data-wire]').parentElement.querySelector('.tab-close').click()")
+    assert page.eval(RUN_TABS) == [["1. Test", "true"]] and page.eval("document.querySelectorAll('#bottom-body .wire-panel').length") == 0
+    reload(page)
+    page.wait("document.querySelector('#bottom-tabs [data-end=ok] .tab-label')?.textContent === '1. Test'")
+    assert page.eval(RUN_TABS) == [["1. Test", "true"]]  # a closed raw log stays closed
+
+
+@pytest.mark.syngate("ASSASSIN-UI-WIRE-MENU")
+def test_the_raw_log_entry_of_the_chat_setup_menu_opens_the_chat_raw_log_tab_with_no_turn_running(server, chrome):
+    base, app = server
+    app.wire.append("LEAF-001", "LEAF-001:1", "message", "user", "orchestrator", {"text": "hi"})
+    page = open_chat(server, chrome)
+    assert page.eval("document.querySelectorAll('#bottom-tabs [role=tab]').length") == 0
+    for _ in range(2):  # opened, then selected again and shown from a folded panel
+        page.eval("document.querySelector('.chat-setup').click()")
+        assert page.eval("[document.querySelector('#status-menu [data-chat-wire]').textContent, document.querySelector('#status-menu [data-chat-wire]').disabled]") == ["≡ Raw log", False]
+        page.eval("document.querySelector('#status-menu [data-chat-wire]').click()")
+        assert not page.eval(MENU_OPEN) and page.eval(RUN_TABS) == [["LEAF-001 raw", "true"]] and page.eval(BOTTOM_SHOWN)
+        assert page.eval("!document.body.classList.contains('bottom-folded')")
+        page.wait(f"{WIRE_COUNT} === 1")
+        page.eval("setBottomFolded(true)")
 
 
 BOTTOM_HEIGHT = "Math.round(document.getElementById('bottom-body').getBoundingClientRect().height)"
@@ -2590,6 +2691,9 @@ def test_the_tree_panel_heads_with_the_title_syngate_status_states_and_filter_an
     head = "(() => { const head = document.getElementById('tree-head'), tree = document.getElementById('tree');" \
            " return [head.parentElement.id, getComputedStyle(head).position, head.getBoundingClientRect().bottom <= tree.getBoundingClientRect().top + 1, document.getElementById('project-title').textContent]; })()"
     assert page.eval(head) == ["tree-pane", "sticky", True, "Root branch"]  # pinned over the outline it heads
+    line = "(() => { const t = document.getElementById('project-title').getBoundingClientRect(), c = document.getElementById('counts').getBoundingClientRect();" \
+           " return [document.getElementById('counts').children.length > 0, t.top < c.bottom && c.top < t.bottom]; })()"
+    assert page.eval(line) == [True, True]  # the title and the status chips share one line while there is room
 
 
 RAIL = "(() => { const shown = (el) => el.getClientRects().length > 0, rail = document.getElementById('tree-rail'), bulb = document.getElementById('rail-bulb');" \

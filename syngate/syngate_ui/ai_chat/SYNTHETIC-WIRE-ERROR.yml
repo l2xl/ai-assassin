@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-WIRE]
+order: 50
+test: {parse: ~, interrupted: ~, stop: ~, service: ~, verdict: ~, late: ~}
+---
+Failure entry
+is made for every failure of a recorded exchange — a refused or unreachable call, a malformed or refused answer, a model service failing in the middle of a turn, a verdict agent whose answer cannot be read, a turn interrupted by the server — holding the stage that raised it and its message; one that surfaces after its turn ended, such as a late prune verdict, joins the entries of that turn all the same.

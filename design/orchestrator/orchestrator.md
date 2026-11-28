@@ -64,7 +64,8 @@ behaviour and the recommendations it denied.
 **What the user accepted is kept for the user**, in `~/.ai-assassin/accepted_findings.json`: the
 exact wording of every accepted finding of the security scan, with its category and the day it
 was accepted. It belongs to no project and is the one file the Orchestrator writes outside the
-chat log.
+chat log. The harness's wire log, a journal of the API-level exchanges the Orchestrator takes part in, is no
+state of it: nothing is read back from it, and the embedding vectors it records stay counts and dimensions.
 
 **Everything else is the server's memory** and is rebuilt by every run: the embedding vectors, the
 scan verdicts and the miss records.

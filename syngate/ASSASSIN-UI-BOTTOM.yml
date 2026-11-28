@@ -4,4 +4,4 @@ order: 160
 review: df4e200a0bb283fb2c684aae90ef7bd718f08aeebdf63fd0399c944e193a10cf
 ---
 Bottom tab panel
-spans the foot of the window under the outline and the main tab panel while it holds a tab, absent before.
+spans the foot of the window under the outline and the main tab panel while it holds a tab, absent before; its run consoles and raw log tabs share one strip and one selection.

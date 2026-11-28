@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-WIRE]
+order: 20
+test: ~
+---
+Kept raw log tabs
+stay open across a reload of the page, the selected one still selected, and close with their ✕.

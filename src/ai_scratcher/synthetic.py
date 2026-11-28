@@ -23,7 +23,7 @@ from typing import NamedTuple
 import yaml
 
 from . import cc_transcript, syngatelib
-from . import tiering
+from . import tiering, wirelog
 
 CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CLAUDE_MODEL_EFFORTS = {"fable": CLAUDE_EFFORTS, "opus": CLAUDE_EFFORTS, "sonnet": CLAUDE_EFFORTS, "haiku": CLAUDE_EFFORTS}
@@ -836,10 +836,21 @@ def query(connectors, items, uid, text, connector, model, effort, modes=(), sess
         if on_step:
             on_step(step)
 
-    answer, session = connection.dispatch(context, text if session else transcript(history, text), model=model, effort=effort, modes=modes,
-                                          session=session, on_step=hear if on_step else None, **({"stopped": stopped} if stopped else {}),
-                                          **({"library": library} if hasattr(connection, "library_delivery") else {}),
-                                          **({"images": list(images)} if images else {}), **({"agent": agent} if agent is not None else {}))
+    sent = text if session else transcript(history, text)
+    asked = None if agent is None else wirelog.record("request", f"agent {agent.name}", agent_target(agent, connector, model),
+                                                      {"model": model, "effort": effort, "modes": list(modes), "session": session,
+                                                       "system": context, "text": sent, **({"images": list(images)} if images else {})})
+    try:
+        answer, session = connection.dispatch(context, sent, model=model, effort=effort, modes=modes,
+                                              session=session, on_step=hear if on_step else None, **({"stopped": stopped} if stopped else {}),
+                                              **({"library": library} if hasattr(connection, "library_delivery") else {}),
+                                              **({"images": list(images)} if images else {}), **({"agent": agent} if agent is not None else {}))
+    except connection_error as err:
+        if agent is not None:
+            wirelog.failure(f"agent {agent.name}", err, answers=asked)
+        raise
+    if agent is not None:
+        wirelog.record("response", agent_target(agent, connector, model), f"agent {agent.name}", {"answer": answer, "session": session}, answers=asked)
     try:
         beside, calls = split_reply(answer)
     except protocol_error:
@@ -857,16 +868,31 @@ def verdict(connectors, agent, data, connector, model, effort=None, library=None
     if connection is None:
         raise query_error(f"unknown connector '{connector}'")
     library = read_library(library)
-    answer, _ = connection.dispatch(agent_prompt(agent, library), f"{SOURCE_FENCE}\n{data}\n{SOURCE_FENCE}", model=model, effort=effort, agent=agent,
-                                    **({"library": library} if hasattr(connection, "library_delivery") else {}))
+    context, message = agent_prompt(agent, library), f"{SOURCE_FENCE}\n{data}\n{SOURCE_FENCE}"
+    stage, target = f"agent {agent.name}", agent_target(agent, connector, model)
+    asked = wirelog.record("request", stage, target, {"model": model, "effort": effort, "system": context, "text": message})
+    try:
+        answer, _ = connection.dispatch(context, message, model=model, effort=effort, agent=agent,
+                                        **({"library": library} if hasattr(connection, "library_delivery") else {}))
+    except connection_error as err:
+        wirelog.failure(stage, err, answers=asked)
+        raise
+    wirelog.record("response", target, stage, answer, answers=asked)
     if isinstance(answer, str):
         try:
             answer = json.loads(answer)
         except ValueError:
+            wirelog.failure(stage, f"the {agent.name} agent answered no JSON", answers=asked, payload=answer)
             raise protocol_error(f"the {agent.name} agent answered no JSON") from None
     if not isinstance(answer, dict):
+        wirelog.failure(stage, f"the {agent.name} agent answered no JSON object", answers=asked, payload=answer)
         raise protocol_error(f"the {agent.name} agent answered no JSON object")
     return answer
+
+
+def agent_target(agent, connector, model):
+    """The role of an agent with the locator its call went to, as the wire log names it: `agents.prune → local/qwen`."""
+    return f"agents.{agent.name} → {connector}/{model}"
 
 
 def result_text(content):
@@ -1124,6 +1150,25 @@ def message_content(text, images=()):
             *({"type": "image", "source": {"type": "base64", "media_type": image["media_type"], "data": image["data"]}} for image in images)]
 
 
+class wire_chunks:
+    """The raw lines of a streamed answer recorded as `chunk` entries answering the request `asked`: the lines held since the last entry
+    flushed once `every` seconds have passed and at the stream's end, so the wire log is live without one entry per line."""
+
+    def __init__(self, origin, target, asked, every=0.25):
+        self.origin, self.target, self.asked, self.every = origin, target, asked, every
+        self.lines, self.last = [], time.monotonic()
+
+    def add(self, line):
+        self.lines.append(line.rstrip("\n"))
+        if time.monotonic() - self.last >= self.every:
+            self.flush()
+
+    def flush(self):
+        if self.lines:
+            wirelog.record("chunk", self.origin, self.target, self.lines, answers=self.asked)
+        self.lines, self.last = [], time.monotonic()
+
+
 def write_skill_plugin(folder, library):
     """Write the skills on request of `library` into `folder` as a Claude Code plugin, each a `skills/<name>/SKILL.md` whose front matter
     carries the skill's name and description over its text. -> whether there is any skill to hand to the CLI."""
@@ -1169,6 +1214,8 @@ class claude_code_connector:
 
     # Seconds a `claude` process asked to interrupt its turn may take to end before it is killed with its process group.
     grace = 5.0
+    # Who sends and who receives a call of the CLI, as the wire log names them.
+    wire_origin, wire_target = "connection claude_code", "cli claude"
 
     def __init__(self, cli=("claude",), cwd=None, transcripts_dir=None):
         self.cli = list(cli)
@@ -1249,22 +1296,36 @@ class claude_code_connector:
             if session and (fork := self.forks.pop(session, None)):
                 argv += ["--resume-session-at", fork, "--fork-session"]
             ident = threading.get_ident()
-            with subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True,
-                                  start_new_session=True, env={**os.environ, **self.environment}) as done:
-                self.live[ident] = done
-                try:
-                    send(done, {"type": "user", "message": {"role": "user", "content": message_content(text, images)}})
-                    if stopped():
-                        self.interrupt(ident)
-                    for line in done.stdout:
-                        steps.feed(line)
-                        if steps.result is not None:
-                            close(done)
-                    done.wait()
-                finally:
-                    self.live.pop(ident, None)
+            message = {"type": "user", "message": {"role": "user", "content": message_content(text, images)}}
+            asked = wirelog.record("request", self.wire_origin, self.wire_target, {"argv": argv, "system_prompt": context, "stdin": message})
+            chunks = wire_chunks(self.wire_target, self.wire_origin, asked)
+            try:
+                with subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True,
+                                      start_new_session=True, env={**os.environ, **self.environment}) as done:
+                    self.live[ident] = done
+                    try:
+                        send(done, message)
+                        if stopped():
+                            self.interrupt(ident)
+                        for line in done.stdout:
+                            chunks.add(line)
+                            steps.feed(line)
+                            if steps.result is not None:
+                                close(done)
+                        done.wait()
+                    finally:
+                        chunks.flush()
+                        self.live.pop(ident, None)
+            except OSError as err:
+                wirelog.failure(self.wire_target, f"claude could not be started: {err}", answers=asked)
+                raise
             errors.seek(0)
             stderr = errors.read()
+        tail = stderr.splitlines()[-RUN_TAIL:]
+        wirelog.record("response", self.wire_target, self.wire_origin, {"exit": done.returncode, "stderr": tail}, answers=asked)
+        if done.returncode or steps.result is None:
+            wirelog.failure(self.wire_target, f"claude exited with {done.returncode}" + ("" if steps.result is not None else " without a result event"),
+                            answers=asked, payload={"exit": done.returncode, "stderr": tail})
         reply = steps.result
         if reply and reply.get("session_id"):
             steps.attach_transcripts(self.transcripts_dir or claude_transcripts_dir(root), str(reply["session_id"]))

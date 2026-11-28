@@ -1,0 +1,8 @@
+---
+parents: [SYNTHETIC-WIRE]
+order: 30
+sources: [src/ai_scratcher/api_connection.py]
+test: ~
+---
+API connection exchange
+records for every request of an OpenAI-compatible connection the body as sent and the response as received — every streamed event line, or the status and body of a refusal — each retry and response-format fallback of a dispatch a request of its own.

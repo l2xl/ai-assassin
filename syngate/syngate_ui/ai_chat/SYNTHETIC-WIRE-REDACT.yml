@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-WIRE]
+order: 60
+test: ~
+---
+Credential redaction
+keeps API keys, bearer tokens and authorization headers out of the wire log: each stands in its entry as `redacted`, the exchange otherwise unchanged.

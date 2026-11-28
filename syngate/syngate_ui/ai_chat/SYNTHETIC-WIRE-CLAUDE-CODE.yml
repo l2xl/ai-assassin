@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-WIRE]
+order: 40
+test: ~
+---
+Claude Code exchange
+records for every call of the `claude` CLI its argument list, the prompt written to it, every raw event line of its output and its exit status with the tail of its error output.

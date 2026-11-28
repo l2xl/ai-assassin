@@ -1,0 +1,8 @@
+---
+parents: [SYNTHETIC-WIRE]
+order: 90
+sources: [src/ai_scratcher/assassin_ui.py]
+test: ~
+---
+Wire read
+by the server returns an item's entries after a given number in order, awaiting a new one for a bounded time, and a payload blob by its digest, to a request carrying the session token alone.

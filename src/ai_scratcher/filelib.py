@@ -18,16 +18,22 @@ class refused(Exception):
     pass
 
 
+def secret_path(rel, secret=()):
+    """Whether the project path `rel` is one of the `secret` paths or lies under one of them, a secret folder closed with all it holds."""
+    parts = PurePosixPath(rel or ".").parts
+    return any("/".join(parts[:length]) in secret for length in range(1, len(parts) + 1))
+
+
 def guard(root, rel, secret=()):
     """The path of the project file or folder `rel` under `root`; a path absolute, climbing or linking out of the project, naming `.git`
-    or the tree, or one of the `secret` project paths raises `refused`."""
+    or the tree, or one of the `secret` project paths or a path under one raises `refused`."""
     pure = PurePosixPath(rel or ".")
     parts = pure.parts
     if pure.is_absolute() or ".." in parts:
         raise refused(f"{rel} is outside the project: name a path relative to the project root")
     if parts and parts[0] == TREE:
         raise refused(f"{rel} is in the tree: the items are read only through the tree calls")
-    if ".git" in parts or str(pure) in secret:
+    if ".git" in parts or secret_path(str(pure), secret):
         raise refused(f"{rel} is not readable")
     base = Path(root).resolve()
     path = (base / pure).resolve()
@@ -52,7 +58,7 @@ def whole(value, name, least, default):
 def listing(root, rel=".", depth=None, secret=()):
     """The entries of the project folder `rel`, `depth` levels deep (1 by default, `LIST_DEPTH` at most), one per line: a folder as its
     path with a trailing slash, a file as its path with its size in bytes; the tree is named and not entered, the skipped folders and the
-    secret files are left out, and a listing past `LIST_LIMIT` entries is cut."""
+    secret files and folders are left out, and a listing past `LIST_LIMIT` entries is cut."""
     base, folder = Path(root).resolve(), guard(root, rel, secret)
     if not folder.is_dir():
         raise refused(f"{rel} is no folder of the project")
@@ -63,7 +69,7 @@ def listing(root, rel=".", depth=None, secret=()):
         nonlocal cut
         for entry in sorted(at.iterdir(), key=lambda entry: (not entry.is_dir(), entry.name)):
             name = entry.relative_to(base).as_posix()
-            if entry.name in SKIPPED or name in secret:
+            if entry.name in SKIPPED or secret_path(name, secret):
                 continue
             if len(lines) >= LIST_LIMIT:
                 cut = True

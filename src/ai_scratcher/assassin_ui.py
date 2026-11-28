@@ -62,6 +62,7 @@ from . import synthetic
 from . import tiering
 from . import tiling
 from . import websurf
+from . import wirelog
 
 DEFAULT_PORT = 8712
 # A project's own port lies among the PORT_SPAN ports above DEFAULT_PORT, chosen by a hash of its root.
@@ -77,6 +78,11 @@ RUN_COVERAGE = "syngate_coverage.jsonl"
 # The ended runs the runner keeps with their output, so a reloaded page opens their consoles again.
 JOB_HISTORY = 20
 TURN_ROUTE = r"/api/turn/([A-Za-z0-9_\-]+:\d+)"
+# The wire log's read routes (SYNTHETIC-WIRE-READ): a chat's entries past a number, a long poll awaiting the next one at most WIRE_WAIT
+# seconds, and a payload blob by its sha256.
+WIRE_ROUTE = r"/api/wire/([A-Za-z0-9_\-]+)"
+WIRE_BLOB_ROUTE = r"/api/wire/blob/([0-9a-f]{64})"
+WIRE_WAIT = 30
 # Project files opened from a link: git-tracked files are readable, only markdown is written.
 FILE_LIMIT = 1 << 20
 # The project files the mention hint offers: at most this many, the walk without git skipping hidden folders and these.
@@ -129,8 +135,9 @@ SETTINGS_FILE = "assassin_settings.json"
 # The section whose absence has the server run the first setup by itself, and how the chats show its step.
 SETUP_SECTION = "orchestrator"
 SETUP_PROGRESS = "setting up the model services…"
-# The project files the files tool never lists or reads: the server settings hold keys, the stored chats what a chat was told to forget.
-UNREADABLE = (SETTINGS_FILE, CHATS_FILE, LEGACY_CHATS_FILE)
+# The project files and folders the files and grep tools never list, read or search: the server settings hold keys, the stored chats what a
+# chat was told to forget, the wire log the raw exchanges.
+UNREADABLE = (SETTINGS_FILE, CHATS_FILE, LEGACY_CHATS_FILE, wirelog.WIRE_DIR)
 # The harness's Interactive WebSurf permission, listed after every connector's modes while a browser is attached: whether a reply's
 # websurf `fill` and `mouse` act on the surf tab; the passive actions are always on. Neither it nor the tree mode ever reaches a connector.
 SURF_MODE = {"id": "websurf", "label": "Interactive WebSurf", "hint": "type and click in the surf tab of your browser — WebSurf fill and mouse; opening, "
@@ -726,6 +733,8 @@ class AssassinApp:
                                                              if getattr(connector, "settings_section", None) else {}))
                            for name, connector in synthetic.CONNECTORS.items()}
         self.websurf = websurf.bridge(self.token)
+        # The wire log of every chat, its credentials redacted -- the keys the connections' settings hold among them (SYNTHETIC-WIRE).
+        self.wire = wirelog.store(self.root, secrets=self.wire_secrets)
         # The embedding and the reranker of the file measuring, set where a test or a caller brings its own; None serves them by the `orchestrator` settings.
         self.embed = self.rerank = None
         # The embedding vectors by the space they were computed in -- the model locator's connection and model, or the embedding set on the app -- and the
@@ -776,6 +785,19 @@ class AssassinApp:
         thread = threading.Thread(target=setup, daemon=True)
         thread.start()
         return thread
+
+    def wire_secrets(self):
+        """The keys the wire log redacts beside the credential keys: every credential value the `connections` section holds, and the value of
+        every environment variable an entry names by an `*_env` key."""
+        found = []
+        for entry in self.settings("connections").values():
+            for key, value in (entry.items() if isinstance(entry, dict) else ()):
+                if isinstance(value, str) and value:
+                    if wirelog.credential_key(key):
+                        found.append(value)
+                    elif key.endswith("_env") and os.environ.get(value):
+                        found.append(os.environ[value])
+        return found
 
     def detect_git(self):
         """Read once whether git is at hand for the project, and take the library its chats are offered, the requirements of its prompts
@@ -864,7 +886,8 @@ class AssassinApp:
         weights = section.get("weights") if isinstance(section.get("weights"), dict) else None
         try:
             return synthetic.measure_seed(items, uid, message, self.root, budget, embed, rerank, activity, weights)
-        except (services.service_error, ValueError):
+        except (services.service_error, ValueError) as err:
+            wirelog.failure("orchestrator measure", f"measured without the dense and rerank signals: {err}")
             return synthetic.measure_seed(items, uid, message, self.root, budget, None, None, activity, weights)
 
     def _session_context(self, connector, uid, message, text, session, keep, turn, retry, first, agent):
@@ -881,6 +904,8 @@ class AssassinApp:
             keep.update(synthetic.new_keep(context, items, uid, measured, self.root))
             self.measured = {key: held for key, held in self.measured.items() if key[0] != uid}
             self._noted(uid, measured.heavy, message)
+            if measured.heavy:
+                wirelog.record("decision", "orchestrator", "orchestrator", {"heavy": dict(measured.heavy)})
             if measured.heavy and turn:
                 turn.add_step({"kind": "context", "text": "Files held back as references:\n" + "\n".join(measured.heavy.values()), "at": turn.elapsed()})
             return context, text
@@ -889,6 +914,7 @@ class AssassinApp:
             keep.update(kept)
             self._noted(uid, kept["heavy"], message)
             if update:
+                wirelog.record("decision", "orchestrator", "orchestrator", {"context update": update})
                 if turn:
                     turn.add_step({"kind": "context", "text": update, "at": turn.elapsed()})
                 text = f"{update}\n\n{text}"
@@ -1172,7 +1198,9 @@ class AssassinApp:
             chat = self.chats.get(uid)
             if chat and chat.running:
                 self.stop_turn(chat.turn.id)
-            if self.chats.pop(uid, None) is not None:
+            dropped = []
+            self.wire.drop(uid, then=lambda: dropped.append(self.chats.pop(uid, None)))  # the chat's wire log goes with it, blobs swept
+            if dropped[0] is not None:
                 self._bump()
         return {"ok": True}
 
@@ -1188,7 +1216,7 @@ class AssassinApp:
         if not path.is_relative_to(self.root.resolve()) or not path.is_file():
             raise ApiError(404, f"no file {rel}")
         inner = path.relative_to(self.root.resolve())
-        if inner.parts[0] == ".git" or inner.as_posix() in UNREADABLE:
+        if inner.parts[0] == ".git" or filelib.secret_path(inner.as_posix(), UNREADABLE):
             raise ApiError(403, f"{rel} is not served: it is git's own or the server's")
         return path, path.suffix == ".md"
 
@@ -1500,7 +1528,9 @@ class AssassinApp:
                 problems.append(self.modes_problem(chat.setup["modes"], table))
                 chat.setup["modes"] = defaults["modes"]
             reset_note = MODES_RESET.format(why="; ".join(problems), modes=", ".join(chat.setup.get("modes") or ()) or "none") if problems else None
+            self.replay_failures = []  # the failures met ahead of the turn, under the chats lock, recorded once it is bound
             replayed = None if data.get("retry") else self._replay(chat)  # no size ends a session: it shrinks by the verdicts brought in alone
+            unrecorded, self.replay_failures = self.replay_failures, []
             if replayed and replayed[0] == "forked":  # the turns since go with this message as their history, the block carrying their stubs
                 text = f"{replayed[2]}\n\n{text}"
                 pruning.take_stubs(chat.prune)
@@ -1535,16 +1565,33 @@ class AssassinApp:
             exchange = {"uid": uid, "text": sent, "session": chat.session, "history": history, "keep": chat.keep, "retry": bool(data.get("retry")), **chat.setup}
             started = self._changed(chat)
 
+        sender = str(data.get("agent")) if data.get("agent") else "user"
+
         def run():
+            with wirelog.bind(self.wire, lambda: chat.uid if self.chats.get(chat.uid) is chat else None, lambda: turn.id):  # follows a rename, ends with a drop
+                bound()
+
+        def bound():
             waiting, name = [], None
+            wirelog.record("message", sender, "orchestrator", {"text": sent, **({"history": history} if history else {})})
+            for stage, message in unrecorded:
+                wirelog.failure(stage, message)
+            if replayed:
+                wirelog.record("decision", "orchestrator", "orchestrator", {"pruning": replayed[0], "turn": replayed[1]})
             try:
-                name = self._match(uid, asked, kept) if matching.matched(origin) else None
+                if matching.matched(origin):
+                    name = self._match(uid, asked, kept)
+                    wirelog.record("decision", "orchestrator", "orchestrator", {"match": name})
                 outcome = (self.run_agent(name, {"uid": uid, "text": asked, "modes": self._cover(turn, name, list(exchange.get("modes") or ()))}, turn)
                            if name else self.chat(exchange, turn))
             except ApiError as err:
                 outcome = {"error": str(err), "status": err.status, **err.extra}
             except Exception as err:
                 outcome = {"error": INTERRUPTED.format(error=f"{type(err).__name__}: {err}"), "status": 500}
+                wirelog.failure("orchestrator interrupted", outcome["error"])
+            if outcome.get("status") == 409 and turn.stopped:
+                wirelog.failure("orchestrator restart" if getattr(turn, "restart", False) else "orchestrator stop", outcome["error"])
+            wirelog.record("reply", "orchestrator", sender, {key: outcome[key] for key in ("reply", "error", "status", "applied") if key in outcome})
             with self._chat_lock:
                 try:
                     if chat.turn is turn:
@@ -1594,11 +1641,14 @@ class AssassinApp:
             if chat and chat.running and chat.turn is not turn:
                 raise ApiError(409, f"a turn of {uid} is running ({chat.turn.id})")
             line = _call(lambda: synthetic.apply_call(items, anchor, call, syngate_dir=self.syngate_dir))
-            if chat:
+            def follow():  # in this order the chat is found under one UID or the other at every moment: a running turn's entry is never lost
+                self.chats[call["new_uid"]] = chat
                 chat.uid = call["new_uid"]
-                self.chats[chat.uid] = self.chats.pop(uid)
+                self.chats.pop(uid)
                 if chat.turn:
                     chat.turn.id = f"{chat.uid}:{chat.turn.id.rpartition(':')[2]}"
+            self.wire.rename(uid, call["new_uid"], then=follow if chat else None)  # the wire log moves with its chat, a running turn's entries after it
+            if chat:
                 self._bump()
             return line
 
@@ -1653,6 +1703,7 @@ class AssassinApp:
         findings = security.scan(texts, judge, security.load_accepted(self.findings_home), self.scan_verdicts)
         chat.scan.scanned()
         line = security.scan_line(findings)
+        wirelog.record("decision", "orchestrator", "orchestrator", {"scan": line, "texts": len(texts), "findings": findings})
         turn.add_step({"kind": "tool", "name": "security scan", "input": {"texts": len(texts)}, "result": line, "findings": findings, "seconds": 0,
                        "at": turn.elapsed()})
         while findings:
@@ -1661,6 +1712,7 @@ class AssassinApp:
             verdict, refusal = security.settle(findings, answers)
             if verdict is None:
                 continue
+            wirelog.record("decision", "orchestrator", "orchestrator", {"scan settled": verdict, "answers": answers})
             for finding, given in zip(findings, answers):
                 if given == "accept":
                     security.accept(finding, home=self.findings_home)
@@ -1736,6 +1788,7 @@ class AssassinApp:
             kill_group(proc)
         for child in turn.children:
             if child.outcome is None and not child.stopped:
+                child.restart = getattr(turn, "restart", False)
                 self.stop_turn(child.id, withdraw=False)
         if turn.job is not None and turn.job is self.jobs.current and turn.job.returncode is None:
             threading.Thread(target=self.jobs.cancel, daemon=True).start()
@@ -1792,6 +1845,7 @@ class AssassinApp:
                 if waiting:
                     chat.queue = []
             for message in waiting:
+                wirelog.record("message", "user", "orchestrator", {"text": message["text"], "queued": True})
                 turn.add_step({"kind": "user", "text": message["text"], "at": turn.elapsed()})
             return text + QUEUED_NOTE.format(text="\n\n".join(m["text"] for m in waiting)) if waiting else text
 
@@ -1833,18 +1887,26 @@ class AssassinApp:
                 raise ApiError(422, out, session=session, **applied_lines(applied))
             if closing:  # the turn is not failed at once: it is asked for its report
                 closed, text, why = True, text + synthetic.TURN_CLOSING, synthetic.CLOSED_STALL if stalled else synthetic.CLOSED_FUSE
+                wirelog.record("decision", "orchestrator", "orchestrator", {"closing": "stall" if stalled else "fuse", "rounds": bound()})
             on_step = (lambda step, shift=turn.elapsed(): heard(step, shift)) if turn else None
             context, text = self._session_context(connector, uid, message, text, session, keep, turn, data.get("retry"), done == 0 or restarted, agent)
             restarted = False
+            sent_modes = [mode for mode in modes if mode not in HARNESS_MODES]
+            dispatched = wirelog.record("dispatch", "orchestrator" if agent is None else f"agent {data['agent_name']}", f"connection {connector}",
+                           {"system": context, "text": text, "model": model, "effort": effort, "modes": sent_modes, "session": session,
+                            **({"agent": data["agent_name"]} if agent is not None else {}), **({"history": history} if history and not session else {}),
+                            **({"images": images} if images else {})})
             try:
                 reply, session = synthetic.query(self.sync_connections(), self._load(), uid, text, connector, model,
                                                  effort, agent=agent, modes=[mode for mode in modes if mode not in HARNESS_MODES], session=session,
                                                  history=history, root=self.root, on_step=on_step, stopped=halted if turn else None, library=self.library,
                                                  images=images, context=context)
+                wirelog.record("answer", f"connection {connector}", "orchestrator", {"reply": reply, "session": session})
                 images = []
                 if turn:
                     turn.rounds += 1
             except synthetic.query_error as err:
+                wirelog.failure("orchestrator dispatch", err, answers=dispatched)
                 raise ApiError(400, str(err)) from None
             except synthetic.connection_error as err:
                 if halted():
@@ -1857,12 +1919,14 @@ class AssassinApp:
                 kind, payload = synthetic.parse_reply(reply, known)
             except synthetic.protocol_error as err:
                 refusal = f"answer refused: {err}"  # the AI hears it as its next prompt and answers again, within the rounds of the turn
+                wirelog.failure("orchestrator parse", err, answers=dispatched, payload=reply)
                 batch_step([refusal], inputs=[reply])
                 applied.append(f"- {refusal}")
                 text = delivered(synthetic.ANSWER_REFUSED.format(error=err))
                 continue
             if kind != "chat" and closed:  # the calls of a closing answer are not run
                 out = synthetic.ROUNDS_OUT.format(rounds=bound()) if events.surfed else "answer refused: the exchange kept querying"
+                wirelog.failure("orchestrator parse", out, answers=dispatched, payload=reply)
                 raise ApiError(422, out, session=session, **applied_lines(applied))
             if kind == "chat":
                 batch_step(())  # calls announced by an answer the connection then replaced
@@ -1948,6 +2012,7 @@ class AssassinApp:
                             results.append(self._models(connector, model))
                         else:
                             line, told_line, switch = self._settle_setup(call, turn, (connector, model, effort), agent, len(payload) == 1, changes)
+                            wirelog.record("decision", "orchestrator", "orchestrator", {"setup": call, "answer": told_line, "switch": switch})
                             changes += 1
                             results.append(line)
                             shown.append(told_line)
@@ -2135,7 +2200,7 @@ class AssassinApp:
         its next message, under the chats lock: the turns from the earliest changed one on, each with its span, are handed to the connection,
         which rewrites its stored messages, replays its transcript into a new one or rolls it back forked, where the pruning worth has it -- a
         switch set by hand asking no worth -- the pruning then settled. -> (how, the earliest changed turn, the replayed history block), None
-        where the change waits or there is none."""
+        where the change waits or there is none; a replay that fails joins `replay_failures` as (stage, message)."""
         connection = self.sync_connections().get(chat.setup.get("connector"))
         number = pruning.changed_turn(chat.prune) if chat.session else None
         spans = chat.prune.get("spans") or {}
@@ -2155,6 +2220,7 @@ class AssassinApp:
             outcome = connection.replay_session(chat.session, turns, block, **({"force": True} if chat.prune["switches"] else {}))
         except (synthetic.connection_error, OSError, ValueError) as err:
             print(f"assassin: session {chat.session} not replayed: {err}", file=sys.stderr)
+            getattr(self, "replay_failures", []).append(("orchestrator prune", f"session {chat.session} not replayed: {err}"))
             return None
         if not outcome:
             return None
@@ -2180,10 +2246,11 @@ class AssassinApp:
                 pruning.note_span(state, number, connection.turn_span(session, turn.rounds))
             except (synthetic.connection_error, OSError, ValueError) as err:
                 print(f"assassin: no span of turn {turn.id} in session {session}: {err}", file=sys.stderr)
+                wirelog.failure("orchestrator prune", f"no span of turn {turn.id} in session {session}: {err}")
         self._cut(connection, session, number, steps, {found: v for found, v in state["applied"].items() if found not in before}, turn.rounds)
         if synthetic.agent_locator(self.settings("orchestrator"), pruning.AGENT):
             args = (chat, state, number, steps, str(outcome.get("reply") or ""), owned, session, connection, turn.rounds)
-            turn.pruning = threading.Thread(target=self._judge_turn, args=args, daemon=True)
+            turn.pruning = threading.Thread(target=wirelog.carry(self._judge_turn), args=args, daemon=True)
             turn.pruning.start()
 
     def _judge_turn(self, chat, state, number, steps, reply, owned, session, connection, rounds):
@@ -2207,10 +2274,23 @@ class AssassinApp:
             connection.rewrite_session(session, lambda messages: pruning.rewrite(messages, number, steps, verdicts, rounds))
         except (synthetic.connection_error, OSError, ValueError) as err:
             print(f"assassin: session {session} not pruned: {err}", file=sys.stderr)
+            wirelog.failure("orchestrator prune", f"session {session} not pruned: {err}")
 
     def run_verdict(self, name, data):
         """The JSON answer of the verdict agent `name` judging `data`, on the model locator its role is served by, a call failing on it made again
-        on the next answering locator of the role."""
+        on the next answering locator of the role. A failure no layer below recorded -- the agent unknown or no verdict one, a locator refused
+        before any call -- is recorded here."""
+        try:
+            return self._run_verdict(name, data)
+        except ApiError as err:
+            if err.status != 502:  # a connection error or an unreadable answer was recorded where it happened
+                wirelog.failure(f"agent {name}", err)
+            raise
+        except Exception as err:
+            wirelog.failure(f"agent {name}", f"{type(err).__name__}: {err}")
+            raise
+
+    def _run_verdict(self, name, data):
         agent, _ = self.agent_of(name)
         if not synthetic.is_verdict(agent):
             raise ApiError(400, f"the agent {name} declares no answer schema")
@@ -2326,6 +2406,7 @@ class AssassinApp:
         chat = self.chats.get(turn.id.rpartition(":")[0]) if turn is not None and agent is None else None
         rec = recommend.permission_recommendation(mode, reason or f"the {call['tool']} call of this turn needs it")
         if chat is None or recommend.is_denied(chat.denied, rec):
+            wirelog.record("decision", "orchestrator", "orchestrator", {"permission": mode, "granted": False, "denied before": chat is not None})
             return None
         scanned = self._scan_hold(turn, recommendation=rec)
         if scanned:
@@ -2341,6 +2422,7 @@ class AssassinApp:
             else:
                 chat.denied = recommend.deny(chat.denied, rec)
             self._bump()
+        wirelog.record("decision", "orchestrator", "orchestrator", {"permission": mode, "granted": accepted, "asked": asked, "reason": rec.get("reason")})
         if not accepted:
             return None
         if mode not in modes:
@@ -2556,8 +2638,9 @@ class AssassinApp:
                 box["outcome"] = {"error": str(err), "status": err.status}
             except Exception as err:
                 box["outcome"] = {"error": INTERRUPTED.format(error=f"{type(err).__name__}: {err}"), "status": 500}
+                wirelog.failure(f"agent {name}", box["outcome"]["error"])
 
-        thread = threading.Thread(target=run, daemon=True)
+        thread = threading.Thread(target=wirelog.carry(run), daemon=True)  # its exchanges join the starting turn's by its address
         thread.start()
         step, shift = {"kind": "agent", "uid": None, "name": name, "prompt": prompt, "report": None, "steps": [], "at": 0}, turn.elapsed() if turn else 0
         if turn:
@@ -2713,6 +2796,33 @@ class AssassinApp:
         threading.Thread(target=self.jobs.cancel, args=(job,), daemon=True).start()
         return {"ok": True}
 
+    # -- wire log -------------------------------------------------------------
+
+    def wire_entries(self, uid, after=0, wait=0):
+        """{entries, last}: the wire log entries of the chat `uid` numbered past `after`, in order, blob payloads as references -- awaited up to
+        `wait` seconds while there are none yet -- and the number of its last entry, 0 for a chat without a log."""
+        found = []
+
+        def fresh():
+            found[:] = self.wire.entries(uid)
+            return any(entry["n"] > after for entry in found)
+
+        with self.wire.changed:
+            if not fresh() and wait > 0:
+                self.wire.changed.wait_for(fresh, timeout=min(wait, WIRE_WAIT))
+        return {"entries": [entry for entry in found if entry["n"] > after], "last": found[-1]["n"] if found else 0}
+
+    def wire_blob(self, digest):
+        """(bytes, content type) of the blob `digest`: JSON where its bytes parse as JSON, else text; an unknown one is a 404."""
+        data = self.wire.blob(digest)
+        if data is None:
+            raise ApiError(404, f"no blob {digest}")
+        try:
+            json.loads(data)
+            return data, "application/json; charset=utf-8"
+        except ValueError:
+            return data, "text/plain; charset=utf-8"
+
     # -- engine watch -------------------------------------------------------
 
     def running(self):
@@ -2764,9 +2874,10 @@ class AssassinApp:
         self.engine["requested"] = True
         if stop:
             with self._chat_lock:
-                running = [chat.turn.id for chat in self.chats.values() if chat.running and not chat.turn.stopped]
-            for key in running:
-                self.stop_turn(key)
+                running = [chat.turn for chat in self.chats.values() if chat.running and not chat.turn.stopped]
+            for turn in running:
+                turn.restart = True  # its wire log tells the stop as the restart's
+                self.stop_turn(turn.id)
             if self.jobs.current and self.jobs.current.returncode is None:
                 threading.Thread(target=self.jobs.cancel, daemon=True).start()
         return self.engine_state()
@@ -2778,6 +2889,7 @@ class AssassinApp:
         with self._chat_lock:
             held = [chat.turn for chat in self.chats.values() if chat.running and self.chat_state(chat)["state"] == "blocked"]
         for turn in held:
+            turn.restart = True
             self.stop_turn(turn.id, withdraw=False)
         for turn in held:
             turn.snapshot(wait=HELD_GRACE)
@@ -2947,6 +3059,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                                                         min(_number((query.get("wait") or ["0"])[0], "wait"), 30)))
             elif path == "/api/services":
                 self._json(200, self.app.services_state())
+            elif (match := re.fullmatch(WIRE_BLOB_ROUTE, path)) or path.startswith("/api/wire/blob/"):
+                if not match:
+                    raise ApiError(404, "no blob: a digest is 64 lowercase hex digits")
+                data, kind = self.app.wire_blob(match.group(1))
+                self._send(200, kind, data, extra=[("Cache-Control", "no-store")])
+            elif (match := re.fullmatch(WIRE_ROUTE, path)):
+                query = parse_qs(urlsplit(self.path).query)
+                self._json(200, self.app.wire_entries(match.group(1), _number((query.get("after") or ["0"])[0], "after", int),
+                                                      min(_number((query.get("wait") or ["0"])[0], "wait"), WIRE_WAIT)))
             elif (match := re.fullmatch(TURN_ROUTE, path)):
                 wait = (parse_qs(urlsplit(self.path).query).get("wait") or ["0"])[0]
                 self._json(200, self.app.turn_snapshot(match.group(1), min(_number(wait, "wait"), 30)))

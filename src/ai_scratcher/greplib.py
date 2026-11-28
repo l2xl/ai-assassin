@@ -69,12 +69,13 @@ def program(library):
 
 
 def excludes(name, secret=()):
-    """The options -- for git grep the pathspecs -- that keep a search of the program `name` out of `.git`, the tree and the `secret` files,
+    """The options -- for git grep the pathspecs -- that keep a search of the program `name` out of `.git`, the tree and the `secret` files and folders,
     appended after the turn's own so they win over its filters."""
     if name == "rg":
-        return [word for glob in (".git", ".git/**", TREE, f"{TREE}/**", *secret) for word in ("--glob", f"!{glob}")]
+        return [word for glob in (".git", ".git/**", TREE, f"{TREE}/**", *(glob for rel in secret for glob in (rel, f"{rel}/**")))
+                for word in ("--glob", f"!{glob}")]
     if name == "gnu":
-        return ["--exclude-dir=.git", f"--exclude-dir={TREE}", *(f"--exclude={PurePosixPath(rel).name}" for rel in secret)]
+        return ["--exclude-dir=.git", f"--exclude-dir={TREE}", *(f"--exclude{kind}={PurePosixPath(rel).name}" for rel in secret for kind in ("", "-dir"))]
     return [f":(exclude){rel}" for rel in (TREE, *secret)]
 
 

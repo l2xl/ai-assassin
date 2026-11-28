@@ -76,7 +76,7 @@ def test_list_and_read_calls_of_a_turn_are_always_allowed_and_come_back_as_the_n
     assert (outcome["reply"], outcome.get("applied", [])) == ("Read.", [])  # a read is no change the chat reports
     outcome = turn(base, app, "ROOT", "Read the key.", modes=[])
     assert outcome["applied"] == [f"- read {assassin_ui.SETTINGS_FILE} refused: {assassin_ui.SETTINGS_FILE} is not readable"] and "s3cret" not in str(scripted.heard)
-    assert set(assassin_ui.UNREADABLE) == {assassin_ui.SETTINGS_FILE, assassin_ui.CHATS_FILE, assassin_ui.LEGACY_CHATS_FILE}
+    assert set(assassin_ui.UNREADABLE) == {assassin_ui.SETTINGS_FILE, assassin_ui.CHATS_FILE, assassin_ui.LEGACY_CHATS_FILE, assassin_ui.wirelog.WIRE_DIR}
     app.root.joinpath(assassin_ui.CHATS_FILE).write_text("{}")
     with pytest.raises(assassin_ui.ApiError, match="is not readable"):  # the stored chats hold what a chat was told to forget
         app._file({"tool": "read", "path": assassin_ui.CHATS_FILE})

@@ -1,0 +1,6 @@
+---
+parents: [ASSASSIN-UI-WIRE]
+test: ~
+---
+Raw log tab opening
+is automatic: the tab of an item's chat opens in the bottom tab panel, selected and shown, when a turn of the chat starts or is found running by the page, captioned `<UID> raw`, one tab per chat however many turns it holds.

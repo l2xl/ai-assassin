@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-WIRE]
+order: 30
+test: ~
+---
+Raw log menu entry
+of the chat's setup menu opens the raw log tab of the chat on demand, whether or not a turn runs.

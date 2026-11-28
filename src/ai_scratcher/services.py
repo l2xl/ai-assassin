@@ -11,6 +11,8 @@ import sys
 import threading
 import urllib.request
 
+from . import wirelog
+
 MODEL_ROLES = ("embed", "rerank")
 AGENTS = "agents"
 DEFAULT_AGENT = "default"
@@ -97,16 +99,43 @@ def failure_line(role, tried):
 EMBED_BATCH = 32
 
 
-def post(connection, path, body, timeout=PROBE_TIMEOUT):
-    """The JSON answer of the connection's server to a post of `body` to `path`; a server that does not answer raises `service_error`."""
+def service_target(role, connection, model):
+    """The role with the locator a call of it went to, as the wire log names it: `embed → local/bge-m3`."""
+    return f"{role} → {getattr(connection, 'name', None) or type(connection).__name__}/{model}"
+
+
+def post(connection, path, body, timeout=PROBE_TIMEOUT, role=None, model=None, request=None, result=None):
+    """The JSON answer of the connection's server to a post of `body` to `path`; a server that does not answer raises `service_error`. With a
+    `role` the exchange is recorded in the wire log of the bound turn: `request` -- the body by default -- as sent to the role's locator of
+    `model`, then `result(answer)` -- the raw answer by default -- or the failure."""
     config = connection.read_config()
-    request = urllib.request.Request(connection.base_url(config) + path, data=json.dumps(body).encode(), method="POST",
-                                     headers={"Content-Type": "application/json", **connection.auth(connection.api_key(config))})
+    url = connection.base_url(config) + path
+    asked = wirelog.record("request", f"service {role}", service_target(role, connection, model),
+                           {"url": f"POST {url}", "body": body if request is None else request}) if role else None
+    request_ = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                      headers={"Content-Type": "application/json", **connection.auth(connection.api_key(config))})
     try:
-        with connection.open(request, timeout, config) as response:
-            return json.loads(response.read())
+        with connection.open(request_, timeout, config) as response:
+            answer = json.loads(response.read())
     except (OSError, ValueError) as err:
-        raise service_error(str(getattr(err, "reason", None) or err)) from None
+        message = str(getattr(err, "reason", None) or err)
+        if role:
+            wirelog.failure(f"service {role}", message, answers=asked)
+        raise service_error(message) from None
+    if role:
+        try:
+            told = answer if result is None else result(answer)
+        except Exception:
+            told = answer
+        wirelog.record("response", service_target(role, connection, model), f"service {role}", told, answers=asked)
+    return answer
+
+
+def vector_summary(answer):
+    """What the wire log keeps of an embeddings answer: the count and dimension of its vectors, never the vectors."""
+    rows = answer.get("data") if isinstance(answer, dict) and isinstance(answer.get("data"), list) else []
+    first = rows[0].get("embedding") if rows and isinstance(rows[0], dict) else None
+    return {"count": len(rows), "dimension": len(first) if isinstance(first, list) else None}
 
 
 def embedder(connection, model):
@@ -114,7 +143,9 @@ def embedder(connection, model):
     def embed(texts):
         texts, vectors = list(texts), []
         for start in range(0, len(texts), EMBED_BATCH):
-            answer = post(connection, "/embeddings", {"model": model, "input": texts[start:start + EMBED_BATCH]})
+            batch = texts[start:start + EMBED_BATCH]
+            answer = post(connection, "/embeddings", {"model": model, "input": batch}, role="embed", model=model,
+                          request={"model": model, "count": len(batch), "input": batch}, result=vector_summary)
             try:
                 vectors += [row["embedding"] for row in sorted(answer["data"], key=lambda row: row.get("index", 0))]
             except (KeyError, TypeError, AttributeError):
@@ -141,7 +172,7 @@ def reranker(connection, model):
     """The `rerank(message, statements)` of the rerank signal over the reranker `model` on the connection: one score per statement, in order."""
     def rerank(message, texts):
         texts = list(texts)
-        answer = post(connection, "/rerank", {"model": model, "query": message, "documents": texts})
+        answer = post(connection, "/rerank", {"model": model, "query": message, "documents": texts}, role="rerank", model=model)
         scores = [0.0] * len(texts)
         try:
             for row in answer["results"]:
@@ -260,6 +291,7 @@ class health:
                 self.active.pop(role, None)
                 self.failures[role] = tried
             self.lock.notify_all()
+        wirelog.failure(f"service {role}", str(error) or type(error).__name__, locator=locator, moved_to=moved)  # a turn's own, where one is bound
         if not moved:
             self.on_fail()
         return moved

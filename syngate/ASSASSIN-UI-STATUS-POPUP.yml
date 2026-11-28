@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI]
 order: 40
-test: {label: 866e7f6df603b22093d42e094aebe83f9f7f9411619e51f09263a2bb5562e93b, row: f723114cf2cfb0902ed186d4eb22fb1b429ec6b007719db808a0254164929d92}
-review: 9583d85b54f51dc7891daf0687672834c51888ae2eff0ec225424b87cdcc4683
+test: {label: 30520fae30a20057a660d2435f8914327aeddd3bd5c99a3a8563da99b5a12316, row: 5729bbb9d9f216601552ae099d7d6c5052c50b6343d743a1482ae4184a9cfa1e}
+review: 40d56260e2333c6ba92655be7f537fb1e235ef74a953dd355cc31a99e481d170
 ---
 Status popup
 opens from the composite status icon of the common label in either pane and holds the item's UID, its test status — a branch's with the counts of the items below passed, failed and not run — its review status and the run section, nothing else on the page showing the status in detail.

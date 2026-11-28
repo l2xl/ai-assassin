@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-ANSWER]
 order: 510
-test: ~
+test: 8a3eb90d9bdcef76b3a389b429966341ffde062e2a7eaa0c54eafe923341b952
+review: 95e9407e83e27e52ef00445fde2a51b03ef97e616c2f5da25ca132bae9398dda
 ---
 Empty call list
 is no call: the answer schema admits `calls: []`, a text answer giving it ending the turn as its reply and a calls answer giving it being refused back to the model within the turn.

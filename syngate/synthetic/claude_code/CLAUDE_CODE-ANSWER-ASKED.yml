@@ -1,7 +1,8 @@
 ---
 parents: [CLAUDE_CODE-060]
 order: 340
-test: ~
+test: 4ab241f5e395bbdcd8265f95c70359cbb14f062b4da9f34a83562eee760dc6d5
+review: b97e881a4b8ca77d8644a716eb3bc30e03a548a325a2adcb38605c6701219f35
 ---
 Answer tool asked for
 by the CLI of a Claude Code turn — the model ended its response on text without the answer tool — leaves the text already written the answer's: the reply of a text answer or the message of a calls answer, the response calling the tool writing none. A text the model writes again joins it, the connector dropping none.

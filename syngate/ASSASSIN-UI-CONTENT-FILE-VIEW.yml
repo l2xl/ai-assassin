@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CONTENT, ASSASSIN-UI-MARKDOWN]
 order: 70
-test: {read: f9742f67fb850be2e7f02cc6e4589f1eece581ad73b68033c35fe6356f3e30b2, save: 6dad5c5e44fae8d0fc34fa4786aed5af32e3a52ddde7d63a3b143b2632016e44}
-review: e984c06c25afdb3b0eb6ee1f1a55f734890fcc72b8cbaeb44e5433444c6292ac
+test: {read: 115539c5db662c63bc616cae107708b993103879cca043a4a8257734d961aec4, save: 6dad5c5e44fae8d0fc34fa4786aed5af32e3a52ddde7d63a3b143b2632016e44}
+review: dfe39f4ea5fe0f34492e396df8b0288d52a32e6518058e55031e3295d4d1dcf5
 ---
 File view
 opens a text file linked from an item inline — markdown rendered, any other text verbatim — served only from inside the project.

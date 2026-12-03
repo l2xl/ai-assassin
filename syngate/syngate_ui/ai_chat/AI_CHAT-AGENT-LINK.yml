@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT]
 order: 170
-test: d90b4dd56682902c96e5a1af68555af263fd4df3ae80d11c46a1c717ab2ae35f
-review: 031486ca523022c9a5b2b7927cdf73b67bffbb4443e4097e97dfb4731d2bb4c6
+test: df6a5106bc53e93cc101b1e537adee48dbb49d69c9487fbddb291a6217e05bd9
+review: e63eacdae5fb0df155b7d23eb22b1f9ef9b80295c27c0e0e8caf1506cd829e3a
 ---
 Subagent run indicator
 of a running subagent is a link that opens the subagent's session in a chat tab.

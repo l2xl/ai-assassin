@@ -2,8 +2,8 @@
 parents: [SYNTHETIC-SKILLS]
 order: 20
 sources: [src/ai_scratcher/prompts/delegate.md]
-test: bd40e3eeaba8317ad0f98716d32510dd1c1eb8db482b4f60095064a8e3c1cae0
-review: 34894752686612c2d18a9e8a7076829448ff59e775b17630b647e46c6ff28e3c
+test: abad25eba67a9b75a3cc991fb595427ed38a0e83572ffa2f1d774d5172b19cdf
+review: 6da3e9ee33cc3bafff4ea241046ce5c9792a3246c414c25d004ce80f8a9ffbb0
 ---
 Delegation skill
 is a default skill telling a turn to hand a request for a change to the item whose statement it details — adding that item first where none states it yet — and on to that item's separable children through the agent call, reviewing their reports and delegating anew, narrower, one closed by a limit.

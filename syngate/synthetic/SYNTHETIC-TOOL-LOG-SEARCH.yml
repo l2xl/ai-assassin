@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-TOOL-LOG]
 order: 10
-test: f9b083bd48369a1fb196abb6982e1b25002952d583cf44ef4cc4479aef42820a
-review: 7b6ed510565d4d5e3d5106ee0e9bda3d3a8963255ee704c3e9c7dcd9e3830a5d
+test: f5525c8bcfbcc94f04b16913103715ce143482b28a1e34c699785502c516a442
+review: ffc202b8198b23233f9fa0e01230c2ac7c357c6afb3a477c20185d303080aca0
 ---
 Log search
 returns the parts of the turns holding every word asked, a quoted phrase as one, in the sessions an address, a UID or a glob names or in every session, each as its address and the text around the match.

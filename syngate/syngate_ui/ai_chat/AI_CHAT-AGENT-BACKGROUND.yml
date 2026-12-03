@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT, SYNTHETIC-TOOL-AGENT-BACKGROUND]
 order: 160
-test: a87da01783c9671de79c1007ed74754ca32b5d85972b1d12ebf72ce875b4e240
-review: 0d4ec8c121cd70f3e818175f0f8da1b27194da47801af2ee648976e79da2b1bc
+test: 2c6c34c61694813ff61af1f71d023bb7d9a1dfa19c000341baa03b144e8dea5d
+review: bb8f94154faa9f3834eaab3d88390560d5cac4c5867c535c0682743a25a7356a
 ---
 Background subagent chat
 stays free while only background subagents run: no turn of the chat is running, so the stop pill and the busy state are absent and a new message is sent.

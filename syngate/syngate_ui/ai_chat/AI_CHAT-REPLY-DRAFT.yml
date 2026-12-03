@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-070]
 order: 20
-test: 5732a03a2b3d4c2194e767c789f09d5fba174cf1002158ee48fb214560d645f0
-review: 670d40c4708a56d6cb777b7df3250359b51406034be3b8bbec5b0a6c24704374
+test: 5141f91f2e46bcba92c5cd909925c2bebef31369915f18b7da95e4315abe4bd3
+review: e399254dc3242f186f24468180d43a6056dec8547107f9d2fd48e081d099922d
 ---
 Draft during a turn
 stays editable in the reply line while the AI answers, and its send queues it for the AI the way @AI_CHAT-QUEUE defines instead of being refused.

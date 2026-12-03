@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-RUN]
 order: 30
-test: ~
+test: 722772fe2f6d31003a5db0435caf506c8111aa682a6348924881da75d3b12350
+review: 9622f6c53771f75368b70eaaf1a742e1663386cbc85bcba266d5af90288069d0
 ---
 Chat run log menu entry
 of the chat's setup menu, `≡ Log`, opens the log tab of the session the chat shows on demand, whether or not a turn runs.

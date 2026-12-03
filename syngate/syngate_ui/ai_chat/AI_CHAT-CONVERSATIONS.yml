@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT]
 order: 35
-test: {api: 4062827f1a6df037c42076d2ab3388803e68bd151fc8197a8dce174ed50873b6, list: 0251accca68a5ba43af7353382cd82ec7784222f47ad26d58b326ad9ad714309}
-review: f036e2342b19b05261049f19c987557f678ae189b79ebfa2097aba7f4101cd07
+test: {api: 31a731f0c6cf3d10ada3aa0a68cb1ff1334c9f6343456a4150e7c4f1c2a9ae8c, list: 48c4a324d00b3633d94d44e9741a09c51688c5b861419cb48c9634fffaa1fb7f}
+review: 02e7dc3512eb7a4b67d8b0406521d13b8bc06c7376c0212e01373f5e4c64bc48
 ---
 Conversation list
 of an item holds every session of the item but the live one — the user's earlier conversations and the sessions delegations began, each with who began it — never erased, each resumable as the live session.

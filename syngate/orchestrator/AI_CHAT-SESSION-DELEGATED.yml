@@ -1,7 +1,8 @@
 ---
 parents: [AI_CHAT-SESSION]
 order: 20
-test: ~
+test: b1e947d25ba818cf67e44d3376be877dbad55824012540f98a6cfba89c501d80
+review: c8864d0db7d8faf47d6717c62ffd1e6e246144d3875c64ac43755d3543699e54
 ---
 Delegated session
 is the new session of the target item every agent call naming an item begins, recorded with the turn that began it, the item's live session and its other sessions left untouched and a busy item refusing nothing.

@@ -1,6 +1,7 @@
 ---
 parents: [ASSASSIN-UI-CHAT-RUN-FORMATTED]
-test: ~
+test: 79d1d2e0237b5ccd2e4a4a05e5f05d7aee52132b41c8bc0bb9f9ac25dad23ea1
+review: 12b52a53fad24734091316412d121259833d34fb5aa6ff1af07130a0c364ce67
 ---
 Entry label
 of the formatted view heads every entry with words saying what the entry is for — by its kind, origin, target and payload — the kind, origin and target as recorded standing in its tooltip.

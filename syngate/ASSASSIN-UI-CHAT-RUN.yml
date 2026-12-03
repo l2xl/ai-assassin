@@ -1,6 +1,7 @@
 ---
 parents: [ASSASSIN-UI-BOTTOM]
 order: 40
+review: a0046634c4300b2ee50c710fa2707dd50f61fd141c7b6df400d0365b4aa6acf2
 ---
 Chat run log
 is the tab of the bottom tab panel showing the wire log of one chat session entry by entry, as its turns run.

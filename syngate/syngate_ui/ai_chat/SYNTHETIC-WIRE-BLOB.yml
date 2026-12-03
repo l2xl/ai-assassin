@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-WIRE]
 order: 80
-test: ~
+test: dfa4f8cf2f26689ef60932409aa675690356476a8094c9f52155dd62216b5d3a
+review: 03f927e677edc6c5412bfdb0dc31edcc1318d3e4acc8b967078e20272916fd1e
 ---
 Payload blobs
 of the wire log keep a payload past a size limit once by its digest, the entries referencing it, so a seed context resent with every round adds its size to the log once.

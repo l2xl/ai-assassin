@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-WIRE]
 order: 60
-test: ~
+test: 959797a1eded625550ccbe4f4617af15298f74d5c575d4c1d1798553d13ef2d8
+review: 8f9f218dc14f01faed2ecc3bdae64f4573dabd462284dc973857c2fc58f42485
 ---
 Credential redaction
 keeps API keys, bearer tokens and authorization headers out of the wire log: each stands in its entry as `redacted`, the exchange otherwise unchanged.

@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT]
 order: 112
-test: 54a8e6186580a34c26c84d1d2911b4d9130af91b6ca4c06e650ee7da86ea8780
-review: e30e92b3f8e52148dad85847550334d667c7ecbb35d461e7714cb1559cf719b6
+test: 5abd6fc0b1fbad74a74190ec8ec9fd1ba8073bf7b1222f403ea46092ba4b53db
+review: 07ebe93a506b9ead5bd0200352bcde6fec7df0b4c342e434bc3ef40811f41394
 ---
 Queued message
 is what a message sent from the reply line while a turn of the chat runs becomes instead of a refusal: it stands at the end of the log, a spinner at its left and no hint above it, until the AI takes it — at the running turn's next step, shown there among its blocks, or as the next turn of the same session the moment the running one ends — and until then its mark withdraws it back into the reply line.

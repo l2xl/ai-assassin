@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT, SYNTHETIC]
 order: 90
-test: f9365291b908bf84921612ca356e8359f26b2e4ee79881aa4041704be261082b
-review: 1bcd5ad44b3a7dccc86dd3fa703fd1d7065a79cad0ae34513496039a48d841b1
+test: 1d06b54267f80bab2b21f20f45c1e02584bfb587ed4dc5dca83f717c7aa1b76a
+review: 80c0e4caf205e5bcb95575ef0b046d578711c6396a990ca0e523f430c9d9d30d
 ---
 Server turn
 runs an exchange as a job on the server whose steps the page receives as they happen, the reply closing it; a reloaded page re-attaches to the running turn, receives the steps so far and the reply when it comes.

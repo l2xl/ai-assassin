@@ -1,8 +1,8 @@
 ---
 parents: [ORCHESTRATOR-RECOMMEND]
 order: 248
-test: 3318488c47ab073ccfae4730cdf4aeff5c79b22c24a3e18931d34fb59830d8aa
-review: 6c033c597feb182cf6a21274d58e15c6e20d2d9c45d138d2fb756ab4b541f306
+test: ab607fd3920276ebde88ccfaed4891a34ce6a3cd12795a348688ae8f18a38305
+review: a545310073a636c0dfbcf6c965d23de0332c1a0490c13ae84af6dea9ae6c2c51
 ---
 Subagent recommendation
 is made by a delegated turn as by any chat — a model and a permission — for its own chat alone.

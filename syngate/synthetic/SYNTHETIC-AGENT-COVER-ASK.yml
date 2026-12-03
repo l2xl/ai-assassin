@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-SUBAGENT-OFF-CONTEXT]
 order: 35
-test: 2f664de3a7fa34014b4ba0a859d0b501617252c8f9bbebf5de28303a134f44a3
-review: bce939a61eb45f05d8e88404fafa50a531abe6a3cbbf368547bbacc81c9eeebc
+test: 11b013ada9c49edb5e87ccf3d25763e2b8e1b2422501e056248cbe4535f5bf46
+review: d72c17006b7d435d242a0b79f390a93a0439eb3697501b9632b6ee412e75ea0f
 ---
 Cover request
 asks the user in the starting session, as the recommendation to switch the permission on, for every permission the agent's tools need that the session has off, the run waiting for the answer; a granted permission is on for the session from then on.

@@ -2,7 +2,7 @@
 parents: [SYNTHETIC-SUBAGENT]
 order: 10
 test: 84eab03225bce2acebfc65c717678533c2e22868c57c59e22c4fd21c88ec3dd3
-review: 5f4014c6b33dc3520648362f9a276e2140643941fa1d9b83de05b65f78815662
+review: 9bbdd86e633021ad74916b490d82b6786f8db60c74ed911b4f8525c314819a16
 ---
 Context-bound subagent
 is a session of an item above that item's seed context, its start message holding only what the tree does not.

@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT]
 order: 130
-test: {api: 0f80beab4ea956b98da036045fe75be3a71825e1d358d7fa87a13354649d557a, reset: ecb12e086ed8d08bcfcc6bdbfda38fedec762d6ee90c512ac993fe47e97b91fe}
-review: f90cb8f79a98df80478634933a7a37506bb30c2469359ba53d7b0972afa06c7f
+test: {api: 8810626df9b714af43b35fd227d66fba0eb4f2419ab668df7a232489a0d8b610, reset: 7f07702c9a4a6a0b53a754d26ade4a54708bee14bfc841125f6ec32b670c3902}
+review: 874aa2853b9aee1bf66ab8429b0540821e171766ce532c75688b211729ffa1e5
 ---
 Chat reset
 is offered in the setup menu as a new session, a new chat and a delete of the live conversation.

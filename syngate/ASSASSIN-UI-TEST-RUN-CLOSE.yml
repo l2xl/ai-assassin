@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TEST-RUN]
 order: 40
-test: ~
+test: 5e343b9fde5ccc9e4759ab20c5a7448810e3f300a91e0752aeffb8d65c42e281
+review: 21bc92b7817121c9e52010f5376728901491a6e23044fcd01db3862875eb37ac
 ---
 Test run console close mark
 removes the console of an ended run, a new run closing none of the earlier ones and the panel going away with its last tab.

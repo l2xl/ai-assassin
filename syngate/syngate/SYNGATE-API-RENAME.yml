@@ -1,8 +1,8 @@
 ---
 parents: [SYNGATE-API]
 order: 25
-test: {tree: d4f4866ccefb626866a1bae3127bc2cb9b8daa9eed53ef949161163a8a34e5fa, chat: c0acc561e75d94a890068d5ab802f90cb747edc4ecd29b61300ba91b24bc0c7d}
-review: 27a70ed061b13147fbc9cd8df708619c0abbf9ff5fbd543046003897e351d586
+test: {tree: d4f4866ccefb626866a1bae3127bc2cb9b8daa9eed53ef949161163a8a34e5fa, chat: 855e79da92d90d925212f473c22b0bdbe51a5215c691358bc42ffa431d43d6b2}
+review: 2c0a03383991d412e07327907d68e2b862fbe2e69315f7155350091b73750ed2
 ---
 Rename thesis
 syngate API call gives an item a new UID, its file, its children's parent links and its AI chat following it.

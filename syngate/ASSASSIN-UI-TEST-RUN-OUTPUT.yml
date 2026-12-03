@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TEST-RUN]
 order: 30
-test: ~
+test: 52bd7fc33cd6c87b851a34ecf43b6d19946a248984164ce8fd742fd9c52f2a89
+review: 5943062e483a33b203a9e7c0d4587c7ed8da940452d2ac69d613cf8144d3ad78
 ---
 Test run output
 streams into the console under a head naming the run's state and argv, whose stop pill ends the run.

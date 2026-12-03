@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-TOOL-AGENT]
 order: 20
-test: 81188090e8ffbb1f196818cbe86a0a1155008c0e3cf3b7e6f9926a31fbb2fca6
-review: 033c3376fd7761eea451770673fd8e6cd145aa30eeb1bfc7e040ba49acb84897
+test: e8859afc4a88fe708a51997c62193c259887b456897b0432c96453f1abe1dfd6
+review: 8db739a425cb5e8760bcfb242e12afedbdfe4304a3f293751855ca83352ead18
 ---
 Named agent call
 runs the agent of the prompt library it names instead of an item as an off-context session of its own, the report coming back the same way.

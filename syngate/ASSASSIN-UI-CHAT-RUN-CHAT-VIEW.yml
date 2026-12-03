@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-RUN]
 order: 60
-test: ~
+test: 78b626680334d00a97d8e5782c051fab7692cde6238e0327c18bc8e95aaa08cc
+review: ac3ba5343f28b983764e7457247ee9cd2b89b5b7ba7353bb77bd4d4050210408
 ---
 Chat view
 shows the log as the dialog it records in the chat component's message styles, read-only: the message that began each turn, what the AI was sent each round with the seed context folded, what the AI answered assembled from the stream, the service and verdict calls as step lines, failures as errors and the closing reply, each naming the entry it comes from.

@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-TOOL-AGENT]
 order: 45
-test: ~
+test: eea15ac50f74fd7f8f9cd3efa0437f47940b56c7b18d40d539e11039a2a03fc8
+review: 7f5d55c12bcde2950847ce50a40fefca6639b62f3af0dbab6a8e83e4ff2cbd96
 ---
 Session status call
 is the agent call naming by `session` a session the calling session began and no prompt: it tells that session's state, turn count and last reply, and with `wait` is awaited until the turn the session runs ends, answered with its report; any other session is refused.

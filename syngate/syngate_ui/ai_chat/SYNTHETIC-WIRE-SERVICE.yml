@@ -2,7 +2,8 @@
 parents: [SYNTHETIC-WIRE]
 order: 20
 sources: [src/ai_scratcher/services.py]
-test: ~
+test: a36592980a3d566956adc1922fe60c72b418e53bf9ee589a91c24035749b531e
+review: e1907fb6dbd9fd11c19397c0107e73f8bb65f1645687b89209915fd911a81154
 ---
 Service exchange
 of the Orchestrator with a model service role — embedding, rerank or an off-context agent — is recorded with the role, the locator the call went to, the request as sent and the raw result, an embedding result as the count and dimension of its vectors alone.

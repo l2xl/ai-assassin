@@ -2,7 +2,8 @@
 parents: [SYNTHETIC-WIRE]
 order: 30
 sources: [src/ai_scratcher/api_connection.py]
-test: ~
+test: 40170cc2265c06ef4a19460b3e6c4294e4cb9df12f1bbc3fffb46407562780ef
+review: 3105abdd26d602cef869b23308fcc3b53096040a5fe26ed23ae92acd6d82ae9b
 ---
 API connection exchange
 records for every request of an OpenAI-compatible connection the body as sent and the response as received — every streamed event line, or the status and body of a refusal — each retry and response-format fallback of a dispatch a request of its own.

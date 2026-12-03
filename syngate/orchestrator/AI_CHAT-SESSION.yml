@@ -1,6 +1,7 @@
 ---
 parents: [AI-CHAT]
 order: 27
+review: d5ac340309ca8bf802dcc380b357ec55a4e24943f9f6cd57fe6116d33d8b0326
 ---
 AI chat session
 is one exact AI chat, bound by its beginning and ending message and held by the server under its address — a conversation, and equally a subagent's run — context-bound where its seed context renders the syngate graph at an item, off-context where it holds none.

@@ -2,7 +2,9 @@
 parents: [SYNTHETIC-WIRE]
 order: 10
 sources: [src/ai_scratcher/assassin_ui.py]
-test: {order: ~, delegated: ~, thread: ~}
+test: {order: 8a8e9506343ec18d5b2966350e8df1fd6e793957fce05b8f4420bce5058fd96c, delegated: 3429e53f46bebfc88b432a7ec117a4430f0cd1c6e009cc4f6be1555d68ba94a2,
+  thread: f459716abb5570bfcff118c1d2e41d82178e6e69a45f962ee25cadb55ac54c91}
+review: bec0b9b5c892cf7b4fd6f6d23eb8cc450aa223838dccdcceefe34ff0a18b578d
 ---
 Turn path
 in the wire log runs in the order it happened from the user's message that started a turn, through every decision and model service call of the Orchestrator and every dispatch to the AI connection with its raw answer, to the reply or error that closed it.

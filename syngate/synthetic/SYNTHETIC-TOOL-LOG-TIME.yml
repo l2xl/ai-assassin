@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-TOOL-LOG]
 order: 20
-test: 0a27feb24cabcbfafb3005e6b4ab0ad365ad3e3f844aa7ae118b0eb3934c3b6a
-review: 1e619544d881d30c3f1367468f9ff9f2633ef2cafdde494ea86bdfb61d92efbf
+test: 69d704e6b3b408924e57e55bce0a864f08532c4c15d64b7d85920eb5cb6952d6
+review: 9d8f176017b0fcaba7c10d66ca9bdda86fc43dc73f48a68d2cc87f095f9acdd6
 ---
 Log time range
 keeps a listing or a search to the turns answered within `since` and `until` — a date, a date-time or a span back from now — every turn told with the time it was answered.

@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-070]
 order: 30
-test: 2e652db312985858e4979b7adf59cab40e3de4130c58e7c05de7f2235cd585f3
-review: 92cb95fa41417446100fd3dc8ac54404d9b6b77ef4c5eb429a31ce79dfce16fe
+test: f6120891b2c175e3b2b658b27e5ccfde6889d69520037ff1b4d27f94043b9937
+review: 04a7fb38d8426d1f6fe56a0f77dd805662a07ca4f5b5e6107e8bc1f5d445c1f3
 ---
 Reply clear mark
 empties the reply line of the open chat and the text the tab keeps for it.

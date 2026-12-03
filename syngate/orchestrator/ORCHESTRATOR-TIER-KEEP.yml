@@ -1,8 +1,8 @@
 ---
 parents: [ORCHESTRATOR-TIER]
 order: 130
-test: 36faa9130c9b4071e1ccae93f34402eace43f8c6c2198dbbd05c03ce54fc8e5e
-review: 30f671b5234715709be674aac8485d66c86b280b37ed5633b190579a62a95ff5
+test: cd13eb3ac485fd78b129f13b8a8255282a2733810c34c0558bdfaf813b4fb21b
+review: d649f23b91126dafc67e8ea1a71bf69fd7902b67f2b807b6d382caf543935bd3
 ---
 Kept context
 is the system prompt of a session, composed once with its files as measured and sent unchanged for as long as the session lives.

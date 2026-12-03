@@ -1,6 +1,7 @@
 ---
 parents: [SYNTHETIC-WIRE]
-test: ~
+test: 1a9b01261a62d1feb751c1ee0cd97765570eff7b0189a418ac7f3723d5baa3f8
+review: ba76f4940b66ae10347b3719d5f7f190d4836e15b019e723f5cbd01a81fe82a4
 ---
 Wire entry
 is one record of the wire log for each message, decision, dispatch, request, stream chunk, response, answer, failure or reply of an exchange, numbered in the order it happened in its session and holding its time, the turn address `<session>:<n>` it belongs to, its kind, its origin and target and its payload as it crossed the API; a chunk, response or failure names the request or dispatch it answers.

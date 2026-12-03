@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TEST-RUN]
 order: 50
-test: 337238d77c20fe0e6f1651c7e529f6f74870bed2563636e3198336f74c099630
-review: 9223a4ed54e4554515afe0edb2b7839a8773165689084bd9d860596d1932a7da
+test: 41e021e3fb9d85eab4020ac32554e3c589d2883f8907119b047aadced9974024
+review: 499b80f4c5740cb6f60d9b82aef171edbe86172c5c70fe406912bd39a00783cd
 ---
 Kept test run consoles
 stay open across a reload of the page, each showing its run again as the server kept it, the selected one still selected and a closed one gone.

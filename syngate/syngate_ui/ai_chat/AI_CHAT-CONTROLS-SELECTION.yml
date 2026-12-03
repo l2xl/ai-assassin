@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-CONTROLS]
 order: 30
-test: b9c27cb61c6730613e340716b5ec49660fcc975b5e89975cc8188dbfd55fe060
-review: b54fc2be30857353136e2431d29b90b01722512281918ddd389dfd50353628ff
+test: 11647797da3c312f5caf4661531f1cc6b5642f3c71af0c432b76fabb647eb0ce
+review: df394931d86c26eb78a5e1e2df0956f14798af7bbc889ea2752714489cfe698c
 ---
 Selection marks
 replace the message's own while text inside it is selected, acting on the selected text alone.

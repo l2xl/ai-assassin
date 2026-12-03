@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-RUN]
 order: 10
-test: ~
+test: dc0f62368a8c60054b811d4156f3082a58e45cd7c07a65c698a68838c32dbcc4
+review: a4e36e75cc6e7938babe721c873ff74fe0dcec2ba890e3507dec2c7ae1f437c4
 ---
 Raw view
 shows the entries in the order of the log as they arrive, each folded to its header of time, kind, `origin → target` and outcome and unfolding to its raw payload verbatim, a failure entry marked as one and shown unfolded.

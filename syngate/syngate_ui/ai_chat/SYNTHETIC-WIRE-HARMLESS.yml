@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-WIRE]
 order: 100
-test: ~
+test: 9c4bde3e04b459adb1d8240031b3dd8e18327a40dca806c5fb9a32a3e8289727
+review: 1a26318f5b859445c530ea50fcaa864fdf93f32a59c76e7833d7876ad9501d72
 ---
 Harmless recording
 never changes an exchange: a wire log that cannot be written is reported on the server's error output and the turn goes on exactly as it would unrecorded.

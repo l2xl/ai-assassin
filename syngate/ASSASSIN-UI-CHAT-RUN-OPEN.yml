@@ -1,6 +1,7 @@
 ---
 parents: [ASSASSIN-UI-CHAT-RUN]
-test: ~
+test: b75f0d0c541a926395b1c0c596755779f1f2fdb971e34e9c07ccc7df7a77fb5e
+review: 1a850b4323dd1c34cfc33ebfc8a3a61da0c54d291ab776a395e5c64a15a96732
 ---
 Chat run log opening
 is automatic: the tab of a session opens, selected and shown, when a turn of it starts from the page or is found running by it, captioned `<address> log`, one tab per session however many turns it holds.

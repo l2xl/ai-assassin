@@ -1,7 +1,10 @@
 ---
 parents: [SYNTHETIC-WIRE]
 order: 50
-test: {parse: ~, interrupted: ~, stop: ~, service: ~, verdict: ~, late: ~}
+test: {parse: d392ed46e456599a0506957b1fed4e14219941ceaf37719e0f44c11fcfd054db, interrupted: db75106adf2fa26bc7e1b596874b2e704cf7ad0fe4bb8e50c67716c048e98cc8,
+  stop: 171ac1f35cd2bfbed62d9cdb0f898f5434071cd7275a757ae262ffeffe1708e7, service: b5834949fdf8aa2ca046a124389fedc5967c111eb15d6e09adfa7f91eb180f5d,
+  verdict: 783e0eaf43305c98e9e5ec8e5102594741de57da8c4fabefa42cdf3d229a09ff, late: 1be80e2546256af18b3518f7e1f6708d9f6f4a7fc7d0ac462cf98b77a7bd1eba}
+review: d3b9bea526e983ba9df5c05edef72b9fb78926521217a52386ea8bbaa1a4a2ed
 ---
 Failure entry
 is made for every failure of a recorded exchange — a refused or unreachable call, a malformed or refused answer, a model service failing in the middle of a turn, a verdict agent whose answer cannot be read, a turn interrupted by the server — holding the stage that raised it and its message; one that surfaces after its turn ended, such as a late prune verdict, joins the entries of that turn all the same.

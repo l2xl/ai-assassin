@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT]
 order: 45
-test: 1521d1a20407da5b06e87b6d1ed8ab894a366616656a4b836d515c79d7ee6dec
-review: 18a55abfa0e331ea964ed73f7590200893115cfdfef818c0d3ed3cd2f48b39ce
+test: 15eb4663e72e89e7065323423c44be2a9726fc0411e75eebdd1a20614cd806b5
+review: 2fae7af089d922dd44b1a477967c81af296bf08a17e0d903bc56d206e0d49c2d
 ---
 Stepwise setup selection
 of the setup selector shall rebuild the menu in place when a connector is clicked, offering its models, and when a model with efforts is clicked, offering that model's efforts, choosing the setup and closing the selector only on the click of an effort, or of a model offering none.

@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT]
 order: 145
-test: 5ae125423ed5686fe6b31e2170f553b398fc83f7ca6c44d606a2181797f24385
-review: 5b065da6683c3b604f1b84c46699c48713ebf040b0668c7ce2788ebbad8bf7b8
+test: b2043b04d0c4de28534b82aba814d1fe5e0d61fd9fef57f4e70f6c498eb04e5c
+review: 64969f803d05a0d25492ed8b01b1b1a688b5acf6946c90c41338ea2cb98628b0
 ---
 Subagent link
 is all the session that started a subagent shows of it: the agent step naming the subagent's session, with its indicator while it runs and its report once it ends, never its transcript.

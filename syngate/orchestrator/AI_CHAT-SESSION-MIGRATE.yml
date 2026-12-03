@@ -1,7 +1,8 @@
 ---
 parents: [AI_CHAT-SESSION]
 order: 50
-test: ~
+test: 7605f80fb797b2b2f1d3d2ec83d4d0f5e18046a4150bbb2c2f5c1e766027763c
+review: 70defa190694f7c64fcd99c64c3aaff78a0353d61af9383df01ebc454101febd
 ---
 Store migration
 reads a chats store of the earlier per-item shape as sessions: every conversation a session numbered in start order, its turns renumbered from 1 in the order of its log together with the prune state naming them.

@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-PERMISSION-ADVANCED]
 order: 30
-test: ad04a58ed200bed7e3e86eacf40c3e1b806ec89cc26dee33452389a3c07c9aab
-review: 377251d077d383fdf0980eff60ade02dbd40243ba00534b7bb767c1e261c7ab3
+test: e1113518a7c0cbc12ffa0adc2a691cca5b7d77f072a4c55142348b660de41150
+review: ab52e8009d624d4ea41ab6674260c56abedaf2244c2ae5215f2b7eb55c3c089b
 ---
 Workflows permission
 switch of the chat is off by default and lets the connector run workflow scripts.

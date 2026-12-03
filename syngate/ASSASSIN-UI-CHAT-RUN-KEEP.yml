@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-RUN]
 order: 20
-test: ~
+test: eacd0b2fe45ea40d6a243a3dbcd7de7e8914a2a264bef617491f4be10d359f66
+review: 90cb100a8b410fe464d87ff8152b195ee15677fa69ca0761fbb333e273ed8ef5
 ---
 Kept chat run logs
 stay open across a reload of the page, the selected one still selected, and close with their ✕.

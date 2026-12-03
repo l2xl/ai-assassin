@@ -1,9 +1,9 @@
 ---
 parents: [AI-CHAT]
 order: 20
-test: {send: d3ca055058c8d06982711624403c132500d2b48552a32fd5c4cd8917e48cccdd, done: 64e2f6377786228f1ecbee6e01d9944f80aa1c0d6044423e08002352e52ab638,
-  refusal: a7dab51589b4224a51f810fe4fc331c41338c0282b1f176c21d724ee9e04d847}
-review: 05be658de56423657d7ff8654192be2611a3fbaa4abe63f030188f93d261206f
+test: {send: a7b661d6c79b6a6477121019b82adf5f71eac7954d45d78b0e726b0d477dc244, done: 430eedc4bdd42193f6106b2f698a3980f3367691122fff9e1c5d9a12c2edae10,
+  refusal: e6ad1f7f819f27e137ce7e9ccaf08b3ee97a20ef0f49736d26d2b29f9840238b}
+review: 3986541ccf5a764d12610ef877f170e4b6c2b97d12e7027f9db59ed9655b2da2
 ---
 Description editor
 of an item is where its chat starts or goes on: entering it shows the chat and its controls without sending anything, and Ctrl/⌘+Enter saves the statement and sends it.

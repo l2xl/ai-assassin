@@ -1,7 +1,9 @@
 ---
 parents: [SYNTHETIC-WIRE]
 order: 70
-test: {file: ~, reach: ~, follow: ~}
+test: {file: 2947eb91195cce902f6d1f14ed1ed309c5d0e0986ab168953ed751c4d97950c2, reach: 94c4dc209593654682070c4bf59110644a64b50081f96675d4c453fc7ce7c1ec,
+  follow: a7912b79601ac9c4ef8d495407f0ac654d0d4185aa3fe2010775c6ee92c20aff}
+review: 8a25423c2a8e39f1c5e9ba57783f0e9998af340d01fab17f7a577b33e0453c2f
 ---
 Wire store
 keeps the entries of every chat session in a file of its own beside the tree, apart from `assassin_chats.json` and out of reach of the AI's file, grep and log tools, each written as it happens so a crash or restart loses none that was recorded, read back in order, following its session through a rename of the item and dropped only with the session; a file of the earlier per-item layout stays readable as the item's legacy log.

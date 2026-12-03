@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-ANSWER]
 order: 370
-test: 8e63f96350ab0511ee94a308df64f48447f2d87de220783689d01256cd5e3390
-review: 7ef5aa4de682e983097bc3687389c1f1c8691d4bf9eb26f5d69d916c0f86d56e
+test: f22a9ab5bef12f03402c4a497a8833c7f54225808d4bc325e400c49749740d6e
+review: 362fb8daba992ca7ff46dce9490bb88d5169bb8646c26f6366a81ec8469f62ed
 ---
 Result rounds
 The results of every call of an applied answer, the changing calls included, shall go back into the same session as the next prompt, the exchange continuing until a text answer ends the turn as its reply.

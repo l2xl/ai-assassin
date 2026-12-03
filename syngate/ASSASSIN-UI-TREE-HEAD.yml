@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TREE]
 order: 80
-test: 6d3f9c25a7d2ee845e0e825a690af4c4e8c4e894654b6ff902f58fbbd7cf0300
-review: a179da7f844a5889cbad1b3fa648a534e3a7a3cc1e44e9a9721124c3b0f31db1
+test: b65664a2383339662e18e931fe98a2a711fc6e9966e57737e6e2976d399a14e0
+review: 9487fb7c54376be872cfc34775f1b33b150f4e95d36d858757c8698507fb5b5d
 ---
 Tree panel head
 holds the project title, the syngate status — the status chips and the gate banner —, the engine, page update and save states and the filter field, the page having no header above its panels.

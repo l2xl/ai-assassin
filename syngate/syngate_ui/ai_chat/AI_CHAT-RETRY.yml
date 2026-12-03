@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT]
 order: 120
-test: {api: 9297394f365d5c530275646fb480e8fce3dd06c854227b98f9021acb97999b11, retry: a77f040cecb7bbbe97a5f9f55c0e4f71d72101baae57bdd12b057e6287aa20b9}
-review: 09835af5725675e461f1cfa82bf083769b43d607b4c6fd71e97444f4e79b6d1d
+test: {api: 8d27fb671e4f27872882c976295e82d371c2b72768378c827a88eb2d6dbae8b8, retry: 69453cd0b9929bad812f8b3d338efd0ee8c41b6fd7a0586c22da951686a90ecc}
+review: 81b2effec067dc5f567a751e80682885b2b858e298da30dfae1c280b92c9bf35
 ---
 Retry and remove marks
 of a failed turn's error message, the last in the chat, send the user's last message again in the same session or drop the attempt from the log, the kept messages and the session staying as they were.

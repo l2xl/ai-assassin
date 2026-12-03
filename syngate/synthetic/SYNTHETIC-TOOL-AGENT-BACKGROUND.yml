@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-TOOL-AGENT]
 order: 30
-test: 1a067e89b40057b452ced2cd004a86c996781d1c9eca7b51b6f330340d773c60
-review: 5022fe466789ea28cd574fa96abdbce851fb7889d5af1373c1ae6f9cf5f96b78
+test: c628d200a300d8422a496c2e362069f6032f2509ce963521fc55e7f3035a4035
+review: 69f050b59376bdb25852e35c36bb4cb481543b8e2e6102271007726834b87cf6
 ---
 Background agent call
 starts the turn of the child session without the parent awaiting it when the call carries `background: true`, answered at once with the session's address, the child's report joining the log of the parent session when it ends.

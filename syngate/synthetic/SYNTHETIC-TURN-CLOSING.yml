@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-TURN-LIMITS]
 order: 20
-test: 0837572853285ffe4f0dd87abf94f70823780fd526616139369bcd0f63f3fd91
-review: 745554fba1be3cd361aff955853bd23125b75049d7a396e8ef453d0190bb34a6
+test: af8f1de6a185fcdf469b0597fe3bec77bd0e71e74f9b85125b4c2fddde07e531
+review: 87b3b88a1e0a6420ca1dd18fab497bc2b3bc6257a6e07e557ca55ad78bf3d228
 ---
 Closing report
 is the one text answer asked of a turn the harness closes, at its fuse or stalled: headed by the harness's line telling why it was closed, it is the turn's reply, a delegated turn thus reporting; calls in it are not run and end the turn refused.

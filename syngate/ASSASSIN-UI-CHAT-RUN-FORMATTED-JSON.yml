@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-RUN-FORMATTED]
 order: 20
-test: ~
+test: 9ba3f026cce30e397f7f0f956d78b700f0b8c2a5419955e1bea29a7f81d8a0c9
+review: bb2887e61fecd001ddc60f1e90431b8cd596de655cb540e9b942faeb52f67ba8
 ---
 Embedded JSON
 — a string value that is itself JSON, a line of a stream chunk among them — is parsed and shown as a foldable tree of its own marked `json`, to any depth, a stream event labelled by what it is.

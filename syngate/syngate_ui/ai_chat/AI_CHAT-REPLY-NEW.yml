@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-070]
 order: 10
-test: 5bb830c21480f1d60618b375ccdd5ad7dceea3d05175fcbfad0057a77d5c62e1
-review: 6592ff28c6229f47e7f957a5858f73358da964b1059d259fccde797c94458790
+test: b304f09d1192ae8c26912524b59b68156f037bd024ef4bdaa4af79be92bb401a
+review: e30d4c802a29eab2cac953d8b37480351c3c65ebce614615fc6cd903d88df91c
 ---
 New conversation by entry
 is shown, empty, when the reply line is entered while the item's chat holds messages and is shown nowhere in the tab.

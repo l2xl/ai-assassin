@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-RUN]
 order: 40
-test: ~
+test: 9cb5d77d7399c5e32817a56aefdeb5e21140788aef8084707662df0d66390796
+review: 85e6b8c8c0479b389fe355f5803cc908b0e6ae092f99c56a0a93b2e52a15ead0
 ---
 Log view switch
 is the radio group `raw`, `formatted`, `chat` in the log tab's head line, switching at any time how the entries read are shown, a new tab taking `formatted` and the choice kept with the tab across a reload.

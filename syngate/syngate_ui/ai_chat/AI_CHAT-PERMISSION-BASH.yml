@@ -1,7 +1,7 @@
 ---
 parents: [AI_CHAT-PERMISSION-ADVANCED]
-test: ad04a58ed200bed7e3e86eacf40c3e1b806ec89cc26dee33452389a3c07c9aab
-review: 8fd1fe5aa87a4dee77402cb887f2e40bffa6302847b4a8c549b8009404225bff
+test: e1113518a7c0cbc12ffa0adc2a691cca5b7d77f072a4c55142348b660de41150
+review: c7e1b9a1422eb6d22e4cd637ad19ea6f38a3ac19e7bb4e5bc93b55c64643f99b
 ---
 Raw command permission
 switch of the chat is listed by every connector, advanced and off by default, and lets the turn run shell commands in the project root.

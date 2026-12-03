@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-WIRE]
 order: 40
-test: ~
+test: 82edcefe9973ea90ba8572588333d2f08cb7172508a29922751342d401fbc4ab
+review: b7fe1d175cae613d49e145065b53d934bfa0f1cadc3620d6775e8317e5a6a3ec
 ---
 Claude Code exchange
 records for every call of the `claude` CLI its argument list, the prompt written to it, every raw event line of its output and its exit status with the tail of its error output.

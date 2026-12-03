@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-TOOL-AGENT]
 order: 10
-test: b0b4cdc3bf23946c0f15db8a8f7f981e552060f10d8e3760b3b20308b65cf0ae
-review: ee94d6e7e84a276fdbbc0b9069d60d764da034897c631941af8b92d4b03060d9
+test: 5f9e03916661be3cbd8f84b9792147da351a86c7f6395d70bc1104195692b1fa
+review: 906c961bf937c35b6eeb24b2295052c4f0df5ab38843809aec025b6c7aa6dcd3
 ---
 Statement as the delegated task
 An agent call without a prompt shall start the item's new session with the standing instruction to carry out its statement, its seed context being the whole briefing, and a prompt past the bound shall be refused as restating what the tree holds.

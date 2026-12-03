@@ -5,4 +5,4 @@ test: 1a067e89b40057b452ced2cd004a86c996781d1c9eca7b51b6f330340d773c60
 review: 5022fe466789ea28cd574fa96abdbce851fb7889d5af1373c1ae6f9cf5f96b78
 ---
 Background agent call
-starts the child's turn without the parent awaiting it when the call carries `background: true`, the child's report joining the parent's chat when it ends.
+starts the turn of the child session without the parent awaiting it when the call carries `background: true`, answered at once with the session's address, the child's report joining the log of the parent session when it ends.

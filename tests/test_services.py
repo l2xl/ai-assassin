@@ -214,7 +214,7 @@ def test_the_app_checks_the_services_stands_its_chats_under_the_alert_and_holds_
     _served(app, probe)
     app._chat("LEAF-001")
     app.health.check()
-    assert {key: app.chats_snapshot()["chats"]["LEAF-001"][key] for key in ("state", "asked")} == {"state": "blocked", "asked": ALERT}
+    assert {key: app.chats_snapshot()["chats"]["LEAF-001/1"][key] for key in ("state", "asked")} == {"state": "blocked", "asked": ALERT}
     assert app._chat("ROOT").asked == ALERT  # a chat opened under the alert stands under it too
     probe.down.clear()
     app.health.retry()
@@ -231,7 +231,7 @@ def test_the_app_checks_the_services_stands_its_chats_under_the_alert_and_holds_
     worker = threading.Thread(target=lambda: answered.append(held(["a"])))
     worker.start()
     assert _until(lambda: app.chats["LEAF-001"].asked is not None)
-    assert app.chats_snapshot()["chats"]["LEAF-001"]["asked"] == ALERT and not answered  # the call is held on the alert
+    assert app.chats_snapshot()["chats"]["LEAF-001/1"]["asked"] == ALERT and not answered  # the call is held on the alert
     app.health.retry()
     worker.join(5)
     assert answered == [[[0.0]]] and len(attempts) == 2 and app.chats["LEAF-001"].asked is None
@@ -315,13 +315,13 @@ def test_the_diagnosis_names_the_failing_roles_and_every_stuck_chat_with_its_que
     assert found["alert"] == ALERT and found["services_asked"] == ALERT and found["checked"]
     assert found["failures"] == {"embed": [{"locator": {"connection": "emb", "model": "bge-m3"}, "error": "connection refused"}]}
     assert found["active"]["rerank"] == {"connection": "rer", "model": "bge-reranker"}
-    assert found["chats"]["ROOT"] == {"state": "blocked", "asked": ALERT, "services": True, "queue": ["Meanwhile."], "turn": None}
-    assert found["chats"]["LEAF-001"]["queue"] == [] and not heard.heard
+    assert found["chats"]["ROOT/1"] == {"state": "blocked", "asked": ALERT, "services": True, "queue": ["Meanwhile."], "turn": None}
+    assert found["chats"]["LEAF-001/1"]["queue"] == [] and not heard.heard
     out = io.StringIO()
     assassin_status.report(found, out)
     text = out.getvalue()
     assert f"BLOCKING ALERT — {ALERT}" in text and "✗ embed → emb/bge-m3: connection refused" in text
-    assert "ROOT: blocked" in text and "queued: Meanwhile." in text and "1 idle chats standing under the alert" in text
+    assert "ROOT/1: blocked" in text and "queued: Meanwhile." in text and "1 idle chats standing under the alert" in text
     probe.down.clear()
     app.health.retry()
     assert _until(lambda: not app.services_state()["chats"].get("ROOT", {}).get("queue")) and app.services_state()["alert"] is None

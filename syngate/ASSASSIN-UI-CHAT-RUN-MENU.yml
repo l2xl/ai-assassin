@@ -4,4 +4,4 @@ order: 30
 test: ~
 ---
 Chat run log menu entry
-of the chat's setup menu, `≡ Raw log`, opens the chat's run log on demand, whether or not a turn runs.
+of the chat's setup menu, `≡ Log`, opens the log tab of the session the chat shows on demand, whether or not a turn runs.

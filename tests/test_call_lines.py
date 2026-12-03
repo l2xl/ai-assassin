@@ -87,7 +87,7 @@ def test_every_call_is_a_request_line_and_a_response_line_the_held_one_carrying_
     page = item_page(server, chrome, echo=Listed(calls(FIRST, ADD, LAST), {"kind": "text", "text": "Held."}))
     enter_reply(page, "LEAF-001")
     page.eval("updateChat('LEAF-001', { modes: [] })")  # tree edits off: the add call is held on the permission
-    page.wait("state.chats.get('LEAF-001')?.modes?.length === 0")
+    page.wait("liveOf('LEAF-001')?.modes?.length === 0")
     send(page, "LEAF-001", "Add it.")
     page.wait(f"{LEAF}.querySelector('.recommendation')")
     assert page.eval(ROWS) == [["call-request", "query@"], ["call-response", 'LEAF-001: {"uid": "L'],  # the text the AI is sent, no label of the harness

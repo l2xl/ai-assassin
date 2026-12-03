@@ -204,12 +204,12 @@ def test_a_permission_the_agents_tools_need_that_the_chat_has_off_is_asked_as_a_
     assert held is not None and held.held == asked and _ran(child, "editor") == []  # the run waits for the answer, the agent not started
     app.release(held.id, "accept")
     outcome = _finished(base, app, key)
-    assert outcome["reply"] == "Parent done." and "- agent editor: Child done." in parent.heard[1]["text"] and len(_ran(child, "editor")) == 1
+    assert outcome["reply"] == "Parent done." and "- agent editor (session editor/1): Child done." in parent.heard[1]["text"] and len(_ran(child, "editor")) == 1
     assert app.chats["ROOT"].setup["modes"] == ["tree"]  # on for the chat from then on
     assert asked == "recommendation permission → tree: the agent editor needs it"
     parent, child, key = _delegation(base, app, "editor", uid="LEAF-001", behaviour="auto")  # applied at once, nothing asked: the turn is never held
     outcome = _finished(base, app, key)
-    assert "- agent editor: Child done." in parent.heard[1]["text"] and app.chats["LEAF-001"].setup["modes"] == ["tree"]
+    assert "- agent editor (session editor/2): Child done." in parent.heard[1]["text"] and app.chats["LEAF-001"].setup["modes"] == ["tree"]
     assert any(step.get("text") == recommend.applied_line(recommend.permission_recommendation("tree", "the agent editor needs it")) for step in outcome["steps"])
 
 
@@ -339,13 +339,13 @@ def test_a_delegating_session_receives_of_its_subagent_the_closing_text_and_the_
     outcome = app.chat({"uid": "ROOT", "connector": "heard", "model": "model-a", "effort": "low", "modes": ["tree", "patch"], "text": "Release it."})
     report = "Leaf delivered.\nChanged items: LEAF-001 changed, LEAF-DRAFT added\nChanged files: notes.txt changed"
     assert (tmp_path / "notes.txt").read_text() == "three\n" and outcome["reply"] == "Handed on."
-    assert outcome["applied"] == [f"- agent LEAF-001: {report}"]  # every item and file once, as it stands at the end: no LEAF-002, no LEAF-003
+    assert outcome["applied"] == [f"- agent LEAF-001 (session LEAF-001/1): {report}"]  # every item and file once, as it stands at the end: no LEAF-002, no LEAF-003
     received = heard.heard[-1]["text"]
-    assert f"- agent LEAF-001: {report}" in received
+    assert f"- agent LEAF-001 (session LEAF-001/1): {report}" in received
     assert not any(part in received for part in ("edited", "added LEAF", "renamed", "removed", "replace", "Halfway", "(×", "signed tag"))
     assert assassin_ui.delegation_report({"error": "turn stopped", "applied": ["- edited LEAF-001"]}) == "turn stopped"
     told = synthetic.SKILLS["delegate"].text
-    assert all(phrase in told for phrase in ("all you receive of a delegated turn", "closing text", "cumulative change", "named once"))
+    assert all(phrase in told for phrase in ("all you receive of a delegated session", "the address of the session", "closing text", "cumulative change", "named once"))
 
 
 @pytest.mark.syngate("SYNTHETIC-SUBAGENT-READING")
@@ -398,7 +398,7 @@ def test_an_agent_runs_on_the_model_locator_of_its_name_else_on_the_default_one(
 
 @pytest.mark.syngate("SYNTHETIC-TOOL-AGENT-NAMED")
 def test_a_named_agent_call_runs_the_off_context_agent_of_the_library_and_its_report_comes_back_as_the_next_prompt(app):
-    with pytest.raises(synthetic.protocol_error, match="uid or name"):
+    with pytest.raises(synthetic.protocol_error, match="uid, name or session"):
         synthetic.parse_reply(_calls({"tool": "agent", "prompt": "Who?"}))
     assert synthetic.parse_reply(_calls({"tool": "agent", "name": "explore", "prompt": "Where?"}))[0] == "calls"
     _library_agent(app, "reader", "tools: [files]\n")
@@ -407,7 +407,7 @@ def test_a_named_agent_call_runs_the_off_context_agent_of_the_library_and_its_re
     child = Heard(_calls({"tool": "read", "path": "notes.txt"}), {"kind": "text", "text": "The notes say one."})
     _routed(app, {"default": {"connection": "child", "model": "model-b"}}, parent=parent, child=child)
     outcome = app.chat({"uid": "ROOT", "text": "What do the notes say?", "connector": "parent", "model": "model-a", "modes": ["tree"]})
-    assert outcome["reply"] == "Reported." and "- agent reader: The notes say one." in parent.heard[1]["text"]
+    assert outcome["reply"] == "Reported." and "- agent reader (session reader/1): The notes say one." in parent.heard[1]["text"]
     assert child.heard[0]["context"] == synthetic.agent_prompt(synthetic.load_agents(app.library)["reader"], app.library)
     assert (child.heard[0]["agent"], child.heard[0]["model"], child.heard[0]["text"]) == ("reader", "model-b", "Read the notes.") and "one" in child.heard[1]["text"]
 

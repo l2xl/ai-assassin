@@ -22,4 +22,8 @@ it was started from.
   the tab's own.
 - Whether a chat is shown or hidden is not a state: a hidden chat carries the mark of its state
   on its `▾`.
+- An item's mark — on its outline row and on its `▾` — is that of its live session, unless another
+  session of the item, one a delegation began, is blocked, working or awaiting its agents: then the
+  first of those states stands, so a delegated run shows on its item. A chat tab's handle and the
+  link of a running subagent carry the mark of their one session.
 - The mark's title names the state and, for blocked, what is asked (`blocked — recommends Raw command`).

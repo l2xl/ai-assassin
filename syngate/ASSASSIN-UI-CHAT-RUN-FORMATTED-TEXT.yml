@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-CHAT-RUN-FORMATTED]
+order: 30
+test: ~
+---
+Large text value
+is shown as text with its line breaks real and its escapes resolved, wrapped, clamped to its first lines with its length told and a handle lifting the clamp in place.

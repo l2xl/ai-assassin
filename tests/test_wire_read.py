@@ -2,7 +2,7 @@
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
-"""SYNTHETIC-WIRE-READ: the server's read routes of the wire log -- a chat's entries past a number, long-polled, and a blob by its digest."""
+"""SYNTHETIC-WIRE-READ: the server's read routes of the wire log -- a session's entries past a number, long-polled, and a blob by its digest."""
 
 import hashlib
 import json
@@ -47,30 +47,36 @@ def refused(base, path, token):
 def test_the_server_returns_a_chats_entries_after_a_number_awaiting_a_new_one_and_a_blob_by_digest_under_the_session_token(served):
     base, app = served
     token = app.token
-    # a chat without a log: no entries, last 0, at once
-    _, _, body = get(base, "/api/wire/ROOT", token)
+    # a session without a log: no entries, last 0, at once; a bare UID names no session
+    _, _, body = get(base, "/api/wire/ROOT/1", token)
     assert json.loads(body) == {"entries": [], "last": 0}
+    assert refused(base, "/api/wire/ROOT", token) == 404
 
     big = "x" * (app.wire.limit + 10)
     for kind, payload in (("message", "hello"), ("dispatch", {"text": big}), ("reply", "done")):
-        app.wire.append("ROOT", "ROOT:1", kind, "orchestrator", "connection x", payload)
-    _, _, body = get(base, "/api/wire/ROOT?after=1", token)
+        app.wire.append("ROOT/1", "ROOT/1:1", kind, "orchestrator", "connection x", payload)
+    app.wire.append("ROOT/2", "ROOT/2:1", "message", "user", "orchestrator", "another session of the item")
+    _, _, body = get(base, "/api/wire/ROOT/1?after=1", token)
     read = json.loads(body)
     assert [entry["n"] for entry in read["entries"]] == [2, 3] and read["last"] == 3
     reference = read["entries"][0]["payload"]
     assert set(reference) == {"blob", "size", "type"}  # a blob payload comes as its reference
 
     # past the last entry with `wait`: the request awaits the next one
-    threading.Timer(0.3, lambda: app.wire.append("ROOT", "ROOT:2", "message", "user", "orchestrator", "again")).start()
+    threading.Timer(0.3, lambda: app.wire.append("ROOT/1", "ROOT/1:2", "message", "user", "orchestrator", "again")).start()
     started = time.monotonic()
-    _, _, body = get(base, "/api/wire/ROOT?after=3&wait=5", token)
+    _, _, body = get(base, "/api/wire/ROOT/1?after=3&wait=5", token)
     read = json.loads(body)
     assert [entry["n"] for entry in read["entries"]] == [4] and read["last"] == 4
     assert 0.2 < time.monotonic() - started < 4
     # nothing new within the bounded wait: an empty answer once it runs out
     started = time.monotonic()
-    _, _, body = get(base, "/api/wire/ROOT?after=4&wait=0.3", token)
+    _, _, body = get(base, "/api/wire/ROOT/1?after=4&wait=0.3", token)
     assert json.loads(body) == {"entries": [], "last": 4} and time.monotonic() - started >= 0.25
+    # a log of the earlier per-item layout is read as the item's legacy log
+    (app.wire.folder / "ROOT.jsonl").write_text(json.dumps({"n": 1, "at": 1.0, "turn": "ROOT:1", "kind": "message", "payload": "before"}) + "\n")
+    _, _, body = get(base, "/api/wire/ROOT/legacy", token)
+    assert [entry["payload"] for entry in json.loads(body)["entries"]] == ["before"] and app.chats_snapshot()["legacy"] == ["ROOT"]
 
     # the blob by its digest, as JSON by its type; an unknown or malformed digest is 404
     status, kind, data = get(base, f"/api/wire/blob/{reference['blob']}", token)

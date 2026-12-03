@@ -1,0 +1,7 @@
+---
+parents: [AI_CHAT-SESSION]
+order: 10
+test: ~
+---
+Parallel sessions
+of one item run their turns at the same time as those of different items do, one turn per session, each with its own log, queue, connector session and setup, nothing of one queued into another.

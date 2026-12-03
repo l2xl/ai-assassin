@@ -96,19 +96,20 @@ def test_tree_edits_are_refused_while_the_tree_edit_permission_is_off_and_a_chil
     child = {"tool": "agent", "uid": "LEAF-001", "prompt": "Add one more", "modes": ["edit", "tree"]}
     denied = f"- add NEW-002 refused: {assassin_ui.TREE_REFUSAL}"
     from test_recommend_turn import answering
-    answering(app, "LEAF-001", "deny")  # the child's held call is denied by the user, and not asked again in its conversation
+    answering(app, "LEAF-001/1", "deny")  # the held call of the delegated session is denied by the user
     app.connectors = {"echo": (scripted := Scripted(calls(child), calls(dict(add, uid="NEW-002")), {"kind": "text", "text": "Could not."}, {"kind": "text", "text": "Reported."}))}
     outcome = turn(base, app, "ROOT", "Delegate.", modes=["edit"])
-    assert outcome["reply"] == "Reported." and outcome["applied"] == ["- agent LEAF-001: Could not."]
+    assert outcome["reply"] == "Reported." and outcome["applied"] == ["- agent LEAF-001 (session LEAF-001/1): Could not."]
     assert scripted.heard[1]["text"] == assassin_ui.TREE_OFF + "\nAdd one more" and scripted.heard[1]["modes"] == ["edit"] and "NEW-002" not in app._load()
     assert scripted.heard[2]["text"] == synthetic.RESULTS_PREAMBLE + denied  # the child hears its refusal and answers in text
-    assert scripted.heard[3]["text"] == synthetic.RESULTS_PREAMBLE + "- agent LEAF-001: Could not."
+    assert scripted.heard[3]["text"] == synthetic.RESULTS_PREAMBLE + "- agent LEAF-001 (session LEAF-001/1): Could not."
 
-    call(base, app, "/api/chat/LEAF-001", {"modes": ["edit", "tree"]})  # the child's own panel has Tree edit on
+    call(base, app, "/api/chat/LEAF-001", {"modes": ["edit", "tree"]})  # the item's live session has Tree edit on: the delegated one is another
+    answering(app, "LEAF-001/2", "deny")
     app.connectors = {"echo": (scripted := Scripted(calls({"tool": "agent", "uid": "LEAF-001", "prompt": "Add one more"}), calls(dict(add, uid="NEW-003")), {"kind": "text", "text": "Could not."}, {"kind": "text", "text": "Reported."}))}
     started = call(base, app, "/api/turn", {**SETUP, "uid": "ROOT", "text": "Delegate."})[1]  # no modes key at all: Tree edit is off
     outcome = call(base, app, f"/api/turn/{started['turn']}?wait=10")[1]
-    assert outcome["reply"] == "Reported." and outcome["applied"] == ["- agent LEAF-001: Could not."]
+    assert outcome["reply"] == "Reported." and outcome["applied"] == ["- agent LEAF-001 (session LEAF-001/2): Could not."]
     assert scripted.heard[1]["modes"] == ["edit"] and "NEW-003" not in app._load()
 
     status, body = refused(base, app, "/api/chat", {**SETUP, "uid": "ROOT", "modes": ["edit"], "text": "  "})
@@ -124,70 +125,81 @@ def test_chats_are_kept_in_a_file_next_to_the_tree_across_server_runs_and_droppe
     turn(base, app, "LEAF-001", "First")
     call(base, app, "/api/chat/LEAF-001", {"effort": "low", "message": {"index": 1, "cuts": [[6, 11]]}})
     deadline = time.monotonic() + 3
-    while not (app.chats_file.is_file() and len(stored().get("LEAF-001", {}).get("log", [])) == 2 and stored()["LEAF-001"]["log"][1].get("cuts")) and time.monotonic() < deadline:
+    kept = lambda address: stored()["sessions"].get(address, {}) if app.chats_file.is_file() else {}
+    while not (len(kept("LEAF-001/1").get("log", [])) == 2 and kept("LEAF-001/1")["log"][1].get("cuts")) and time.monotonic() < deadline:
         time.sleep(0.05)
-    record = stored()["LEAF-001"]
+    record = kept("LEAF-001/1")
     assert isinstance(record.pop("started"), float) and app.chats_file.parent == app.root
-    assert record == {"turns": 1, "log": [{"role": "user", "text": "First"}, {"role": "ai", "text": "First reply", "cuts": [[6, 11]]}], "session": None,
-                      "setup": {**SETUP}, "statement": "It shall leaf.", "archive": []}
+    assert record == {"uid": "LEAF-001", "number": 1, "origin": "user", "turns": 1, "session": None, "setup": {**SETUP}, "statement": "It shall leaf.",
+                      "log": [{"role": "user", "text": "First"}, {"role": "ai", "text": "First reply", "cuts": [[6, 11]]}]}
+    assert {key: value for key, value in stored().items() if key != "sessions"} == {"live": {"LEAF-001": "LEAF-001/1"}, "empty": {}, "counters": {"LEAF-001": 1}, "off_context": 0}
     record["session"] = "session-1"
-    app.chats_file.write_text(json.dumps({**stored(), "LEAF-001": record}))
+    app.chats_file.write_text(json.dumps({**stored(), "sessions": {"LEAF-001/1": record}}))
 
     again = assassin_ui.AssassinApp(root=app.root, syngate_dir=syngate_dir, cli_prefix=app.cli_prefix)
     again.connectors = {"echo": (scripted := Scripted({"kind": "text", "text": "Second reply"}))}
-    restored = again.chats_snapshot()["chats"]["LEAF-001"]
+    restored = again.chats_snapshot()
+    assert restored["live"] == {"LEAF-001": "LEAF-001/1"} and list(restored["chats"]) == ["LEAF-001/1"]
+    restored = restored["chats"]["LEAF-001/1"]
     assert (restored["log"], restored["session"], restored["effort"], restored["turn"]) == (record["log"], "session-1", "low", None)
-    assert again.start_turn({"uid": "LEAF-001", "text": "Second", **SETUP})["turn"] == "LEAF-001:2"  # the numbering goes on
-    assert again.turn_snapshot("LEAF-001:2", wait=5)["reply"] == "Second reply" and scripted.heard[0]["session"] == "session-1"
+    assert again.start_turn({"uid": "LEAF-001", "text": "Second", **SETUP})["turn"] == "LEAF-001/1:2"  # the numbering of the session goes on
+    assert again.turn_snapshot("LEAF-001/1:2", wait=5)["reply"] == "Second reply" and scripted.heard[0]["session"] == "session-1"
     again.save_chats()
 
-    app.chats_file.write_text(json.dumps({**stored(), "GONE-001": {"log": [{"role": "user", "text": "Orphan"}]}}))
-    assert sorted(assassin_ui.AssassinApp(root=app.root, syngate_dir=syngate_dir).chats) == ["LEAF-001"]  # an item no longer in the tree
+    gone = {"uid": "GONE-001", "number": 1, "log": [{"role": "user", "text": "Orphan"}]}
+    off = {"agent": "explore", "from": "LEAF-001/1", "number": 3, "log": [{"role": "user", "text": "Where?"}]}
+    app.chats_file.write_text(json.dumps({**stored(), "sessions": {**stored()["sessions"], "GONE-001/1": gone, "explore/3": off}}))
+    reread = assassin_ui.AssassinApp(root=app.root, syngate_dir=syngate_dir)
+    assert sorted(reread.chats) == ["LEAF-001/1", "explore/3"] and reread.off_count == 3  # an item no longer in the tree; an off-context session is kept
 
     gate = threading.Event()
     app.connectors = {"echo": Scripted(held(gate))}
     running = call(base, app, "/api/turn", {**SETUP, "uid": "ROOT", "text": "Slow"})[1]["turn"]
     app.save_chats()
-    root = stored()["ROOT"]
+    root = kept("ROOT/1")
     assert isinstance(root.pop("started"), float)
-    assert root == {"turns": 1, "log": [{"role": "user", "text": "Slow"}], "session": None, "setup": {**SETUP}, "statement": "Root branch", "archive": []}  # never a running turn
+    assert root == {"uid": "ROOT", "number": 1, "origin": "user", "turns": 1, "log": [{"role": "user", "text": "Slow"}], "session": None, "setup": {**SETUP},
+                    "statement": "Root branch"}  # never a running turn
     gate.set()
     assert call(base, app, f"/api/turn/{running}?wait=5")[1]["reply"] == "late"
 
     call(base, app, "/api/delete/LEAF-001", {})
-    assert "LEAF-001" not in call(base, app, "/api/chats")[1]["chats"]
+    listed = call(base, app, "/api/chats")[1]
+    assert sorted(listed["chats"]) == ["ROOT/1"] and listed["live"] == {"ROOT": "ROOT/1"}
     app.save_chats()
-    assert sorted(stored()) == ["ROOT"]
+    assert sorted(stored()["sessions"]) == ["ROOT/1"] and stored()["live"] == {"ROOT": "ROOT/1"}
 
 
 @pytest.mark.syngate("AI_CHAT-AGENT-MIRROR")
-def test_a_subagents_report_is_mirrored_into_its_items_chat_but_not_the_anchors_nor_a_delegated_childs(server, syngate_tree):
+def test_the_session_that_started_a_subagent_holds_the_agent_step_naming_its_session_with_the_report_and_never_its_transcript(server, syngate_tree):
     base, app = server
-    syngate_dir, make_item = syngate_tree
-    make_item(syngate_dir, "LEAF-002", "It shall follow.\n", parents=("ROOT",), order=10, tests=None)
-    grep = {"kind": "tool", "name": "Grep", "input": {"pattern": "leaf"}, "result": "1 match", "seconds": 0.3, "at": 0.5}
-    agents = [{"kind": "agent", "uid": "LEAF-002", "prompt": "@LEAF-002 check it", "report": "LEAF-002 checked", "at": 0.4, "steps": [grep]},
-              {"kind": "agent", "uid": None, "prompt": "no anchor", "report": "looked", "at": 0.6,
-               "steps": [{"kind": "agent", "uid": "LEAF-002", "prompt": "@LEAF-002 again", "report": "checked again", "at": 0.7, "steps": []}]},
-              {"kind": "agent", "uid": "ROOT", "prompt": "@ROOT itself", "report": "the anchor", "at": 0.8, "steps": []},
-              {"kind": "agent", "uid": "NOPE", "prompt": "@NOPE unknown", "report": "nothing", "at": 0.9, "steps": []},
-              {"kind": "agent", "uid": "LEAF-002", "prompt": "@LEAF-002 silent", "report": None, "at": 1.0, "steps": []}]
+    gate, running = threading.Event(), []
 
-    def narrate(on_step):
-        for step in agents:
-            on_step(step)
-        return {"kind": "text", "text": "All checked."}
+    def working(on_step):
+        on_step({"kind": "tool", "name": "Grep", "input": {"pattern": "leaf"}, "result": "1 match", "seconds": 0.3, "at": 0.5})
+        with app._chat_lock:
+            running.append([dict(step) for step in app.chats["ROOT"].turn.steps if step["kind"] == "agent"])
+        gate.wait(5)
+        return {"kind": "text", "text": "did it"}
 
-    app.connectors = {"echo": Scripted(calls({"tool": "agent", "uid": "LEAF-001", "prompt": "Do the leaf"}), {"kind": "text", "text": "did it"}, narrate)}
-    outcome = turn(base, app, "ROOT", "Check everything.")
+    app.connectors = {"echo": Scripted(calls({"tool": "agent", "uid": "LEAF-001", "prompt": "Do the leaf"}), working, {"kind": "text", "text": "All checked."})}
+    started = call(base, app, "/api/turn", {**SETUP, "uid": "ROOT", "text": "Check everything."})[1]
+    deadline = time.monotonic() + 5
+    while not running and time.monotonic() < deadline:
+        time.sleep(0.02)
+    link = {"kind": "agent", "uid": "LEAF-001", "session": "LEAF-001/1", "prompt": "Do the leaf"}
+    assert [{key: step[key] for key in ("kind", "uid", "session", "prompt", "report")} for step in running[0]] == [{**link, "report": None}]  # while it runs
+    gate.set()
+    outcome = call(base, app, f"/api/turn/{started['turn']}?wait=10")[1]
     chats = call(base, app, "/api/chats")[1]["chats"]
-    assert outcome["reply"] == "All checked." and outcome["applied"] == ["- agent LEAF-001: did it"] and sorted(chats) == ["LEAF-001", "LEAF-002", "ROOT"]
-    assert [m["role"] for m in chats["ROOT"]["log"]] == ["user", "ai"]
-    assert [(m["role"], m["text"], m.get("agent")) for m in chats["LEAF-001"]["log"]] == [("user", "Do the leaf", "ROOT:1"), ("ai", "did it", None)]  # delegated: its own chat, not mirrored twice
-    assert [{**m, "steps": without_at(m["steps"])} for m in chats["LEAF-002"]["log"]] == [
-        {"role": "ai", "agent": "ROOT:1", "prompt": "@LEAF-002 check it", "text": "LEAF-002 checked", "steps": without_at([grep])},
-        {"role": "ai", "agent": "ROOT:1", "prompt": "@LEAF-002 again", "text": "checked again", "steps": []}]
-    assert chats["LEAF-002"]["turn"] is None and chats["LEAF-002"]["log"] == app.chats_snapshot()["chats"]["LEAF-002"]["log"]
+    assert outcome["reply"] == "All checked." and outcome["applied"] == ["- agent LEAF-001 (session LEAF-001/1): did it"] and sorted(chats) == ["LEAF-001/1", "ROOT/1"]
+    assert [(m["role"], m["text"]) for m in chats["ROOT/1"]["log"]] == [("user", "Check everything."), ("ai", "All checked.")]
+    steps = chats["ROOT/1"]["log"][1]["steps"]
+    assert [{key: value for key, value in step.items() if key != "at"} for step in steps if step["kind"] == "agent"] == [{**link, "report": "did it"}]
+    assert "Grep" not in json.dumps(chats["ROOT/1"]) and "Grep" not in json.dumps(outcome)  # nothing of the subagent's steps
+    child = call(base, app, "/api/chat/LEAF-001/1")[1]
+    assert [(m["role"], m["text"], m.get("agent")) for m in child["log"]] == [("user", "Do the leaf", "ROOT/1:1"), ("ai", "did it", None)]
+    assert [step["name"] for step in child["log"][1]["steps"] if step["kind"] == "tool"] == ["Grep"] and child["origin"] == "ROOT/1:1"
 
 
 @pytest.mark.syngate("AI_CHAT-RESET", "api")
@@ -199,7 +211,7 @@ def test_a_reset_keeps_the_log_and_drops_the_session_an_erase_drops_both_and_a_r
     assert status == 200 and reset["session"] is None and [m["text"] for m in reset["log"]] == ["First", "done"] and reset["version"] == app.chats_version
     turn(base, app, "LEAF-001", "Second")
     assert scripted.heard[1] == {"session": None, "modes": [], "text": synthetic.HISTORY_PREAMBLE + "user: First\nassistant: done\n\n" + assassin_ui.TREE_OFF + "\nSecond"}
-    assert call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["session"] == "session-2"  # the next turn opened a new one
+    assert call(base, app, "/api/chats")[1]["chats"]["LEAF-001/1"]["session"] == "session-2"  # the next turn opened a new one
 
     gate = threading.Event()
     app.connectors = {"echo": Scripted(held(gate))}
@@ -216,42 +228,56 @@ def test_a_reset_keeps_the_log_and_drops_the_session_an_erase_drops_both_and_a_r
 
 
 @pytest.mark.syngate("AI_CHAT-CONVERSATIONS", "api")
-def test_a_new_conversation_files_the_live_one_and_a_filed_one_resumes_with_its_session_and_setup(server, syngate_tree):
+def test_a_new_conversation_files_the_live_session_and_a_filed_one_resumes_as_the_live_one_the_delegated_sessions_listed_with_who_began_them(server, syngate_tree):
     base, app = server
     syngate_dir, _ = syngate_tree
     app.connectors = {"echo": (scripted := Scripted())}
+    listed = lambda: call(base, app, "/api/chats")[1]
+    filed = lambda: [(address, c["title"], c["messages"], c["origin"]) for address, c in listed()["chats"].items() if c.get("filed") and c["uid"] == "LEAF-001"]
     turn(base, app, "LEAF-001", "First")
     begun = call(base, app, "/api/chat/LEAF-001", {"begin": True})[1]
     assert (begun["log"], begun["session"], begun["started"], begun["effort"]) == ([], None, None, "low")  # the setup stays with the live one
-    assert [(c["title"], c["messages"]) for c in begun["archive"]] == [("First", 2)] and isinstance(begun["archive"][0]["started"], float)
-    assert call(base, app, "/api/chat/LEAF-001", {"begin": True})[1]["archive"] == begun["archive"]  # an empty live conversation is not filed
-    turn(base, app, "LEAF-001", "Second", modes=["edit"])
-    assert scripted.heard[1]["session"] is None  # a new conversation, a new session
-    status, body = refused(base, app, "/api/chat/LEAF-001", {"resume": 5})
-    assert status == 404 and body["error"] == "no conversation 5 of LEAF-001"
-    resumed = call(base, app, "/api/chat/LEAF-001", {"resume": 0})[1]
+    assert (begun["address"], begun["number"]) == ("LEAF-001/2", None) and listed()["live"]["LEAF-001"] == "LEAF-001/2"  # the address its first message gives it
+    assert filed() == [("LEAF-001/1", "First", 2, "user")] and isinstance(listed()["chats"]["LEAF-001/1"]["started"], float) and "log" not in listed()["chats"]["LEAF-001/1"]
+    assert call(base, app, "/api/chat/LEAF-001", {"begin": True})[1]["address"] == "LEAF-001/2" and len(filed()) == 1  # an empty live session is reused, never filed
+    assert turn(base, app, "LEAF-001", "Second", modes=["edit"])["turn"] == "LEAF-001/2:1"
+    assert scripted.heard[1]["session"] is None  # a new conversation, a new connector session
+    for missing in ("LEAF-001/5", "ROOT/1", 0):
+        status, body = refused(base, app, "/api/chat/LEAF-001", {"resume": missing})
+        assert status == 404 and body["error"] == f"no session {missing} of LEAF-001"
+    resumed = call(base, app, "/api/chat/LEAF-001", {"resume": "LEAF-001/1"})[1]
     assert ([m["text"] for m in resumed["log"]], resumed["session"], resumed.get("modes")) == (["First", "done"], "session-1", None)  # the first conversation, its session and setup
-    assert [(c["title"], c["messages"]) for c in resumed["archive"]] == [("Second", 2)]  # the live one filed in its place
-    turn(base, app, "LEAF-001", "Third")
+    assert filed() == [("LEAF-001/2", "Second", 2, "user")] and listed()["live"]["LEAF-001"] == "LEAF-001/1"  # the live one filed in its place
+    assert turn(base, app, "LEAF-001", "Third")["turn"] == "LEAF-001/1:2"
     assert scripted.heard[2]["session"] == "session-1"  # the resumed conversation goes on
-    assert call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"][-1]["text"] == "done"
+    assert listed()["chats"]["LEAF-001/1"]["log"][-1]["text"] == "done"
+    whole = call(base, app, "/api/chat/LEAF-001/2")[1]  # a filed session is read whole by its address
+    assert ([m["text"] for m in whole["log"]], whole["session"], whole["modes"], whole["state"]) == (["Second", "done"], "session-2", ["edit"], "waiting")
+
+    turn(base, app, "ROOT", "Delegate.", modes=["tree"]) if scripted.answers.append(calls({"tool": "agent", "uid": "LEAF-001", "prompt": "Do it."})) is None else None
+    assert filed() == [("LEAF-001/2", "Second", 2, "user"), ("LEAF-001/3", "Do it.", 2, "ROOT/1:1")]  # a delegated session is listed with the turn that began it
+    assert listed()["live"]["LEAF-001"] == "LEAF-001/1"
 
     gate = threading.Event()
     app.connectors = {"echo": Scripted(held(gate))}
     running = call(base, app, "/api/turn", {**SETUP, "uid": "LEAF-001", "text": "Slow"})[1]["turn"]
-    for change in ({"begin": True}, {"resume": 0}):
+    for change in ({"begin": True}, {"resume": "LEAF-001/2"}):
         status, body = refused(base, app, "/api/chat/LEAF-001", change)
         assert status == 409 and body["error"] == "a turn of LEAF-001 is running; change the exchange once it ends", change
+    status, body = refused(base, app, "/api/chat/LEAF-001/2", {"begin": True})
+    assert status == 400 and "address it by the item's UID" in body["error"]  # the live session's alone
     gate.set()
     assert call(base, app, f"/api/turn/{running}?wait=5")[1]["reply"] == "late"
 
     app.save_chats()
     again = assassin_ui.AssassinApp(root=app.root, syngate_dir=syngate_dir, cli_prefix=app.cli_prefix)
-    kept = again.chats_snapshot()["chats"]["LEAF-001"]
-    assert [c["title"] for c in kept["archive"]] == ["Second"] and [m["text"] for m in kept["log"]][:2] == ["First", "done"]  # the filed conversations survive a restart
-    assert again.chats["LEAF-001"].archive[0]["session"] == "session-2" and again.chats["LEAF-001"].archive[0]["setup"]["modes"] == ["edit"]
+    kept = again.chats_snapshot()
+    assert [m["text"] for m in kept["chats"]["LEAF-001/1"]["log"]][:2] == ["First", "done"] and kept["chats"]["LEAF-001/2"]["title"] == "Second"  # the sessions survive a restart
+    assert (again.chats["LEAF-001/2"].session, again.chats["LEAF-001/2"].setup["modes"], again.chats["LEAF-001/3"].origin) == ("session-2", ["edit"], "ROOT/1:1")
     erased = call(base, app, "/api/chat/LEAF-001", {"erase": True})[1]
-    assert erased["log"] == [] and [c["title"] for c in erased["archive"]] == ["Second"]  # deleting the live conversation leaves the filed ones
+    assert erased["log"] == [] and erased["address"] == "LEAF-001/4" and [entry[0] for entry in filed()] == ["LEAF-001/2", "LEAF-001/3"]  # the filed ones stay, no number reused
+    assert call(base, app, "/api/chat/LEAF-001/2", {"erase": True})[1] == {"ok": True, "erased": "LEAF-001/2", "version": app.chats_version}
+    assert [entry[0] for entry in filed()] == ["LEAF-001/3"]
 
 
 @pytest.mark.syngate("AI_CHAT-STATEMENT-CHANGE")
@@ -260,7 +286,8 @@ def test_a_turn_after_the_anchored_statement_changed_is_headed_by_a_logged_messa
     syngate_dir, make_item = syngate_tree
     app.connectors = {"echo": (scripted := Scripted())}
     note = lambda statement: assassin_ui.STATEMENT_NOTE.format(uid="LEAF-001", statement=statement)
-    logged = lambda: [(m["text"], m.get("statement", False)) for m in call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"] if m["role"] == "user"]
+    live = lambda listed: listed["chats"][listed["live"]["LEAF-001"]]  # the item's live session
+    logged = lambda: [(m["text"], m.get("statement", False)) for m in live(call(base, app, "/api/chats")[1])["log"] if m["role"] == "user"]
     turn(base, app, "LEAF-001", "First", modes=["tree"])
     turn(base, app, "LEAF-001", "Second", modes=["tree"])
     assert [h["text"] for h in scripted.heard] == ["First", "Second"]  # unchanged: nothing announced
@@ -277,7 +304,7 @@ def test_a_turn_after_the_anchored_statement_changed_is_headed_by_a_logged_messa
     assert scripted.heard[-1] == {"text": "It shall leaf on disk.", "session": None, "modes": []} and logged() == []
     app.save_chats()
     again = assassin_ui.AssassinApp(root=app.root, syngate_dir=syngate_dir, cli_prefix=app.cli_prefix)
-    assert again.chats["LEAF-001"].statement == "It shall leaf on disk." and again.chats["LEAF-001"].archive[0]["statement"] == "It shall leaf on disk."
+    assert again.chats["LEAF-001"].statement == "It shall leaf on disk." and again.chats["LEAF-001/1"].statement == "It shall leaf on disk."
 
 
 @pytest.mark.syngate("AI_CHAT-RETRY", "api")
@@ -286,7 +313,7 @@ def test_a_retry_resends_the_last_user_text_without_logging_it_again_and_a_faile
     app.connectors = {"echo": (scripted := Scripted({"kind": "text", "text": "fine"}, synthetic.connection_error("claude exited with 1"), {"kind": "text", "text": "better"}))}
     turn(base, app, "LEAF-001", "First")
     failed = turn(base, app, "LEAF-001", "Second")
-    roles = lambda: [(m["role"], m["text"]) for m in call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"]]
+    roles = lambda: [(m["role"], m["text"]) for m in call(base, app, "/api/chats")[1]["chats"]["LEAF-001/1"]["log"]]
     assert failed["status"] == 502 and roles() == [("user", "First"), ("ai", "fine"), ("user", "Second"), ("error", "claude exited with 1")]
     retried = turn(base, app, "LEAF-001", "Second", retry=True)
     assert retried["reply"] == "better" and roles() == [("user", "First"), ("ai", "fine"), ("user", "Second"), ("error", "claude exited with 1"), ("ai", "better")]
@@ -310,11 +337,11 @@ def test_a_message_whose_turn_fails_to_be_prepared_stays_in_the_log_under_the_er
     status, body = refused(base, app, "/api/turn", {**SETUP, "uid": "LEAF-001", "text": "Second"})
     roles = lambda log: [(m["role"], m["text"]) for m in log]
     assert status == 500 and "KeyError" in body["error"] and roles(body["chat"]["log"])[2:] == [("user", "Second"), ("error", body["error"])]
-    assert roles(call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"]) == roles(body["chat"]["log"]) and len(scripted.heard) == 1  # the AI not called
+    assert roles(call(base, app, "/api/chats")[1]["chats"]["LEAF-001/1"]["log"]) == roles(body["chat"]["log"]) and len(scripted.heard) == 1  # the AI not called
     monkeypatch.undo()
     retried = turn(base, app, "LEAF-001", "Second", retry=True)
     assert retried["reply"] == "sent" and scripted.heard[1]["text"].rpartition("\n")[2] == "Second"
-    assert roles(call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"])[2:] == [("user", "Second"), ("error", body["error"]), ("ai", "sent")]
+    assert roles(call(base, app, "/api/chats")[1]["chats"]["LEAF-001/1"]["log"])[2:] == [("user", "Second"), ("error", body["error"]), ("ai", "sent")]
 
 
 @pytest.mark.syngate("AI_CHAT-CONTROLS-FOLD-KEEP", "cuts")
@@ -396,7 +423,7 @@ def test_a_cancelled_run_ends_with_its_whole_process_group_and_the_api_answers_b
         call(base, app, "/api/chats?since=x")
     assert bad.value.code == 400 and json.loads(bad.value.read()) == {"error": "'since' must be a number"}
     with pytest.raises(urllib.error.HTTPError) as bad:
-        call(base, app, "/api/turn/LEAF-001:1?wait=soon")
+        call(base, app, "/api/turn/LEAF-001/1:1?wait=soon")
     assert bad.value.code == 400 and json.loads(bad.value.read()) == {"error": "'wait' must be a number"}
     monkeypatch.setattr(app, "build_model", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     with pytest.raises(urllib.error.HTTPError) as crashed:
@@ -468,5 +495,5 @@ def test_the_reply_is_the_ais_text_alone_and_the_applied_lines_tallied_go_only_w
 
     app.connectors = {"echo": (scripted := Scripted(calls({"tool": "agent", "uid": "LEAF-001", "prompt": "Edit the leaf"}), calls(edit), {"kind": "text", "text": "Edited."}, {"kind": "text", "text": "Reported."}))}
     outcome = turn(base, app, "ROOT", "Delegate.", modes=["tree"])
-    assert outcome["reply"] == "Reported." and app.chats["LEAF-001"].log[-1]["text"] == "Edited."  # the child's reply is its own text alone
-    assert scripted.heard[3]["text"] == synthetic.RESULTS_PREAMBLE + "- agent LEAF-001: Edited.\nChanged items: LEAF-001 changed"  # the parent model is told what the child changed
+    assert outcome["reply"] == "Reported." and app.chats["LEAF-001/1"].log[-1]["text"] == "Edited."  # the child's reply is its own text alone
+    assert scripted.heard[3]["text"] == synthetic.RESULTS_PREAMBLE + "- agent LEAF-001 (session LEAF-001/1): Edited.\nChanged items: LEAF-001 changed"  # the parent model is told what the child changed

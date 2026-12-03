@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-CHAT-RUN-FORMATTED]
+order: 10
+test: ~
+---
+Payload tree
+of an unfolded entry shows an object as rows of key and value and an array as numbered rows, every node foldable on its own, a key of known meaning followed by its gloss.

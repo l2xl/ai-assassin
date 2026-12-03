@@ -13,7 +13,7 @@ import pytest
 
 import assassin_ui
 from test_assassin_ui import (LEAF_BLOCK, FlakyConnector, GatedConnector, Page, RunningAgentConnector, app, call, chrome, css_color, item_page,  # noqa: F401
-                              open_chat, send, server)
+                              live_chat, open_chat, send, server)
 from test_assassin_ui_api import SETUP, Scripted, held
 
 ROW_MARK = ("(() => { const el = document.querySelector('#tree [data-uid=\"%s\"] .chat-state'); return [el.hidden, el.className, el.title, el.textContent, "
@@ -31,22 +31,23 @@ def mark_of(page, uid):
 
 
 def snapshot(app, uid):
-    """The chat of `uid` as the server tells it to every page."""
-    return app.chats_snapshot()["chats"][uid]
+    """The chat of `uid` -- its live session -- as the server tells it to every page."""
+    listed = app.chats_snapshot()
+    return listed["chats"][listed["live"][uid]]
 
 
 def settle(app, uid, state, asked="recommends Raw command"):
     """Brings the chat of `uid` into `state` the way the server's own bookkeeping would hold it, and announces it to the pages."""
     with app._chat_lock:
-        chat = app._chat(uid)
+        chat = app._numbered(app._chat(uid))
         chat.erase()
         chat.background.clear()
         chat.asked = asked if state == "blocked" else None
         chat.log = [{"role": "user", "text": "Question"}, {"role": {"failed": "error", "stopped": "stopped"}.get(state, "ai"), "text": "Answer"}]
         if state in ("working", "blocked"):
             chat.next_turn("echo", app._notify)
-        if state == "agents":
-            chat.background.append(assassin_ui.Turn("LEAF-001:1", "echo"))
+        if state == "agents":  # a session it began still runs its turn
+            chat.background.append(app._begun("LEAF-001", f"{chat.address}:1").next_turn("echo", app._notify))
         app._bump(settled=False)
 
 
@@ -185,12 +186,16 @@ def test_the_state_mark_is_the_same_on_the_outline_row_a_hidden_chats_arrow_and_
     send(page, "LEAF-001", "Slow one")
     indicator = f"{LEAF_BLOCK}.querySelector('a.agent-run .state-mark')"
     page.wait(indicator)
-    assert page.eval(f"[{indicator}.className, {indicator}.textContent, Boolean({indicator}.querySelector('.spinner'))]") == ["state-mark working", "", True]  # no chat of its own yet
-    settle(app, "ROOT", "blocked")
+    assert page.eval(f"[{indicator}.className, {indicator}.textContent, Boolean({indicator}.querySelector('.spinner'))]") == ["state-mark working", "", True]  # the session the subagent runs in
+    with app._chat_lock:
+        app.chats["ROOT/1"].asked = "recommends Raw command"
+        app._bump(settled=False)
     page.wait(row_state("ROOT", "blocked") + " && " + block_mark("ROOT", ".chat-show .state-mark.blocked") + f" && {indicator}.classList.contains('blocked')")
     marks = "[" + row_state("ROOT", "blocked") + ", " + indicator + ", " + block_mark("ROOT", ".chat-show .state-mark") + "]"
     shown = page.eval(f"{marks}.map((el) => [el.classList.contains('blocked'), el.textContent, el.title])")
     assert shown == [[True, "⏸", "blocked — recommends Raw command"]] * 3
+    with app._chat_lock:
+        app.chats["ROOT/1"].asked = None
     gated.release.set()
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai') && !{LEAF_BLOCK}.querySelector('.agent-run')")
 
@@ -222,11 +227,11 @@ def test_the_state_is_told_by_the_server_with_every_chat_alike_to_every_page_and
     app.connectors = {"echo": Scripted(held(gate))}
     started = call(base, app, "/api/turn", {**SETUP, "uid": "LEAF-001", "text": "Slow"})[1]
     assert started["chat"]["state"] == "working"  # sent with the chat the start answers
-    assert call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["state"] == "working"
+    assert live_chat(base, app, "LEAF-001")["state"] == "working"
     gate.set()
     call(base, app, f"/api/turn/{started['turn']}?wait=10")
     first, second = (call(base, app, "/api/chats")[1]["chats"] for _ in range(2))
-    assert first == second and first["LEAF-001"]["state"] == "waiting"  # the same for every page; a reply no page has shown is still waiting
+    assert first == second and first["LEAF-001/1"]["state"] == "waiting"  # the same for every page; a reply no page has shown is still waiting
     assert call(base, app, "/api/chat/LEAF-001", {"model": "model-a"})[1]["state"] == "waiting"  # and sent with the chat a change answers
     assert "unread" in assassin_ui.CHAT_STATES and all(chat["state"] in set(assassin_ui.CHAT_STATES) - {"unread"} for chat in first.values())
 

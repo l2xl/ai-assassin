@@ -716,12 +716,12 @@ def test_every_request_of_a_dispatch_is_recorded_with_its_body_as_sent_and_its_s
     invalid = (400, json.dumps({"error": {"message": "Invalid schema for response_format 'answer'"}}))
     streamed = [chunk(content=json.dumps({"kind": "text", "text": "Hi."})), chunk(usage={"prompt_tokens": 3, "completion_tokens": 1})]
     fake.answers = [invalid, streamed]
-    with wirelog.bind(log, "ITEM", "ITEM:1"):
+    with wirelog.bind(log, "ITEM/1", "ITEM/1:1"):
         connector.dispatch("seed", "Hi.", model="gpt-5.5", library=synthetic.load_prompts())
-    entries = log.entries("ITEM")
+    entries = log.entries("ITEM/1")
     assert [entry["kind"] for entry in entries] == ["request", "response", "failure", "request", "chunk", "response"]
     first, refused, failed, second, lines, closed = entries
-    assert all(item["turn"] == "ITEM:1" for item in entries) and first["origin"] == "connection gpt" and first["target"] == url
+    assert all(item["turn"] == "ITEM/1:1" for item in entries) and first["origin"] == "connection gpt" and first["target"] == url
     sent = [log.payload(first), log.payload(second)]
     assert [payload["body"] for payload in sent] == [request["body"] for request in fake.chats()]  # the body as sent, each fallback its own
     assert [(payload["format"], payload["attempt"]) for payload in sent] == [("schema", 0), ("strict", 0)]
@@ -736,9 +736,9 @@ def test_every_request_of_a_dispatch_is_recorded_with_its_body_as_sent_and_its_s
     entry.update(models=["Qwen-B"])
     failed_load = (500, '{"error": {"message": "model name=Qwen-B failed to load"}}')
     fake.answers = [failed_load]
-    with wirelog.bind(log, "ITEM", "ITEM:2"):
+    with wirelog.bind(log, "ITEM/1", "ITEM/1:2"):
         connector.dispatch("seed", "Hi.", model="Qwen-B")
-    retried = log.entries("ITEM", after=closed["n"])
+    retried = log.entries("ITEM/1", after=closed["n"])
     assert [(item["kind"], item["target"] if item["kind"] == "request" else item["origin"]) for item in retried] == [
         ("request", url), ("response", url), ("failure", "connection gpt"),
         ("request", f"POST {fake.url[:-3]}/models/load"), ("response", f"POST {fake.url[:-3]}/models/load"),
@@ -747,13 +747,13 @@ def test_every_request_of_a_dispatch_is_recorded_with_its_body_as_sent_and_its_s
     assert log.payload(retried[3]) == {"body": {"model": "Qwen-B"}} and log.payload(retried[4]) == {"status": 200}
 
     entry.update(base_url="http://127.0.0.1:9/v1")
-    with wirelog.bind(log, "ITEM", "ITEM:3"), pytest.raises(synthetic.connection_error):
+    with wirelog.bind(log, "ITEM/1", "ITEM/1:3"), pytest.raises(synthetic.connection_error):
         connector.dispatch("seed", "Hi.", model="Qwen-B")
-    unreachable = log.entries("ITEM", after=retried[-1]["n"])
+    unreachable = log.entries("ITEM/1", after=retried[-1]["n"])
     assert [item["kind"] for item in unreachable] == ["request", "failure"] and "unreachable" in log.payload(unreachable[1])["message"]
     on_disk = b"".join(path.read_bytes() for path in (tmp_path / "project").rglob("*") if path.is_file())
     assert b"sk-test" not in on_disk
     entry.update(base_url=fake.url)
     fake.answers = []
     connector.dispatch("seed", "Hi.", model="Qwen-B")  # unbound: a dispatch records nothing
-    assert log.last("ITEM") == unreachable[-1]["n"]
+    assert log.last("ITEM/1") == unreachable[-1]["n"]

@@ -40,22 +40,27 @@ def assert_state(chat, original):
 @pytest.mark.syngate("ORCHESTRATOR-STATE-CHAT")
 def test_the_conversation_state_is_kept_with_the_chat_log_and_ends_with_its_reset(app):
     chat = stateful()
-    app.chats["LEAF-001"] = chat
+    chat.number = app.counters["LEAF-001"] = 1
+    app.chats[chat.address] = app.live["LEAF-001"] = chat
     app.save_chats(force=True)
-    assert set(json.loads(app.chats_file.read_text())["LEAF-001"]) >= {"keep", "scan", "denied", "prune", "setup"}
-    restored = app._read_chats()["LEAF-001"]
-    assert_state(restored, chat)
+    stored = json.loads(app.chats_file.read_text())
+    assert set(stored["sessions"]["LEAF-001/1"]) >= {"keep", "scan", "denied", "prune", "setup"} and stored["live"] == {"LEAF-001": "LEAF-001/1"}
+    app.chats, app.counters, app.off_count = app._read_chats()
+    app.live = app.chats.live
+    assert_state(app.chats["LEAF-001"], chat)
 
-    restored.file()  # the reset: a new conversation begins
-    assert restored.keep == {} and not restored.scan.marked and restored.denied == [] and restored.prune == pruning.new_state()
-    assert recommend.BEHAVIOUR_KEY not in restored.setup
-    blank = restored.conversation()
-    assert not {"keep", "scan", "denied", "prune"} & set(blank)
+    app.update_chat("LEAF-001", {"begin": True})  # the reset: a new session begins, the earlier one filed behind it
+    fresh = app.chats["LEAF-001"]
+    assert fresh is not app.chats["LEAF-001/1"] and fresh.number is None
+    assert fresh.keep == {} and not fresh.scan.marked and fresh.denied == [] and fresh.prune == pruning.new_state()
+    assert recommend.BEHAVIOUR_KEY not in fresh.setup
+    assert not {"keep", "scan", "denied", "prune"} & set(fresh.conversation())
 
-    restored.resume(0)  # the filed conversation comes back with its own state
-    assert_state(restored, chat)
-    restored.erase()
-    assert not restored.scan.marked and restored.denied == [] and restored.prune == pruning.new_state()
+    app.update_chat("LEAF-001", {"resume": "LEAF-001/1"})  # the filed session comes back with its own state
+    assert_state(app.chats["LEAF-001"], chat)
+    app.update_chat("LEAF-001", {"erase": True})
+    blank = app.chats["LEAF-001"]
+    assert "LEAF-001/1" not in app.chats and not blank.scan.marked and blank.denied == [] and blank.prune == pruning.new_state()
 
 
 @pytest.mark.syngate("ORCHESTRATOR-STATE-VECTORS")

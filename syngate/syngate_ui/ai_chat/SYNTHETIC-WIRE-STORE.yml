@@ -4,4 +4,4 @@ order: 70
 test: {file: ~, reach: ~, follow: ~}
 ---
 Wire store
-keeps the entries of every item's chat in files beside the tree, apart from `assassin_chats.json` and out of reach of the AI's file, grep and log tools, each written as it happens so a crash or restart loses none that was recorded, read back in order, following its chat through a rename and dropped only with the chat of an item removed from the tree.
+keeps the entries of every chat session in a file of its own beside the tree, apart from `assassin_chats.json` and out of reach of the AI's file, grep and log tools, each written as it happens so a crash or restart loses none that was recorded, read back in order, following its session through a rename of the item and dropped only with the session; a file of the earlier per-item layout stays readable as the item's legacy log.

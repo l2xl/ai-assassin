@@ -1,0 +1,6 @@
+---
+parents: [ASSASSIN-UI-CHAT-TAB]
+test: ~
+---
+Chat component
+is the one implementation rendering a chat session — log, reply line, strip and marks — from the session's address into the element it is mounted in, the item's block and the chat tab both mounting it and no chat markup or handler existing beside it.

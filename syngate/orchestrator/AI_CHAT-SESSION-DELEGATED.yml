@@ -1,0 +1,7 @@
+---
+parents: [AI_CHAT-SESSION]
+order: 20
+test: ~
+---
+Delegated session
+is the new session of the target item every agent call naming an item begins, recorded with the turn that began it, the item's live session and its other sessions left untouched and a busy item refusing nothing.

@@ -271,7 +271,7 @@ def test_a_screenshot_sized_for_the_model_comes_back_as_an_image_with_the_next_p
     assert seeing.heard[1]["text"].endswith("\nThe screenshot is attached: the viewport is 2000×1000 CSS px, the image 0.784 px per CSS px — "
                                             "a point (x, y) of the image is (x / 0.784, y / 0.784) in the viewport.")
     app.save_chats(force=True)
-    assert JPEG not in app.chats_file.read_text() and "LEAF-001" in json.loads(app.chats_file.read_text())
+    assert JPEG not in app.chats_file.read_text() and "LEAF-001/1" in json.loads(app.chats_file.read_text())["sessions"]
 
     stub = tmp_path / "claude_stub.py"
     stub.write_text(STUB_CLAUDE)
@@ -735,9 +735,9 @@ def test_the_turns_the_holder_delegated_directly_or_not_open_and_close_its_tab(s
                                        calls(surf("open", url="https://example.com/next"), surf("close")), text("Grandchild done."),
                                        calls(surf("open", url="https://example.com/third")), text("Child done."), text("Done."))}
     outcome = turn(base, app, "ROOT", "Open and delegate.", modes=ON)
-    assert (outcome["applied"], outcome["reply"]) == (["- agent LEAF-001: Child done."], "Done.")
+    assert (outcome["applied"], outcome["reply"]) == (["- agent LEAF-001 (session LEAF-001/1): Child done."], "Done.")
     assert [frame.get("url", frame["action"]) for frame in browser.heard] == [NEWS, "https://example.com/next", "close", "https://example.com/third"]
-    assert app.websurf.holder.id == "LEAF-001:1"  # the last turn whose open passed
+    assert app.websurf.holder.id == "LEAF-001/1:1"  # the last turn whose open passed
     browser.close()
 
 
@@ -746,12 +746,12 @@ def test_the_hold_lapses_as_its_turn_ends_and_a_call_of_no_turn_takes_none(serve
     base, app = server
     browser = attached(base, app)
     app.connectors = {"echo": Scripted(calls(surf("open", url=NEWS)), text("Opened."))}
-    assert turn(base, app, "LEAF-001", "Open.", modes=ON)["reply"] == "Opened." and app.websurf.holder.id == "LEAF-001:1"
+    assert turn(base, app, "LEAF-001", "Open.", modes=ON)["reply"] == "Opened." and app.websurf.holder.id == "LEAF-001/1:1"
     app.connectors = {"echo": Scripted(calls(surf("open", url="https://example.com/b")), text("Opened too."))}
     assert app.chat({**SETUP, "uid": "ROOT", "text": "Open.", "modes": ON})["reply"] == "Opened too."  # the turn ended: its hold lapsed
-    assert app.websurf.holder.id == "LEAF-001:1"  # a call of no turn takes no hold
+    assert app.websurf.holder.id == "LEAF-001/1:1"  # a call of no turn takes no hold
     app.connectors = {"echo": Scripted(calls(surf("close")), text("Closed."))}
-    assert turn(base, app, "ROOT", "Close.", modes=ON)["reply"] == "Closed." and app.websurf.holder.id == "ROOT:1"
+    assert turn(base, app, "ROOT", "Close.", modes=ON)["reply"] == "Closed." and app.websurf.holder.id == "ROOT/1:1"
     assert [frame["action"] for frame in browser.heard] == ["open", "open", "close"]
     browser.close()
 
@@ -806,10 +806,11 @@ def test_fill_and_mouse_are_refused_while_the_switch_is_off_and_a_child_cannot_s
     denied = f"- websurf fill #q refused: {assassin_ui.SURF_OFF}"
     fill = surf("fill", origin=ORIGIN, selector="#q", value="x")
     app.connectors = {"echo": (scripted := Scripted(calls(child), calls(fill), text("Could not."), text("Reported.")))}
-    assert turn(base, app, "ROOT", "Delegate.", modes=["tree", "edit"])["reply"] == "Reported." and app.chats["ROOT"].log[-1]["applied"] == ["- agent LEAF-001: Could not."]
+    answering(app, "LEAF-001/2", "deny")  # the delegated session is another conversation: it asks, and is denied, in its own right
+    assert turn(base, app, "ROOT", "Delegate.", modes=["tree", "edit"])["reply"] == "Reported." and app.chats["ROOT"].log[-1]["applied"] == ["- agent LEAF-001 (session LEAF-001/2): Could not."]
     assert scripted.heard[1]["modes"] == ["edit"] and [frame["action"] for frame in browser.heard] == ["open", "screenshot"]
     app.connectors = {"echo": Scripted(calls(child), calls(fill), text("Filled."), text("Reported."))}
-    assert turn(base, app, "ROOT", "Delegate.", modes=ON)["reply"] == "Reported." and app.chats["ROOT"].log[-1]["applied"] == ["- agent LEAF-001: Filled."]  # a parent with the switch on passes it down
+    assert turn(base, app, "ROOT", "Delegate.", modes=ON)["reply"] == "Reported." and app.chats["ROOT"].log[-1]["applied"] == ["- agent LEAF-001 (session LEAF-001/3): Filled."]  # a parent with the switch on passes it down
     browser.close()
 
 

@@ -110,15 +110,15 @@ def test_a_delegated_turn_recommends_for_its_own_chat_alone_under_the_behaviour_
     app.connectors = {"echo": Listed(calls(delegate), calls(PICK), {"kind": "text", "text": "Child stayed."}, {"kind": "text", "text": "Parent done."}),
                       "big": (big := Big())}
     started = call(base, app, "/api/turn", {**SETUP, "uid": "ROOT", "text": "Delegate.", "modes": [], "recommendations": "ask"})[1]
-    held = held_turn(app, "LEAF-001")
+    held = held_turn(app, "LEAF-001/1")
     assert held is not None and held.held == ASKED  # asked under the behaviour the delegating chat started it with
-    assert state(app, "LEAF-001") == {"state": "blocked", "asked": ASKED}
+    assert state(app, "LEAF-001/1") == {"state": "blocked", "asked": ASKED}
     assert state(app, "ROOT") == {"state": "blocked", "asked": f"@LEAF-001 {ASKED}"} and app.chats["ROOT"].turn.held is None
     app.release(held.id, "deny")
     outcome = call(base, app, f"/api/turn/{started['turn']}?wait=10")[1]
     assert outcome["reply"] == "Parent done." and big.heard == []
-    assert app.chats["LEAF-001"].denied == ["model:big/big-1@"] and app.chats["ROOT"].denied == []  # the child's chat alone
-    assert app.chats["LEAF-001"].setup["recommendations"] == "ask" and app.chats["ROOT"].setup["connector"] == "echo"
+    assert app.chats["LEAF-001/1"].denied == ["model:big/big-1@"] and app.chats["ROOT"].denied == []  # the child's chat alone
+    assert app.chats["LEAF-001/1"].setup["recommendations"] == "ask" and app.chats["ROOT"].setup["connector"] == "echo"
 
 
 ADD = {"tool": "add", "uid": "NEW-001", "description": "New leaf\nis new."}

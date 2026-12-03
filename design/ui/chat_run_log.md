@@ -1,50 +1,44 @@
 # Chat run log
 
-The chat run log — the raw log tab, as the page captions it — shows an item chat's wire log in the page: every entry the harness recorded at the
-API boundaries of the chat, as it was recorded, in the order of the log. It is a tab of the bottom
-tab panel, next to the test run consoles, and a reader only. The page never edits or clears the log,
-and nothing the tab shows goes back to the AI. Its only source is the read API of the wire log
-design: the entries route of a chat, read from a number on and long-polled for the next entry, and
-the blob route for a payload too large to travel inline.
+The chat run log — the log tab, as the page captions it — shows the wire log of one chat session in
+the page: every entry the harness recorded at the API boundaries of the session, in the order of
+the log. It is a tab of the bottom tab panel, next to the test run consoles, and a reader only. The
+page never edits or clears the log, and nothing the tab shows goes back to the AI. Its only source
+is the read API of the wire log design: the entries route of a session, read from a number on and
+long-polled for the next entry, and the blob route for a payload too large to travel inline.
 
 ## The tab
 
-- **One tab per chat.** Its caption is `<UID> raw`, cut and whole in its tooltip like every tab
-  caption. It holds the chat's whole log across its turns and conversations: a later turn adds to
-  the same tab and never opens another.
+- **One tab per session.** Its caption is `<address> log` (`AREA-010/4 log`, `explore/7 log`), cut
+  and whole in its tooltip like every tab caption. It holds the session's whole log across its
+  turns: a later turn adds to the same tab and never opens another, and another session of the
+  same item has a tab of its own.
 - **Opening.** The tab opens by itself, selected and shown (the bottom panel unfolded where it was
-  folded), when a turn of the chat starts from this page, when a parent turn delegates to the chat,
-  and when the page finds a turn of the chat running, at load or in the chats it follows. Where the
-  tab is already open, it is only selected. The chat's setup menu opens it on demand (see *Menu
-  entry*).
-- **Mark.** The tab carries a spinner while a turn of the chat runs and no mark otherwise. A turn
+  folded), when a turn of the session starts from this page and when the page finds a turn of a
+  session it shows running, at load or in the chats it follows. Where the tab is already open, it
+  is only selected. A session a turn began — a delegated or an off-context one — opens no log tab
+  by itself: the chat's setup menu opens it on demand (see *Menu entry*).
+- **Mark.** The tab carries a spinner while a turn of the session runs and no mark otherwise. A turn
   that ended on a failure leaves `✗` until the next turn starts.
-- **Rename and removal.** The log moves with its chat to a new UID, but the page's chat snapshot
-  carries no link from the old UID to the new one, so a tab does not follow a rename: the tab of
-  the old UID keeps the entries it already shows, reads nothing more and is headed by `item
-  removed`, and the chat's `≡ Raw log` entry opens a tab under the new UID, reading the whole log
-  from its start. A tab whose item was removed behaves the same way.
+- **Rename and removal.** The log moves with its session to the item's new UID, but the tab does
+  not follow a rename: the tab of the old address keeps the entries it already shows, reads nothing
+  more and is headed by `session removed`, and the session's `≡ Log` entry opens a tab under the new
+  address, reading the whole log from its start. A tab whose session was removed behaves the same
+  way.
+- **Legacy log.** The wire log an item kept before sessions had logs of their own is the item's
+  legacy log, `<UID>/legacy`, opened from the `▾` list of the item's sessions and read like any.
 
-## Live follow
+## Views
 
-- **Reading.** An opened tab first reads its chat's entries from the start. It then keeps one long
-  poll on the entries route, from the last number it holds and with the route's longest wait, and
-  appends whatever the poll returns before polling again. The poll goes on while the tab is open,
-  whether a turn runs or not, so a late failure (a prune verdict, a background agent) appears
-  without a reload. A tab that is closed, or whose item was removed, stops its poll.
-- **Order.** Entries stand in the order of their numbers, never sorted by time or grouped by
-  layer. A turn address that differs from the entry before it opens a separator line naming the
-  turn, so the turns of a chat read apart while the entries still interleave as they happened.
-- **Failed polls.** A poll that fails is retried after a pause. Meanwhile the tab is headed by
-  `log unreachable`, and the heading goes once a poll answers again. No entry is lost, because the
-  next poll starts from the last number held.
-- **Scrolling.** While the body is scrolled to its end, new entries keep it at the end. Once the
-  user scrolls up, the view stays where it is and a `↓ follow` pill on the body's lower edge counts
-  the entries that arrived since. A click on the pill returns to the end and resumes following.
+The tab's head line holds a switch of three views — a radio group `raw`, `formatted`, `chat` —
+switched at any time, the entries read once and shown by the chosen view. A newly opened tab takes
+`formatted`; the choice is the tab's own and is kept with the open tabs across a reload. The live
+follow, the order of the entries, the turn separators and the failure marks are the same in all
+three.
 
-## Entry rendering
+### Raw
 
-An entry is one row, folded by default to its header line:
+The log as it is. An entry is one row, folded by default to its header line:
 
 - the time of the entry (`at`), local, to the millisecond;
 - its kind, as the log names it (`dispatch`, `request`, `chunk`, `failure` and the others);
@@ -58,46 +52,104 @@ An entry is one row, folded by default to its header line:
 An entry that answers another (`answers`) shows that entry's number in its header, and a click on
 the number scrolls to it. A `failure` entry is marked as one, with the console's failure color and
 `✗`, and arrives already unfolded. Every other entry unfolds and folds with a click on its header,
-or with Enter or Space on the focused header.
-
-The rows use the console's monospace face and colors. No markdown is rendered, and no text is
+or with Enter or Space on the focused header. An unfolded entry shows its payload verbatim: JSON
+indented by two spaces with its strings left as they are, text as it is, lines one per line. The
+rows use the console's monospace face and colors; no markdown is rendered, and no text is
 interpreted, linked or shortened.
 
-## Payload unfold
+### Formatted
 
-An unfolded entry shows its payload verbatim under its header:
+The same entries, each parsed and laid out for a human reader.
 
-- **Inline payloads** are shown as recorded: JSON indented by two spaces with its strings left as
-  they are, text as it is, lines one per line.
-- **Blob payloads** are fetched from the blob route at their first unfold, never before, so a long
-  log costs only its entry lines. The fetched text is kept in the tab: a second unfold, or another
-  entry naming the same blob, does not fetch it again. While the fetch runs, the payload reads
-  `loading <size>…`. A fetch that fails reads `blob unavailable` with a retry, and the header stays
-  as it was.
-- **Large payloads.** A payload past 256 KiB is shown up to that size, followed by a `show all`
-  control that renders the rest. Its full size stays in the header.
-- **Copy.** Every unfolded payload has a copy control that copies the payload's full text, the
-  part not yet shown included.
+- **Self-documenting labels.** The header of an entry leads with a label saying what the entry is
+  for, in words, in place of its kind: `user message that began the turn`, `queued message
+  delivered`, `orchestrator decision — <what was decided>`, `round handed to <connection> — <model>
+  · <effort>`, `claude CLI started`, `HTTP request — POST <host and path>`, `model service call —
+  <role>`, `streamed output — N events`, `call ended — HTTP 200` / `process exited — 0`, `answer
+  returned to the orchestrator`, `failure — <stage>`, `reply that closed the turn`. The time, the
+  outcome and the size follow as in the raw view; the kind, origin and target as recorded stand in
+  the header's tooltip.
+- **Readable payload.** An unfolded entry shows its payload as a tree, not as a dump: an object as
+  rows of key and value, an array as numbered rows, every object and array node foldable on its
+  own, folded past the second level until opened. A key the wire formats give a known meaning is
+  followed by a dim gloss of it (`system` — `the seed context`, `messages` — `the exchange sent`,
+  `argv` — `the command line`, `stdin` — `the message written to the CLI`, `tools`, `usage`,
+  `session`, `modes`), and a list of chat messages shows each under its role.
+- **Embedded JSON.** A string value that is itself JSON — the arguments of a tool call, a
+  structured answer, a line of a stream, the data of a server-sent event — is parsed and shown as
+  a tree of its own in place of the string, marked `json`, foldable like any node, to any depth. A
+  `chunk` shows its lines one row each, every stream event labelled by what it is (`assistant
+  text`, `tool use — <name>`, `tool result`, `thinking`, `result`, an SSE delta by its field) over
+  its parsed tree.
+- **Large text.** A string holding line breaks or longer than a line is shown as text, not as a
+  quoted literal: its line breaks real, its escapes resolved, wrapped to the width, clamped to its
+  first lines with its length told and a handle lifting the clamp in place. A command line is shown
+  as its words joined, one option per line once it is long.
+- Nothing is rendered as markdown or linked; redacted values read `redacted`.
+
+### Chat
+
+The log read as the dialog it records, in the usual chat form and the chat component's message
+styles, read-only: the message that began each turn as a user message; every round handed to the
+AI as what the AI was sent — the system prompt folded to a line `seed context · <size>`, shown once
+per turn and again only where it changed, the text of the round as a message of the harness; what
+the AI answered assembled from the stream — its text as AI messages, its reasoning and every tool
+call as step lines unfolding to their parsed input and result; the calls of the model services and
+the verdict agents, and the orchestrator's decisions, as dim step lines; a failure as an error message; the reply that closed the turn
+as the AI's reply. Where the stream is not of a shape the page knows, the round shows the
+connection's `answer` entry in its place. Every message and line names the number of the entry it
+comes from, and a click on it switches to the formatted view at that entry. The connection's own
+requests and responses stand behind their round and show in the other two views alone.
+
+## Live follow
+
+- **Reading.** An opened tab first reads its session's entries from the start. It then keeps one
+  long poll on the entries route, from the last number it holds and with the route's longest wait,
+  and appends whatever the poll returns before polling again. The poll goes on while the tab is
+  open, whether a turn runs or not, so a late failure (a prune verdict, a background agent)
+  appears without a reload. A tab that is closed, or whose session was removed, stops its poll.
+- **Order.** Entries stand in the order of their numbers, never sorted by time or grouped by
+  layer. A turn address that differs from the entry before it opens a separator line naming the
+  turn, so the turns of a session read apart.
+- **Failed polls.** A poll that fails is retried after a pause. Meanwhile the tab is headed by
+  `log unreachable`, and the heading goes once a poll answers again. No entry is lost, because the
+  next poll starts from the last number held.
+- **Scrolling.** While the body is scrolled to its end, new entries keep it at the end. Once the
+  user scrolls up, the view stays where it is and a `↓ follow` pill on the body's lower edge counts
+  the entries that arrived since. A click on the pill returns to the end and resumes following.
+
+## Payloads
+
+- **Blob payloads** are fetched from the blob route at their first unfold — in the chat view, when
+  the message built from them is first shown — never before, so a long log costs only its entry
+  lines. The fetched text is kept in the tab: a second unfold, another view or another entry
+  naming the same blob does not fetch it again. While the fetch runs, the payload reads `loading
+  <size>…`. A fetch that fails reads `blob unavailable` with a retry, and the header stays as it was.
+- **Large payloads.** In the raw view a payload past 256 KiB is shown up to that size, followed by
+  a `show all` control that renders the rest. Its full size stays in the header.
+- **Copy.** Every unfolded payload has a copy control that copies the payload's full text as
+  recorded, the part not yet shown included, whichever view shows it.
 
 What the log redacted reads `redacted`, as the log holds it. The tab adds no redaction of its own
 and removes none.
 
 ## Keep
 
-- **Across a reload.** The browser tab remembers, for the session, which raw log tabs are open, in
-  their order among the bottom panel's tabs, and which tab of the panel is selected, together with
-  the run consoles. The reloaded page opens each raw log tab again, reads it from the start, and
-  selects the one that was selected.
+- **Across a reload.** The browser tab remembers, for the session, which log tabs are open, in
+  their order among the bottom panel's tabs, each with its view, and which tab of the panel is
+  selected, together with the run consoles. The reloaded page opens each log tab again, reads it
+  from the start, and selects the one that was selected.
 - **Not remembered.** The fold state of the entries and the scroll position are not kept: a
   reloaded tab shows its entries folded, failures unfolded, and follows from the end.
-- **Closing.** Every raw log tab has the close mark `✕`, whether a turn runs or not. Closing the
+- **Closing.** Every log tab has the close mark `✕`, whether a turn runs or not. Closing the
   tab only removes it: the log stays on the server, and the panel goes away with its last tab. A tab
-  closed while a turn of its chat runs is not opened again for that turn, neither by the chats the
-  page follows nor by a reload. The next turn opens it again.
+  closed while a turn of its session runs is not opened again for that turn, neither by the chats
+  the page follows nor by a reload. The next turn opens it again.
 
 ## Menu entry
 
-The *chat* section of the chat's setup menu holds the `≡ Raw log` entry, after the session and
-conversation entries. It is enabled whether or not a turn runs. It opens the chat's raw log tab
-where none is open, or selects the open one, and shows the bottom panel. This is how a chat whose
-turns ended before the page loaded, or whose tab was closed, gets its log back.
+The *chat* section of the chat's setup menu holds the `≡ Log` entry, after the session and
+conversation entries. It is enabled whether or not a turn runs. It opens the log tab of the session
+the chat shows where none is open, or selects the open one, and shows the bottom panel. This is how
+a session whose turns ended before the page loaded, one a turn began, or one whose tab was closed
+gets its log back.

@@ -13,5 +13,7 @@ A message asking for work that needs no item context is handed to the off-contex
   testing (`why does the queue test fail?`) stays with the DAG, and so does every doubt. The
   question is narrow, so it runs on a cheap model: the `orchestrator.agents.match` model locator of the
   server settings, else Claude Code's `haiku` at `low` effort.
-- **In the conversation.** The matched message and the agent's report are messages of the chat's
-  log and of its session, so a later `what did you commit?` finds them.
+- **In a session of its own.** The matched message begins an off-context session of the agent and
+  is its first message; the session it was typed in keeps a link line naming the agent and that
+  session's address, outside its exchange, and runs no turn. The agent's report is the reply of
+  the off-context session, which the log tool finds there.

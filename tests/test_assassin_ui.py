@@ -157,6 +157,18 @@ def call(base, app, path, payload=None, token=True, raw=False):
         return response.status, body if raw else json.loads(body)
 
 
+def live_chat(base, app, uid):
+    """The live session of the item `uid` as the chats API tells it."""
+    listed = call(base, app, "/api/chats")[1]
+    return listed["chats"][listed["live"][uid]]
+
+
+def filed_chats(base, app, uid):
+    """The sessions of the item `uid` filed behind its live one, as the chats API lists them, in the order of their numbers."""
+    listed = call(base, app, "/api/chats")[1]
+    return sorted((chat for address, chat in listed["chats"].items() if chat["uid"] == uid and address != listed["live"].get(uid)), key=lambda chat: chat["number"])
+
+
 @pytest.mark.syngate("ASSASSIN-UI-SERVER")
 def test_requests_without_token_or_loopback_host_are_refused(server):
     base, app = server
@@ -918,7 +930,7 @@ def test_while_a_turn_runs_the_reply_line_shows_a_spinner_at_its_left_and_its_dr
     queue(page, "Next one")  # its send queues the draft instead of refusing it
     page.wait(f"{LEAF}.querySelector('.chat-msg.user.queued')")
     assert page.eval(TOASTS) == [] and page.eval(f"{LEAF}.querySelector('.chat-input').value") == ""
-    assert [m["role"] for m in call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"]] == ["user"]  # held by the server, not yet in the log
+    assert [m["role"] for m in live_chat(base, app, "LEAF-001")["log"]] == ["user"]  # held by the server, not yet in the log
     assert [m["text"] for m in app.chats["LEAF-001"].queue] == ["Next one"]
     gated.release.set()
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg.user').length === 2 && {LEAF}.querySelectorAll('.chat-msg.ai').length === 2 && !{LEAF}.querySelector('.block-ai .chat-stop')")
@@ -938,20 +950,20 @@ def test_entering_the_reply_line_of_a_hidden_chat_joins_a_running_turn_else_show
     assert page.eval(f"[...{LEAF}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)") == ["Slow one"]
     gated.release.set()
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai')")
-    assert page.eval("state.chats.get('LEAF-001').archive.length") == 0
+    assert page.eval("filedOf('LEAF-001').length") == 0
     page.eval(f"{LEAF}.querySelector('.block-ai .chat-hide').click()")
     assert page.eval(f"{LEAF}.querySelector('.chat-input').placeholder") == REST_HINT
     enter_reply(page, "LEAF-001")
     assert page.eval(f"{LEAF}.querySelectorAll('.chat-msg').length") == 0
     page.eval(f"{LEAF}.querySelector('.block-ai .chat-hide').click()")  # shown, not sent: the conversations stay as they were
     enter_reply(page, "LEAF-001")
-    assert page.eval(f"{LEAF}.querySelectorAll('.chat-msg').length") == 0 and page.eval("state.chats.get('LEAF-001').archive.length") == 0
+    assert page.eval(f"{LEAF}.querySelectorAll('.chat-msg').length") == 0 and page.eval("filedOf('LEAF-001').length") == 0
     base, app = server
-    assert [m["text"] for m in call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"] if m["role"] == "user"] == ["Slow one"]
+    assert [m["text"] for m in live_chat(base, app, "LEAF-001")["log"] if m["role"] == "user"] == ["Slow one"]
     send(page, "LEAF-001", "Fresh one")
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai')")
     assert page.eval(f"[...{LEAF}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)") == ["Fresh one"]
-    assert page.eval("state.chats.get('LEAF-001').archive.map((c) => c.title)") == ["Slow one"]  # filed by the first send
+    assert page.eval("filedOf('LEAF-001').map((c) => c.title)") == ["Slow one"]  # filed by the first send
 
 
 @pytest.mark.syngate("AI_CHAT-022", "send")
@@ -974,12 +986,12 @@ def test_editing_the_description_offers_the_ai_controls_and_sends_the_saved_stat
     announced = assassin_ui.STATEMENT_NOTE.format(uid="LEAF-001", statement="It shall leaf by keyboard.")
     assert page.eval(f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg.user .msg-part p')].map((el) => el.textContent)") == announced.split("\n\n")  # rendered as markdown
     base, app = server
-    assert call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"][-1]["text"].endswith(f"|{announced}|model-b|low|edit,internet|session-1")  # into the shown conversation
-    assert page.eval("state.chats.get('LEAF-001').archive.length") == 0
+    assert live_chat(base, app, "LEAF-001")["log"][-1]["text"].endswith(f"|{announced}|model-b|low|edit,internet|session-1")  # into the shown conversation
+    assert page.eval("filedOf('LEAF-001').length") == 0
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
     edit_leaf(page, "It shall leaf by keyboard.")  # unchanged, and the chat hidden: Ctrl+Enter begins a new conversation all the same
     page.eval(CTRL_ENTER % "document.querySelector('#doc .block.editing textarea')")
-    page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === 1 && state.chats.get('LEAF-001').archive.length === 1")
+    page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === 1 && filedOf('LEAF-001').length === 1")
     assert page.eval(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai').textContent").endswith("|It shall leaf by keyboard.|model-b|low|edit,internet|None")
 
 
@@ -1011,8 +1023,8 @@ def test_done_ends_the_edit_with_the_text_saved_closing_the_chat_and_beginning_n
     assert page.eval(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg').length") == 0  # a hidden chat is no chat: the editor shows a new conversation
     page.eval(KEY % (f"{LEAF_BLOCK}.querySelector('.block-body textarea')", "Escape"))
     page.wait("drafts.size === 0")
-    chat = call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]
-    assert page.eval(after) == [None, False, False, True] and chat["archive"] == [] and [m["text"] for m in chat["log"]][0] == "Kept"  # none begun, none sent
+    chat = live_chat(base, app, "LEAF-001")
+    assert page.eval(after) == [None, False, False, True] and filed_chats(base, app, "LEAF-001") == [] and [m["text"] for m in chat["log"]][0] == "Kept"  # none begun, none sent
 
 
 @pytest.mark.syngate("AI_CHAT-030", "esc")
@@ -1044,7 +1056,7 @@ def test_the_clear_mark_stands_on_the_right_border_level_with_a_reply_line_holdi
     page = open_chat(server, chrome)
     send(page, "LEAF-001", "Kept")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
-    before = call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]
+    before = live_chat(base, app, "LEAF-001")
     line, mark = f"{LEAF_BLOCK}.querySelector('.chat-input')", f"{LEAF_BLOCK}.querySelector('.reply-clear')"
     shown = f"{mark}.getBoundingClientRect().width > 0"
     page.eval(f"{line}.focus()")
@@ -1075,7 +1087,7 @@ def test_the_clear_mark_stands_on_the_right_border_level_with_a_reply_line_holdi
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
     enter_reply(page, "LEAF-001")
     assert page.eval(f"{line}.value") == ""  # nothing kept to come back
-    after = call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]
+    after = live_chat(base, app, "LEAF-001")
     assert [after["log"], after["session"]] == [before["log"], before["session"]] and tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf."
 
 
@@ -1187,11 +1199,11 @@ def test_the_fold_mark_folds_a_message_to_its_first_line_grey_and_out_of_the_exc
     look = f"(() => {{ const msg = {LEAF_BLOCK}.querySelector('.chat-msg.ai'); return [msg.querySelector('.msg-fold').getAttribute('aria-expanded'), getComputedStyle(msg).color, msg.querySelectorAll('.msg-cut').length," \
            " msg.querySelectorAll('.msg-child, .msg-sibling').length, msg.getBoundingClientRect().height <= 2 * parseFloat(getComputedStyle(msg).lineHeight)]; })()"
     assert page.eval(look) == ["false", gray, 1, 0, True]  # folded to its first line, grey, the extraction marks gone with the text
-    reply = call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"][1]
+    reply = live_chat(base, app, "LEAF-001")["log"][1]
     assert reply["cuts"] == [[0, len(reply["text"])]] and app.chats["LEAF-001"].kept() == [{"role": "user", "text": "First"}]
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai .msg-fold').click()")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai:not(.dropped) .msg-child')")
-    assert "cuts" not in call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"][1] and len(app.chats["LEAF-001"].kept()) == 2
+    assert "cuts" not in live_chat(base, app, "LEAF-001")["log"][1] and len(app.chats["LEAF-001"].kept()) == 2
 
 
 CHILD_ASK = "Make the text below a new child item of @LEAF-001, then carry its task on in the new item's own chat.\n\n"
@@ -1199,7 +1211,7 @@ SIBLING_ASK = "Make the text below the next sibling item of @LEAF-001 under @ROO
 
 
 def settled(page, uid, messages):
-    page.wait(f"state.chats.get('{uid}')?.log.length === {messages} && !state.chats.get('{uid}').turn")
+    page.wait(f"liveOf('{uid}')?.log.length === {messages} && !liveOf('{uid}').turn")
 
 
 def logged(app, uid):
@@ -1214,10 +1226,10 @@ def test_a_message_mark_sends_its_kept_text_as_a_turn_asking_the_ai_for_a_child_
     page = open_chat(server, chrome, echo=CallsConnector(statement, "Child asked.", "```syngate\n" + json.dumps(handed) + "\n```", "Delivered."))
     send(page, "LEAF-001", "Say something")
     settled(page, "LEAF-001", 2)
-    page.eval("state.chats.get('LEAF-001').turn = 'LEAF-001:99'")
+    page.eval("liveOf('LEAF-001').turn = 'LEAF-001/1:99'")
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai .msg-child').click()")
     assert page.eval(TOASTS)[-1] == "toast info:a turn of LEAF-001 is running — wait for it or stop it" and len(app.chats["LEAF-001"].log) == 2  # refused while a turn runs
-    page.eval("state.chats.get('LEAF-001').turn = null")
+    page.eval("liveOf('LEAF-001').turn = null")
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai .msg-child').click()")
     settled(page, "LEAF-001", 4)
     assert logged(app, "LEAF-001")[2:] == [("user", CHILD_ASK + statement), ("ai", "Child asked.")]
@@ -1225,7 +1237,7 @@ def test_a_message_mark_sends_its_kept_text_as_a_turn_asking_the_ai_for_a_child_
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai .msg-sibling').click()")
     settled(page, "LEAF-001", 6)
     assert logged(app, "LEAF-001")[4:] == [("user", SIBLING_ASK + statement), ("ai", "Delivered.")]
-    assert logged(app, "LEAF-EXTRACTED") == [("user", "Deliver it."), ("ai", "Delivered.")]  # the task went on in the new item's own chat
+    assert logged(app, "LEAF-EXTRACTED/1") == [("user", "Deliver it."), ("ai", "Delivered.")]  # the task went on in a session of the new item
     page.wait("document.querySelector('#tree [data-path=\"ROOT/LEAF-EXTRACTED\"]')")
     assert tree_item(server, "LEAF-EXTRACTED")["description_raw"] == statement + "\n"
 
@@ -1260,12 +1272,12 @@ def test_a_selection_inside_a_message_gets_the_three_marks_on_the_border_lines_c
     page.wait(f"{reply}.querySelector('.msg-cut')")
     parts = f"[...{reply}.querySelectorAll('.msg-part, .msg-cut')].map((p) => p.className.split(' ')[0] + ':' + p.textContent)"
     assert page.eval(f"[{parts}, getSelection().isCollapsed, {SEL_TOOLS}.matches(':popover-open')]") == [["msg-part:Leaf sentenceIt shall", "msg-cut:be extracted", "msg-part:from the middle."], True, False]  # the selected text alone is cut, shown folded in its place
-    page.wait("state.chats.get('LEAF-001').session === null")
-    assert call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"][1]["cuts"] == [[24, 36]] and app.chats["LEAF-001"].kept()[1]["text"] == "Leaf sentence\n\nIt shall  from the middle."
+    page.wait("liveOf('LEAF-001').session === null")
+    assert live_chat(base, app, "LEAF-001")["log"][1]["cuts"] == [[24, 36]] and app.chats["LEAF-001"].kept()[1]["text"] == "Leaf sentence\n\nIt shall  from the middle."
     assert page.eval(f"[...{reply}.querySelectorAll('.msg-fold')].map((b) => b.getAttribute('aria-expanded'))") == ["true", "false", "true"]  # every part carries its own fold mark
     page.eval(f"{reply}.querySelector('.msg-cut .msg-fold').click()")
     page.wait(f"!{reply}.querySelector('.msg-cut')")
-    assert page.eval(parts) == ["msg-part:Leaf sentenceIt shall be extracted from the middle."] and "cuts" not in call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"][1]  # expanded: one text again
+    assert page.eval(parts) == ["msg-part:Leaf sentenceIt shall be extracted from the middle."] and "cuts" not in live_chat(base, app, "LEAF-001")["log"][1]  # expanded: one text again
     select_text(page, f"{reply}.querySelector('.msg-part p:last-child').firstChild", 9, 21)
     page.wait(f"{SEL_TOOLS}.matches(':popover-open')")
     page.eval(f"{SEL_TOOLS}.querySelector('.msg-child').click()")
@@ -1338,7 +1350,7 @@ def test_the_setup_selector_steps_from_connector_to_model_to_effort_and_selects_
     page.eval("document.querySelector('.chat-setup').click()")
     click("model", "model-c")
     assert not page.eval(MENU_OPEN) and page.eval(SETUP) == "Mixed · c ▾"  # a model without efforts selects at once
-    page.wait("state.chats.get('LEAF-001').effort === null")
+    page.wait("liveOf('LEAF-001').effort === null")
 
 
 class DefaultingConnector(EchoConnector):
@@ -1368,7 +1380,7 @@ def test_the_connector_menu_selects_the_setup(server, chrome):
         pick(page, "model", bare)
         offered, setup = page.eval(menu), page.eval(SETUP)
         assert offered == [names, []] and setup == f"Claude Code · {bare.removeprefix('claude-')} ▾", f"bare model {bare!r}: menu {offered}, setup {setup!r}"  # no effort levels, no effort
-        page.wait("state.chats.get('LEAF-001').effort === null")
+        page.wait("liveOf('LEAF-001').effort === null")
     pick(page, "model", rich)
     offered, setup = page.eval(menu), page.eval(SETUP)
     expected = [names, list(synthetic.CLAUDE_MODEL_EFFORTS[rich])]
@@ -1470,7 +1482,7 @@ def test_the_advanced_list_gathers_the_connectors_own_switches_off_by_default(se
     pick(page, "connector", "claude")
     assert advanced_entries(page) == [["○ Raw command", "menuitemcheckbox", "false", "run shell commands"], ["○ Workflows", "menuitemcheckbox", "false", "run workflow scripts"]]  # the Claude Code connector's own, both off
     page.eval("document.querySelector('#status-menu [data-chat-mode=\"bash\"]').click()")
-    page.wait("state.chats.get('LEAF-001').modes.includes('bash')")
+    page.wait("liveOf('LEAF-001').modes.includes('bash')")
     assert page.eval(pill)[2] == "advanced permissions — Raw command: allowed, Workflows: not allowed; click to switch"
     pick(page, "connector", "mix")
     assert advanced_entries(page) == [["○ Raw command", "menuitemcheckbox", "false", "run shell commands"]]  # an API connection lists it too, off
@@ -1505,19 +1517,19 @@ def test_the_hide_pill_hides_the_chat_and_becomes_the_drop_down_showing_it_again
     users = f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)"
     assert page.eval(users) == []  # the reply line of a hidden chat is the choice of a new conversation
     page.eval(f"{closer}.click()")
-    assert page.eval("state.chats.get('LEAF-001').archive.length") == 0  # shown, never sent: nothing filed
+    assert page.eval("filedOf('LEAF-001').length") == 0  # shown, never sent: nothing filed
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').click()")
     assert page.eval(MENU_RESUME) == ["live"]
     page.eval("document.querySelector('#status-menu [data-chat-resume=\"live\"]').click()")
     page.eval("(() => { document.querySelector('.chat-setup').click(); document.querySelector('#status-menu [data-chat-reset=\"begin\"]').click(); })()")
-    page.wait("state.chats.get('LEAF-001').archive.length === 1")
+    page.wait("filedOf('LEAF-001').length === 1")
     page.eval(f"{closer}.click()")
     assert page.eval(hidden) == [0, REST_HINT, False, True]  # the live conversation is empty, yet ▾ leads to the filed one
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').click()")
-    assert page.eval(MENU_RESUME) == ["0"]  # the empty live conversation is not listed
-    page.eval("document.querySelector('#status-menu [data-chat-resume=\"0\"]').click()")
+    assert page.eval(MENU_RESUME) == ["LEAF-001/1"]  # the empty live conversation is not listed
+    page.eval("document.querySelector('#status-menu [data-chat-resume=\"LEAF-001/1\"]').click()")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
-    assert page.eval(users) == ["Kept"] and page.eval("state.chats.get('LEAF-001').archive.length") == 0  # the one filed conversation resumes once picked
+    assert page.eval(users) == ["Kept"] and page.eval("filedOf('LEAF-001').length") == 0  # the one filed conversation resumes once picked
     page.eval(f"{closer}.click()")
     edit_leaf(page, "It shall leaf anew.")
     page.eval("window.confirm = () => { throw new Error('nothing is erased, nothing to confirm'); }")
@@ -1525,8 +1537,8 @@ def test_the_hide_pill_hides_the_chat_and_becomes_the_drop_down_showing_it_again
     page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg:not(.note)').length === 1 && {LEAF_BLOCK}.querySelector('.chat-msg.ai')")
     assert page.eval(users) == []  # the old conversation is filed, the statement being the new one's first message
     assert page.eval(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai').textContent").endswith("|It shall leaf anew.|model-a|low|edit,internet|None")  # a new session, not the old one
-    chat = call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]
-    assert [m["role"] for m in chat["log"]] == ["ai"] and [(c["title"], c["messages"]) for c in chat["archive"]] == [("Kept", 2)]
+    chat = live_chat(base, app, "LEAF-001")
+    assert [m["role"] for m in chat["log"]] == ["ai"] and [(c["title"], c["messages"]) for c in filed_chats(base, app, "LEAF-001")] == [("Kept", 2)]
 
 
 @pytest.mark.syngate("AI_CHAT-CONVERSATIONS", "list")
@@ -1542,23 +1554,23 @@ def test_the_drop_down_of_a_hidden_chat_lists_the_items_conversations_to_resume_
     send(page, "LEAF-001", "Second topic")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
     page.eval(hide)
-    assert page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').title") == "pick a conversation of the item — every one is kept"
+    assert page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').title") == "pick a session of the item — every one is kept"
     page.eval(show)
     entries = "[...document.querySelectorAll('#status-menu [data-chat-resume]')].map((b) => [b.dataset.chatResume, b.getAttribute('role'), b.textContent.split(' · ').slice(0, 2).join(' · ')])"
     assert page.eval("document.getElementById('status-menu').matches(':popover-open')")
-    assert page.eval(entries) == [["live", "menuitem", "● Second topic · 2 messages"], ["0", "menuitem", "○ First topic · 2 messages"]]  # the live one first, then the filed in start order
+    assert page.eval(entries) == [["live", "menuitem", "● Second topic · 2 messages"], ["LEAF-001/1", "menuitem", "○ First topic · 2 messages"]]  # the live one first, then the filed by their addresses
     assert page.eval("[...document.querySelectorAll('#status-menu [data-chat-resume]')].every((b) => /\\d\\d:\\d\\d$/.test(b.textContent))")  # begun today: the time of day closes the entry
-    page.eval("document.querySelector('#status-menu [data-chat-resume=\"0\"]').click()")
+    page.eval("document.querySelector('#status-menu [data-chat-resume=\"LEAF-001/1\"]').click()")
     users = f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent).join()"
     page.wait(f"{users} === 'First topic'")
-    chat = call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]
-    assert [m["text"] for m in chat["log"] if m["role"] == "user"] == ["First topic"] and [c["title"] for c in chat["archive"]] == ["Second topic"]  # swapped
+    chat = live_chat(base, app, "LEAF-001")
+    assert [m["text"] for m in chat["log"] if m["role"] == "user"] == ["First topic"] and [c["title"] for c in filed_chats(base, app, "LEAF-001")] == ["Second topic"]  # swapped
     send(page, "LEAF-001", "Still first")
     page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === 2")
     assert page.eval(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai')[1].textContent").endswith("|Still first|model-a|low|edit,internet|session-1")  # the resumed conversation goes on in its session
     page.eval(hide)
     page.eval(show)
-    assert page.eval(entries) == [["live", "menuitem", "● First topic · 4 messages"], ["0", "menuitem", "○ Second topic · 2 messages"]]
+    assert page.eval(entries) == [["live", "menuitem", "● First topic · 4 messages"], ["LEAF-001/2", "menuitem", "○ Second topic · 2 messages"]]
     page.eval("document.querySelector('#status-menu [data-chat-resume=\"live\"]').click()")
     assert page.eval(f"[{LEAF_BLOCK}.querySelectorAll('.chat-msg').length, document.getElementById('status-menu').matches(':popover-open')]") == [4, False]  # the live one shows as it is
 
@@ -1712,36 +1724,36 @@ def test_an_item_has_one_chat_shown_the_same_at_every_occurrence_and_in_every_ta
 
 
 @pytest.mark.syngate("AI_CHAT-MULTI-010", "turn_keys")
-def test_turns_are_addressed_by_item_and_number_and_an_item_runs_one_turn_at_a_time(server):
+def test_turns_are_addressed_by_session_and_number_and_a_session_runs_one_turn_at_a_time(server):
     base, app = server
     gated = SteppingConnector()
     app.connectors = {"echo": gated}
     setup = {"connector": "echo", "model": "model-a", "effort": "low", "modes": []}
     status, started = call(base, app, "/api/turn", {"uid": "LEAF-001", "text": "Slow one", **setup})
-    assert (status, started["turn"], started["chat"]["turn"], started["chat"]["log"]) == (200, "LEAF-001:1", "LEAF-001:1", [{"role": "user", "text": "Slow one"}])
+    assert (status, started["turn"], started["chat"]["turn"], started["chat"]["log"]) == (200, "LEAF-001/1:1", "LEAF-001/1:1", [{"role": "user", "text": "Slow one"}])
     with pytest.raises(urllib.error.HTTPError) as refused:
         call(base, app, "/api/turn", {"uid": "LEAF-001", "text": "Meanwhile", **setup})
     assert refused.value.code == 409
-    assert call(base, app, "/api/turn", {"uid": "ROOT", "text": "Other item", **setup})[1]["turn"] == "ROOT:1"
+    assert call(base, app, "/api/turn", {"uid": "ROOT", "text": "Other item", **setup})[1]["turn"] == "ROOT/1:1"
     with pytest.raises(urllib.error.HTTPError) as bare:
         call(base, app, "/api/turn/1")
     assert bare.value.code == 404
     deadline = time.monotonic() + 5
-    while not all(call(base, app, f"/api/turn/{key}")[1].get("steps") for key in ("LEAF-001:1", "ROOT:1")) and time.monotonic() < deadline:
+    while not all(call(base, app, f"/api/turn/{key}")[1].get("steps") for key in ("LEAF-001/1:1", "ROOT/1:1")) and time.monotonic() < deadline:
         time.sleep(0.02)
-    running = call(base, app, "/api/turn/LEAF-001:1")[1]
+    running = call(base, app, "/api/turn/LEAF-001/1:1")[1]
     assert running["running"] and [(step["kind"], step["input"], step["result"]) for step in running["steps"]] == [("tool", {"file_path": "Slow one"}, "read")]
-    assert running["steps"][0]["at"] >= 0.5 and call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["steps"] == running["steps"]
+    assert running["steps"][0]["at"] >= 0.5 and live_chat(base, app, "LEAF-001")["steps"] == running["steps"]
     version = call(base, app, "/api/chats")[1]["version"]
     assert call(base, app, f"/api/chats?since={version}&wait=0.3")[1]["version"] == version  # nothing changed: the wait runs out
     gated.release.set()
     assert call(base, app, f"/api/chats?since={version}&wait=5")[1]["version"] > version  # one long poll awaits the turns' end, however many run
-    assert call(base, app, "/api/turn/LEAF-001:1?wait=5")[1]["running"] is False
-    assert call(base, app, "/api/turn/ROOT:1?wait=5")[1]["running"] is False
+    assert call(base, app, "/api/turn/LEAF-001/1:1?wait=5")[1]["running"] is False
+    assert call(base, app, "/api/turn/ROOT/1:1?wait=5")[1]["running"] is False
     chats = call(base, app, "/api/chats")[1]["chats"]
-    assert [m["role"] for m in chats["LEAF-001"]["log"]] == ["user", "ai"] and chats["LEAF-001"]["turn"] is None
-    assert chats["LEAF-001"]["log"][-1]["steps"] == running["steps"] and "steps" not in chats["LEAF-001"]
-    assert call(base, app, "/api/turn", {"uid": "LEAF-001", "text": "Next", **setup})[1]["turn"] == "LEAF-001:2"
+    assert [m["role"] for m in chats["LEAF-001/1"]["log"]] == ["user", "ai"] and chats["LEAF-001/1"]["turn"] is None
+    assert chats["LEAF-001/1"]["log"][-1]["steps"] == running["steps"] and "steps" not in chats["LEAF-001/1"]
+    assert call(base, app, "/api/turn", {"uid": "LEAF-001", "text": "Next", **setup})[1]["turn"] == "LEAF-001/1:2"
 
 
 def linked_page(server, chrome):
@@ -1921,7 +1933,7 @@ def test_a_tree_call_answer_is_applied_to_the_tree_with_or_without_text_beside_i
 
 
 @pytest.mark.syngate("SYNGATE-API-RENAME", "chat")
-def test_a_rename_carries_the_items_chat_and_the_anchor_to_the_new_uid_and_is_refused_while_another_turn_of_the_item_runs(server, syngate_tree):
+def test_a_rename_carries_the_items_sessions_and_the_anchor_to_the_new_uid_and_is_refused_while_another_turn_of_the_item_runs(server, syngate_tree):
     base, app = server
     syngate_dir, _ = syngate_tree
     batch = lambda *calls: "```syngate\n" + json.dumps(list(calls)) + "\n```"
@@ -1932,15 +1944,17 @@ def test_a_rename_carries_the_items_chat_and_the_anchor_to_the_new_uid_and_is_re
     chat = app.chats["ROOT"]
     call(base, app, "/api/turn", {**setup, "uid": "ROOT", "text": "Rename yourself."})
     outcome = chat.turn.snapshot(wait=10)
-    assert (outcome["turn"], outcome["applied"], outcome["reply"]) == ("TOP:1", ["- renamed ROOT to TOP"], "Renamed.")  # the second round ran anchored at TOP
+    assert (outcome["turn"], outcome["applied"], outcome["reply"]) == ("TOP/1:1", ["- renamed ROOT to TOP"], "Renamed.")  # the second round ran anchored at TOP
     assert [step["lines"][1].split(": ", 1)[0] for step in outcome["steps"] if step["kind"] == "calls"] == ["- TOP"]  # so did the query after the rename
     assert not (syngate_dir / "ROOT.yml").exists() and syngatelib.load_tree(syngate_dir)[0]["LEAF-001"].parents == ["TOP"]
-    chats = call(base, app, "/api/chats")[1]["chats"]
-    assert sorted(chats) == ["TOP"] and chats["TOP"]["uid"] == "TOP"
-    assert [(m["role"], m["text"], m.get("applied")) for m in chats["TOP"]["log"]] == [("user", "Rename yourself.", None), ("ai", "Renamed.", ["- renamed ROOT to TOP"])]
+    listed = call(base, app, "/api/chats")[1]
+    chats = listed["chats"]
+    assert sorted(chats) == ["TOP/1"] and (chats["TOP/1"]["uid"], chats["TOP/1"]["address"]) == ("TOP", "TOP/1") and listed["live"] == {"TOP": "TOP/1"}  # the address follows the item
+    assert [(m["role"], m["text"], m.get("applied")) for m in chats["TOP/1"]["log"]] == [("user", "Rename yourself.", None), ("ai", "Renamed.", ["- renamed ROOT to TOP"])]
     app.save_chats()
     stored = json.loads(app.chats_file.read_text())
-    assert sorted(stored) == ["TOP"] and [(m["text"], m.get("applied")) for m in stored["TOP"]["log"]] == [("Rename yourself.", None), ("Renamed.", ["- renamed ROOT to TOP"])]
+    assert sorted(stored["sessions"]) == ["TOP/1"] and stored["live"] == {"TOP": "TOP/1"} and stored["counters"] == {"TOP": 1}
+    assert [(m["text"], m.get("applied")) for m in stored["sessions"]["TOP/1"]["log"]] == [("Rename yourself.", None), ("Renamed.", ["- renamed ROOT to TOP"])]
 
     held = call(base, app, "/api/turn", {**setup, "connector": "gated", "uid": "LEAF-001", "text": "Hold on."})[1]["turn"]
     app.connectors["echo"] = CallsConnector(batch({"tool": "rename", "uid": "LEAF-001", "new_uid": "LEAF-002"}), "Left as it is.")
@@ -2045,9 +2059,9 @@ def test_a_turn_is_awaited_on_the_server_and_a_reloaded_page_re_attaches_to_it(s
     gated.more.set()
     page.wait(f"{HEAD}.textContent.trim().startsWith('1 tool call · 1 subagent · 1 file changed · ')")  # grows live
     assert page.eval(STEPS) == ["reasoningThinking about Slow one", "Readdocs/GUIDE.md · 0.1 s", "agent @ROOTCheck the root", "changeddocs/GUIDE.md"]
-    turn = page.eval("state.chats.get('LEAF-001').turn")
+    turn = page.eval("liveOf('LEAF-001').turn")
     snapshot = call(base, app, f"/api/turn/{turn}")[1]
-    assert turn == "LEAF-001:1" and snapshot["running"] and len(snapshot["steps"]) == 4
+    assert turn == "LEAF-001/1:1" and snapshot["running"] and len(snapshot["steps"]) == 4
     reload(page)
     page.wait(f"{HEAD} && {HEAD}.querySelector('.spinner')")
     assert page.eval(f"{LEAF}.querySelectorAll('.chat-msg.ai').length") == 0 and len(page.eval(STEPS)) == 4  # the steps so far
@@ -2055,7 +2069,7 @@ def test_a_turn_is_awaited_on_the_server_and_a_reloaded_page_re_attaches_to_it(s
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai')")
     assert page.eval(f"{LEAF}.querySelector('.chat-msg.ai').textContent").strip() == "late reply to Slow one"
     assert page.eval(f"[{HEAD}.querySelector('.spinner'), {LEAF}.querySelector('.chat-msg.ai + .turn-activity') !== null, {STEPS}.length]") == [None, True, 4]
-    assert page.eval("[state.chats.get('LEAF-001').turn, state.chats.get('LEAF-001').session]") == [None, "session-late"]
+    assert page.eval("[liveOf('LEAF-001').turn, liveOf('LEAF-001').session]") == [None, "session-late"]
     assert call(base, app, f"/api/turn/{turn}")[1]["running"] is False  # the turn's outcome stays readable: it is also the chat's last message
 
 
@@ -2121,41 +2135,53 @@ def test_a_chat_whose_turn_ended_while_a_background_subagent_runs_shows_no_stop_
     pills = f"[Boolean({LEAF}.querySelector('.block-ai .chat-hide')), Boolean({LEAF}.querySelector('.block-ai .chat-stop')), Boolean({LEAF}.querySelector('.chat-pill.busy'))]"
     send(page, "LEAF-001", "Start")
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai') && {LEAF}.querySelector('.agent-run')")
-    assert app.chats["ROOT"].running and page.eval(pills) == [True, False, False] and page.eval(f"{LEAF}.getAttribute('aria-busy')") is None
+    assert app.chats["ROOT/1"].running and page.eval(pills) == [True, False, False] and page.eval(f"{LEAF}.getAttribute('aria-busy')") is None
     assert page.eval(f"{LEAF}.querySelector('.chat-log > .turn-activity:last-child .turn-head').textContent.trim()") == "1 background subagent running"
     send(page, "LEAF-001", "Again")
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg.ai').length === 2")
-    assert "|Again|" in page.eval(f"{LEAF}.querySelectorAll('.chat-msg.ai')[1].textContent") and app.chats["ROOT"].running  # the message went while the subagent ran
+    assert "|Again|" in page.eval(f"{LEAF}.querySelectorAll('.chat-msg.ai')[1].textContent") and app.chats["ROOT/1"].running  # the message went while the subagent ran
 
     connector.release.set()
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai.agent-report') && !{LEAF}.querySelector('.agent-run')")
     report = f"{LEAF}.querySelector('.chat-msg.ai.agent-report')"
-    assert page.eval(f"[{report}.querySelector('.msg-from').textContent, {report}.querySelector('.msg-part').textContent.trim()]") == ["report of @ROOT", "Waited."]
+    assert page.eval(f"[{report}.querySelector('.msg-from').textContent, {report}.querySelector('.msg-part').textContent.trim()]") == ["report of ROOT/1", "Waited."]
+    assert page.eval(f"{report}.querySelector('.msg-from a.session-link').dataset.session") == "ROOT/1"  # the report links the session, never its transcript
 
 
 class RunningAgentConnector(GatedConnector):
-    """Announces subagent steps still running on ROOT, on the chat's own item and on an unknown one before the gated answer."""
+    """Delegates a message to a new session of ROOT, whose answer is gated, and ends the delegating turn on its report."""
 
     def dispatch(self, context, text, on_step=None, **kwargs):
-        for uid in ("ROOT", "LEAF-001", "NOPE-1"):
-            on_step({"kind": "agent", "uid": uid, "prompt": f"Check {uid}", "report": None, "steps": [], "at": 0.3})
-        return super().dispatch(context, text, on_step=on_step, **kwargs)
+        if heard(text) == "Check ROOT":
+            return super().dispatch(context, text, on_step=on_step, **kwargs)
+        if text.startswith(synthetic.RESULTS_PREAMBLE):
+            return {"kind": "text", "text": "Checked."}, "session-parent"
+        return {"kind": "calls", "calls": [{"tool": "agent", "uid": "ROOT", "prompt": "Check ROOT"}]}, "session-parent"
 
 
 @pytest.mark.syngate("AI_CHAT-AGENT-LINK")
-def test_the_run_indicator_of_a_subagent_on_another_item_is_a_link_jumping_to_that_item(server, chrome):
+def test_the_run_indicator_of_a_running_subagent_is_a_link_opening_its_session_in_a_chat_tab(server, chrome):
     gated = RunningAgentConnector()
     page = open_chat(server, chrome, echo=gated)
     send(page, "LEAF-001", "Slow one")
     page.wait(f"{LEAF}.querySelector('.turn-activity a.agent-run')")
-    runs = f"[...{LEAF}.querySelectorAll('a.jump.agent-run')].map((a) => [a.dataset.uid, a.textContent.trim(), Boolean(a.querySelector('.spinner'))])"
-    assert page.eval(runs) == [["ROOT", "@ROOT", True]]  # neither the chat's own item nor an unknown one
-    assert page.eval(f"[...{LEAF}.querySelectorAll('.chat-step .step-line a.jump')].map((a) => a.dataset.uid)") == ["ROOT", "LEAF-001"]  # the step lines name their items alike
+    runs = f"[...{LEAF}.querySelectorAll('a.session-link.agent-run')].map((a) => [a.dataset.session, a.textContent.trim(), Boolean(a.querySelector('.spinner'))])"
+    assert page.eval(runs) == [["ROOT/1", "ROOT/1", True]]  # the session the subagent runs in, with the mark of its state
+    assert page.eval(f"[...{LEAF}.querySelectorAll('.chat-step .step-line a.session-link')].map((a) => a.dataset.session)") == ["ROOT/1"]  # the step line names its session alike
+    assert page.eval("[state.tab, document.querySelectorAll('#main-panel [data-chat-tab]').length]") == [None, 0]  # a session a turn began opens no tab by itself
     page.eval(f"{LEAF}.querySelector('a.agent-run').click()")
-    landed = "[state.selected, document.querySelector('#doc .block.selected')?.dataset.uid, document.activeElement.dataset.uid]"
-    assert page.eval(landed) == ["ROOT", "ROOT", "ROOT"]
+    tab = "document.querySelector('#main-panel .chat-pane:not([hidden])')"
+    page.wait(f"{tab}?.querySelector('.chat-msg.user')")
+    opened = f"[state.tab, document.querySelector('#main-panel [data-chat-tab][aria-selected=true]').dataset.chatTab, {tab}.dataset.session, document.getElementById('doc-pane').hidden]"
+    assert page.eval(opened) == ["ROOT/1", "ROOT/1", "ROOT/1", True]
+    assert page.eval(f"[...{tab}.querySelectorAll('.chat-msg.user')].map((el) => el.querySelector('.msg-part').textContent.trim())") == ["Check ROOT"]  # the subagent's own session
+    assert page.eval(f"Boolean({tab}.querySelector('.block-ai .chat-stop'))")  # running there, stopped there
     gated.release.set()
+    page.wait(f"{tab}.querySelector('.chat-msg.ai')")
+    assert page.eval(f"{tab}.querySelector('.chat-msg.ai').textContent.trim()") == "late reply to Check ROOT"
+    page.eval("document.getElementById('tab-doc').click()")
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai') && !{LEAF}.querySelector('.agent-run')")
+    assert page.eval(f"{LEAF}.querySelector('.chat-msg.ai').textContent.trim()") == "Checked." and page.eval(f"{LEAF}.querySelectorAll('.chat-msg.user').length") == 1  # none of its messages here
 
 
 class FlakyConnector(EchoConnector):
@@ -2184,7 +2210,7 @@ def test_a_failed_turns_message_offers_a_retry_in_the_same_session_and_its_remov
     assert page.eval(marks) == ["msg-fold msg-child msg-sibling"] * 3 + ["msg-fold msg-retry msg-drop"]
     page.eval(f"{LEAF}.querySelector('.chat-msg.error .msg-retry').click()")
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg.ai').length === 2")
-    roles = lambda: [m["role"] for m in call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"]]
+    roles = lambda: [m["role"] for m in live_chat(base, app, "LEAF-001")["log"]]
     assert roles() == ["user", "ai", "user", "error", "ai"]  # the last message went again, not logged twice
     assert page.eval(f"{LEAF}.querySelectorAll('.chat-msg.ai')[1].textContent").endswith("|Second|model-a|low|edit,internet|session-1")  # the same session
     assert page.eval(marks)[3] == "msg-fold msg-drop"  # the retry stands only on the last message
@@ -2227,7 +2253,7 @@ def test_sending_while_a_turn_runs_or_with_an_empty_statement_keeps_the_editor_a
     assert page.eval(TOASTS) == ["toast info:a turn of LEAF-001 is running — wait for it or stop it"]
     held = f"[state.editing, {LEAF}.querySelector('.chat-input').placeholder, {LEAF}.querySelector('.chat-pill').classList.contains('busy'), Boolean({LEAF}.querySelector('.chat-send'))]"
     assert page.eval(held) == ["ROOT/LEAF-001", WAIT_HINT, True, False]
-    assert [m["role"] for m in call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"]] == ["user"]
+    assert [m["role"] for m in live_chat(base, app, "LEAF-001")["log"]] == ["user"]
     gated.release.set()
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai')")
     page.eval("document.getElementById('toasts').replaceChildren()")
@@ -2235,7 +2261,7 @@ def test_sending_while_a_turn_runs_or_with_an_empty_statement_keeps_the_editor_a
     page.eval(CTRL_ENTER % "document.querySelector('#doc .block.editing textarea')")
     page.wait("document.querySelector('#toasts .toast')")
     assert page.eval(TOASTS) == ["toast info:the statement is empty — nothing to send"] and page.eval("state.editing") == "ROOT/LEAF-001"
-    assert [m["role"] for m in call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"]] == ["user", "ai"]
+    assert [m["role"] for m in live_chat(base, app, "LEAF-001")["log"]] == ["user", "ai"]
 
 
 @pytest.mark.syngate("AI_CHAT-CONTROLS-FOLD-KEEP", "drop_travels")
@@ -2260,7 +2286,7 @@ def test_a_fold_mark_is_frozen_while_a_turn_runs_and_folded_text_does_not_travel
     assert page.eval(f"[{folds}, {hovered}, {LEAF}.classList.contains('busy')]") == [["false"] * 4, "auto", False]
     page.eval(f"{LEAF}.querySelector('.chat-msg.user .msg-fold').click()")
     page.wait(f"{LEAF}.querySelector('.chat-msg.user').classList.contains('dropped')")
-    page.wait("state.chats.get('LEAF-001').session === null")
+    page.wait("liveOf('LEAF-001').session === null")
     send(page, "LEAF-001", "Third")
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg.ai').length === 3")
     travelled = page.eval(f"{LEAF}.querySelectorAll('.chat-msg.ai')[2].textContent")
@@ -2281,9 +2307,9 @@ def test_the_setup_menu_offers_a_new_session_and_a_confirmed_new_chat_both_refus
     page.eval("window.asked = []; window.confirm = (text) => { window.asked.push(text); return false; }")
     reset("chat")
     assert page.eval("window.asked") == ["Delete this chat of LEAF-001? Its 2 messages and session are erased."]
-    assert [m["role"] for m in call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"]] == ["user", "ai"]  # declined: nothing erased
+    assert [m["role"] for m in live_chat(base, app, "LEAF-001")["log"]] == ["user", "ai"]  # declined: nothing erased
     reset("session")
-    page.wait("state.chats.get('LEAF-001').session === null")
+    page.wait("liveOf('LEAF-001').session === null")
     assert page.eval(f"{LEAF}.querySelectorAll('.chat-msg').length") == 2 and page.eval("window.asked.length") == 1  # the history stays, no confirmation needed
     send(page, "LEAF-001", "Second")
     page.wait(f"{LEAF}.querySelector('.block-ai .chat-stop')")
@@ -2293,16 +2319,19 @@ def test_the_setup_menu_offers_a_new_session_and_a_confirmed_new_chat_both_refus
     assert "user: First assistant: first reply" in page.eval(f"{LEAF}.querySelectorAll('.chat-msg.ai')[1].textContent")  # the kept messages travel as the transcript
     reset("begin")
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg').length === 0")
-    page.wait("state.chats.get('LEAF-001').archive.length === 1")
-    chat = call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]
-    assert (chat["log"], page.eval("window.asked.length"), [c["messages"] for c in chat["archive"]]) == ([], 1, [4])  # a new chat files the old one, unasked
+    page.wait("filedOf('LEAF-001').length === 1")
+    chat = live_chat(base, app, "LEAF-001")
+    assert (chat["log"], page.eval("window.asked.length"), [c["messages"] for c in filed_chats(base, app, "LEAF-001")]) == ([], 1, [4])  # a new chat files the old one, unasked
     send(page, "LEAF-001", "Third")
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai')")
     page.eval("window.confirm = () => true")
     reset("chat")
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg').length === 0")
-    chat = call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]
-    assert (chat["log"], [c["messages"] for c in chat["archive"]]) == ([], [4])  # the live conversation is deleted, the filed one untouched
+    deadline = time.monotonic() + 10  # the page shows the delete ahead of the server's answer
+    while live_chat(base, app, "LEAF-001")["log"] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    chat = live_chat(base, app, "LEAF-001")
+    assert (chat["log"], [c["messages"] for c in filed_chats(base, app, "LEAF-001")]) == ([], [4])  # the live conversation is deleted, the filed one untouched
 
 
 LAYOUT = "(() => { const tree = document.getElementById('tree-pane'), width = (el) => Math.round(el.getBoundingClientRect().width), pad = (sel) => parseFloat(getComputedStyle(document.querySelector(sel)).paddingLeft);" \
@@ -2568,34 +2597,50 @@ WIRE_ROWS = ("[...document.querySelectorAll('#bottom-body .wire-entry')].map((ro
 WIRE_COUNT = "document.querySelectorAll('#bottom-body .wire-entry').length"
 
 
+def held_session(app, uid="LEAF-001"):
+    """A session of `uid` the server holds with one message and no turn run, so its wire log holds what a test appends alone. -> its address."""
+    with app._chat_lock:
+        chat = app._numbered(app._chat(uid))
+        chat.log.append({"role": "user", "text": "hi"})
+        app._bump()
+    return chat.address
+
+
 @pytest.mark.syngate("ASSASSIN-UI-CHAT-RUN-OPEN")
-def test_a_turn_of_a_chat_opens_its_raw_log_tab_selected_and_shown_one_tab_per_chat_however_many_turns(server, chrome):
+def test_a_turn_of_a_session_opens_its_log_tab_selected_and_shown_one_tab_per_session_however_many_turns(server, chrome):
     base, app = server
     held = HeldConnector()
     page = item_page(server, chrome, echo=held)
     assert page.eval(f"[{BOTTOM_SHOWN}, document.querySelectorAll('#bottom-tabs [role=tab]').length]") == [False, 0]  # no tab before a turn
     call(base, app, "/api/turn", {"uid": "LEAF-001", "text": "hi", "connector": "echo", "model": "model-a", "effort": "low"})
-    page.wait("document.querySelector('#bottom-tabs [data-wire=\"LEAF-001\"] .spinner')", timeout=15)  # a turn started elsewhere, found running
-    assert page.eval(RUN_TABS) == [["LEAF-001 raw", "true"]] and page.eval(BOTTOM_SHOWN)
+    page.wait("document.querySelector('#bottom-tabs [data-wire=\"LEAF-001/1\"] .spinner')", timeout=15)  # a turn started elsewhere, found running
+    assert page.eval(RUN_TABS) == [["LEAF-001/1 log", "true"]] and page.eval(BOTTOM_SHOWN)
     page.wait(f"{WIRE_COUNT} >= 2")  # the turn's entries so far, live
     held.go.set()
     page.wait("!document.querySelector('#bottom-tabs [data-wire] .spinner')", timeout=15)
     page.eval("setBottomFolded(true)")
-    enter_reply(page, "LEAF-001")
+    page.eval("openChat(state.docRows.find((r) => r.uid === 'LEAF-001'), true)")  # the live session, shown
     page.eval("sendChat(state.docRows.find((r) => r.uid === 'LEAF-001'), null, false, 'again')")  # a turn started from this page
     page.wait("document.querySelectorAll('#bottom-body .wire-turn').length === 2", timeout=15)
-    assert page.eval(RUN_TABS) == [["LEAF-001 raw", "true"]]  # the same tab, not another
+    assert page.eval(RUN_TABS) == [["LEAF-001/1 log", "true"]]  # the same tab, not another
     assert page.eval("!document.body.classList.contains('bottom-folded')")  # selected and shown again
+    page.wait("!liveOf('LEAF-001').turn && liveOf('LEAF-001').log.filter((m) => m.role === 'ai').length === 2", timeout=15)  # a new chat is refused while the turn runs
+    page.eval("(() => { document.querySelector('.chat-setup').click(); document.querySelector('#status-menu [data-chat-reset=\"begin\"]').click(); })()")
+    page.wait("state.live.get('LEAF-001') === 'LEAF-001/2'")
+    page.eval("sendChat(state.docRows.find((r) => r.uid === 'LEAF-001'), null, false, 'anew')")  # a turn of another session of the item
+    page.wait("document.querySelector('#bottom-tabs [data-wire=\"LEAF-001/2\"]')", timeout=15)
+    assert page.eval(RUN_TABS) == [["LEAF-001/1 log", "false"], ["LEAF-001/2 log", "true"]]  # a tab of its own
 
 
 @pytest.mark.syngate("ASSASSIN-UI-CHAT-RUN-ENTRIES")
-def test_raw_log_entries_stand_in_log_order_folded_to_their_header_a_failure_marked_and_unfolded_a_blob_fetched_at_unfold(page, server):
+def test_raw_view_entries_stand_in_log_order_folded_to_their_header_a_failure_marked_and_unfolded_a_blob_fetched_at_unfold(page, server):
     base, app = server
+    address = held_session(app)
     body = {"body": "x" * 5000}  # past the blob limit: a reference until unfolded
-    asked = app.wire.append("LEAF-001", "LEAF-001:1", "request", "connection mix", "POST https://mix.example/v1", body)
-    app.wire.append("LEAF-001", "LEAF-001:1", "chunk", "connection mix", "orchestrator", ["data: a", "data: b"], answers=asked)
-    app.wire.append("LEAF-001", "LEAF-001:1", "response", "connection mix", "orchestrator", {"status": 200}, answers=asked)
-    page.eval("attachWire('LEAF-001')")
+    asked = app.wire.append(address, f"{address}:1", "request", "connection mix", "POST https://mix.example/v1", body)
+    app.wire.append(address, f"{address}:1", "chunk", "connection mix", "orchestrator", ["data: a", "data: b"], answers=asked)
+    app.wire.append(address, f"{address}:1", "response", "connection mix", "orchestrator", {"status": 200}, answers=asked)
+    page.eval(f"reloadChats().then(() => attachWire('{address}', {{ view: 'raw' }})).then(() => null)")
     page.wait(f"{WIRE_COUNT} === 3")
     assert page.eval(WIRE_ROWS) == [["request", "connection mix → POST https://mix.example/v1", "200", True, False],  # its outcome: the response answering it
                                     ["chunk", "connection mix → orchestrator", "2 lines", True, False],
@@ -2603,11 +2648,11 @@ def test_raw_log_entries_stand_in_log_order_folded_to_their_header_a_failure_mar
     times = page.eval("[...document.querySelectorAll('#bottom-body .wire-time')].map((el) => el.textContent)")
     assert all(len(time) == 12 and time[2] == time[5] == ":" and time[8] == "." for time in times)  # local time to the millisecond
     assert page.eval("[...document.querySelectorAll('#bottom-body .wire-answers')].map((el) => el.textContent)") == [f"↩ {asked}"] * 2
-    app.wire.append("LEAF-001", "LEAF-001:2", "failure", "cli claude", "orchestrator", {"message": "exit 1\nstderr tail"}, stage="cli claude")
+    app.wire.append(address, f"{address}:2", "failure", "cli claude", "orchestrator", {"message": "exit 1\nstderr tail"}, stage="cli claude")
     page.wait(f"{WIRE_COUNT} === 4")  # arrived by the long poll
     assert page.eval(WIRE_ROWS)[3] == ["failure", "cli claude → orchestrator", "cli claude exit 1", False, True]  # marked, shown unfolded
     assert page.eval("document.querySelectorAll('#bottom-body .wire-entry')[3].querySelector('pre').textContent") == json.dumps({"message": "exit 1\nstderr tail"}, indent=2)
-    assert page.eval("[...document.querySelectorAll('#bottom-body .wire-turn')].map((el) => el.textContent)") == ["turn LEAF-001:1", "turn LEAF-001:2"]
+    assert page.eval("[...document.querySelectorAll('#bottom-body .wire-turn')].map((el) => el.textContent)") == [f"turn {address}:1", f"turn {address}:2"]
     page.eval("document.querySelector('#bottom-body .wire-entry .wire-head').click()")
     page.wait("document.querySelector('#bottom-body .wire-entry[data-kind=request] pre')")
     assert page.eval("document.querySelector('#bottom-body .wire-entry[data-kind=request] pre').textContent") == json.dumps(body, indent=2)  # the blob verbatim
@@ -2616,34 +2661,37 @@ def test_raw_log_entries_stand_in_log_order_folded_to_their_header_a_failure_mar
 
 
 @pytest.mark.syngate("ASSASSIN-UI-CHAT-RUN-KEEP")
-def test_raw_log_tabs_stay_across_a_reload_the_selected_one_selected_and_close_with_their_close_mark(page, server):
+def test_log_tabs_stay_across_a_reload_the_selected_one_selected_and_close_with_their_close_mark(page, server):
     base, app = server
-    app.wire.append("LEAF-001", "LEAF-001:1", "message", "user", "orchestrator", {"text": "hi"})
+    address = held_session(app)
+    app.wire.append(address, f"{address}:1", "message", "user", "orchestrator", {"text": "hi"})
     ran(page)
-    page.eval("attachWire('LEAF-001')")
+    page.eval(f"reloadChats().then(() => attachWire('{address}')).then(() => null)")
     page.wait(f"{WIRE_COUNT} === 1")
-    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["LEAF-001 raw", "true"]]
+    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["LEAF-001/1 log", "true"]]
     reload(page)
     page.wait(f"document.querySelector('#bottom-tabs [data-end=ok] .tab-label')?.textContent === '1. Test' && {WIRE_COUNT} === 1")
-    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["LEAF-001 raw", "true"]]  # back in their order, the raw log selected and read again
+    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["LEAF-001/1 log", "true"]]  # back in their order, the log selected and read again
     page.eval("document.querySelector('#bottom-tabs [data-wire]').parentElement.querySelector('.tab-close').click()")
     assert page.eval(RUN_TABS) == [["1. Test", "true"]] and page.eval("document.querySelectorAll('#bottom-body .wire-panel').length") == 0
     reload(page)
     page.wait("document.querySelector('#bottom-tabs [data-end=ok] .tab-label')?.textContent === '1. Test'")
-    assert page.eval(RUN_TABS) == [["1. Test", "true"]]  # a closed raw log stays closed
+    assert page.eval(RUN_TABS) == [["1. Test", "true"]]  # a closed log stays closed
 
 
 @pytest.mark.syngate("ASSASSIN-UI-CHAT-RUN-MENU")
-def test_the_raw_log_entry_of_the_chat_setup_menu_opens_the_chat_raw_log_tab_with_no_turn_running(server, chrome):
+def test_the_log_entry_of_the_chat_setup_menu_opens_the_log_tab_of_the_session_shown_with_no_turn_running(server, chrome):
     base, app = server
-    app.wire.append("LEAF-001", "LEAF-001:1", "message", "user", "orchestrator", {"text": "hi"})
-    page = open_chat(server, chrome)
+    address = held_session(app)
+    app.wire.append(address, f"{address}:1", "message", "user", "orchestrator", {"text": "hi"})
+    page = item_page(server, chrome)
+    page.eval("openChat(state.docRows.find((r) => r.uid === 'LEAF-001'), true)")  # the live session, shown
     assert page.eval("document.querySelectorAll('#bottom-tabs [role=tab]').length") == 0
     for _ in range(2):  # opened, then selected again and shown from a folded panel
         page.eval("document.querySelector('.chat-setup').click()")
-        assert page.eval("[document.querySelector('#status-menu [data-chat-wire]').textContent, document.querySelector('#status-menu [data-chat-wire]').disabled]") == ["≡ Raw log", False]
+        assert page.eval("[document.querySelector('#status-menu [data-chat-wire]').textContent, document.querySelector('#status-menu [data-chat-wire]').disabled]") == ["≡ Log", False]
         page.eval("document.querySelector('#status-menu [data-chat-wire]').click()")
-        assert not page.eval(MENU_OPEN) and page.eval(RUN_TABS) == [["LEAF-001 raw", "true"]] and page.eval(BOTTOM_SHOWN)
+        assert not page.eval(MENU_OPEN) and page.eval(RUN_TABS) == [["LEAF-001/1 log", "true"]] and page.eval(BOTTOM_SHOWN)
         assert page.eval("!document.body.classList.contains('bottom-folded')")
         page.wait(f"{WIRE_COUNT} === 1")
         page.eval("setBottomFolded(true)")
@@ -3064,12 +3112,21 @@ def test_a_message_sent_while_a_turn_runs_is_queued_reaches_the_ai_at_its_next_s
     assert app.chats["LEAF-001"].queue == []
     send(page, "LEAF-001", "Later")  # the green send pill of a running turn queues too
     page.wait(f"{LEAF}.querySelector('.chat-msg.user.queued')")
+    gap, resend = [], app._resend
+    def watched(chat, waiting):  # between the turn's end and the next turn's start the message is still queued, shown somewhere
+        with app._chat_lock:
+            gap.append((chat.snapshot().get("queue"), chat.running))
+        resend(chat, waiting)
+    app._resend = watched
     second.set()  # the turn ends on text: what is still queued goes at once as the next turn, in the same session
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg.ai:not(.interim)').length === 2 && !{LEAF}.querySelector('.block-ai .chat-stop')")
     log = app.chats["LEAF-001"].log
     assert [(m["role"], m["text"]) for m in log] == [("user", "First"), ("ai", "Took it."), ("user", "Later"), ("ai", "And that.")]
     assert [step["text"] for step in log[1]["steps"] if step["kind"] == "user"] == ["Mid"]
     assert connector.heard[2] == ("Later", "session-2") and app.chats["LEAF-001"].kept()[1] == {"role": "user", "text": "Mid"}
+    assert gap == [([{"text": "Later"}], False)] and app.chats["LEAF-001"].queue == []
+    probe = "(() => { state.chats.set('probe', {address: 'probe', log: [], queue: [{text: 'x'}]}); const on = anyRunning(); state.chats.delete('probe'); return on; })()"
+    assert page.eval(probe) is True  # a queue without a turn keeps the page polling for the turn it starts
 
 
 @pytest.mark.syngate("AI_CHAT-SEND-NOW")

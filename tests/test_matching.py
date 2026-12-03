@@ -3,7 +3,7 @@
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
 """The pure part of agent match (ORCHESTRATOR-MATCH, ORCHESTRATOR-MATCH-GATE, ORCHESTRATOR-ORIGIN): the gate over an injected embedding,
-the match agent's confirmation over an injected judge and the origins a match is tried for; and the matched exchange in the chat
+the match agent's confirmation over an injected judge and the origins a match is tried for; and the session a matched message begins
 (ORCHESTRATOR-MATCH-LOG)."""
 
 import json
@@ -110,7 +110,7 @@ class MatchingConnection:
 
 
 @pytest.mark.syngate("ORCHESTRATOR-MATCH-LOG")
-def test_the_matched_message_and_the_agents_report_are_messages_of_the_chats_log_and_session(tmp_path, syngate_tree):
+def test_the_matched_message_begins_an_off_context_session_of_the_agent_the_session_it_was_typed_in_keeping_a_link_line_alone(tmp_path, syngate_tree):
     syngate_dir, make_item = syngate_tree
     make_item(syngate_dir, "ROOT", "Root.\n", parents=())
     app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=syngate_dir)
@@ -121,15 +121,19 @@ def test_the_matched_message_and_the_agents_report_are_messages_of_the_chats_log
     say = lambda text: app.turn_snapshot(app.start_turn({**setup, "uid": "ROOT", "text": text})["turn"], wait=5)
 
     assert say("hello")["reply"] == "answered 1"
-    assert say("run the tests")["reply"] == "3 tests passed"
-    log = app.chats["ROOT"].log
-    assert [entry["text"] for entry in log] == ["hello", "answered 1", "run the tests", "3 tests passed"]
-    assert log[-1].get("matched") == "test" and app.chats["ROOT"].session == "dag-session"
-    assert say("what did it say")["reply"] == "answered 2"
+    handed = say("run the tests")
+    assert (handed["matched"], handed["link"]) == ("test", "test/1") and "reply" not in handed  # no turn of the session ran
+    assert app.turn_snapshot("test/1:1", wait=5)["reply"] == "3 tests passed"
+    off, typed = app.chats["test/1"], app.chats["ROOT"]
+    assert (off.agent, off.uid, off.source, off.origin, off.session) == ("test", None, "ROOT/1", "user", "agent-session")
+    assert [(entry["role"], entry["text"]) for entry in off.log] == [("user", "run the tests"), ("ai", "3 tests passed")]
+    assert [(entry["role"], entry["text"]) for entry in typed.log] == [("user", "hello"), ("ai", "answered 1"), ("link", "→ test/1")]
+    assert (typed.log[-1]["agent"], typed.log[-1]["session"]) == ("test", "test/1") and typed.session == "dag-session" and typed.turns == 1
+    assert say("what did it say")["turn"] == "ROOT/1:2"  # the number the handed-over message left
     text, session = connection.prompts[-1]
-    assert session == "dag-session" and "run the tests" in text and "3 tests passed" in text and text.endswith("what did it say")
+    assert session == "dag-session" and text.endswith("what did it say") and "run the tests" not in text and "3 tests passed" not in text
 
-    app.chats["ROOT"].session = None  # without a session the kept history carries the matched exchange
+    typed.session = None  # without a session the kept history carries the session's own exchange alone: the link line is outside it
     say("and now")
     text, session = connection.prompts[-1]
-    assert session is None and "user: run the tests" in text and "assistant: 3 tests passed" in text
+    assert session is None and "user: hello" in text and "run the tests" not in text and "3 tests passed" not in text and "test/1" not in text

@@ -22,7 +22,7 @@ def turn_of(app, uid, text):
 
 
 def path_of(app, uid, kinds=("message", "decision", "dispatch", "answer", "reply")):
-    return [entry for entry in app.wire.entries(uid) if entry["kind"] in kinds]
+    return [entry for entry in app.wire.entries(app.chats[uid].address) if entry["kind"] in kinds]  # `uid`: an address, or an item's UID for its live session
 
 
 @pytest.mark.syngate("SYNTHETIC-WIRE-TURN-PATH", "order")
@@ -49,8 +49,9 @@ def test_an_error_closes_the_turn_path_and_a_delegated_turn_runs_its_own_path_in
     app.connectors = {"echo": Scripted(calls({"tool": "agent", "uid": "LEAF-001"}), {"kind": "text", "text": "child done"},
                                         {"kind": "text", "text": "parent done"})}
     parent, _ = turn_of(app, "ROOT", "Delegate it.")
-    child = app.chats["LEAF-001"].turn.id
-    child_path = path_of(app, "LEAF-001", ("message", "dispatch", "answer", "reply"))
+    assert "LEAF-001" not in app.chats  # the delegated session is a session of its own, never the item's live one
+    child = app.chats["LEAF-001/1"].turn.id
+    child_path = path_of(app, "LEAF-001/1", ("message", "dispatch", "answer", "reply"))
     assert [entry["kind"] for entry in child_path] == ["message", "dispatch", "answer", "reply"]
     assert child_path[0]["origin"] == parent and child_path[-1]["target"] == parent and {entry["turn"] for entry in child_path} == {child}
     assert [entry["kind"] for entry in path_of(app, "ROOT", ("message", "dispatch", "answer", "reply"))] == \
@@ -74,7 +75,7 @@ def test_a_thread_the_turn_starts_records_under_the_turns_binding(app, monkeypat
     key, _ = turn_of(app, "LEAF-001", "Say something.")
     app.chats["LEAF-001"].turn.pruning.join(10)
     assert heard and heard[0] is not None
-    judged = next(entry for entry in app.wire.entries("LEAF-001") if entry["n"] == heard[0])
+    judged = next(entry for entry in app.wire.entries("LEAF-001/1") if entry["n"] == heard[0])
     assert judged["turn"] == key and judged["target"] == "agent " + pruning.AGENT
     assert judged["n"] > path_of(app, "LEAF-001", ("reply",))[-1]["n"]  # after the reply, by the turn's address
     assert wirelog.current() is None  # the test's own thread was never bound

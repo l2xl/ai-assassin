@@ -184,7 +184,7 @@ def test_after_several_commits_the_ai_formulates_the_review_message_in_the_revie
     assert git(app.root, "log", "--format=%s").splitlines() == ["Review: the tree and its guide", "Reword the guide", "Add the tree"]
     asked = scripted.heard[0]["text"]
     assert "ROOT" in asked and "LEAF-001" in asked and asked.endswith("- Reword the guide\n- Add the tree")
-    assert [(m["role"], m.get("agent")) for m in call(base, app, "/api/chats")[1]["chats"]["ROOT"]["log"]] == [("user", "review"), ("ai", None)]
+    assert [(m["role"], m.get("agent")) for m in call(base, app, "/api/chats")[1]["chats"]["ROOT/1"]["log"]] == [("user", "review"), ("ai", None)]
 
     leaf = app.root / "syngate" / "LEAF-001.yml"
     leaf.write_text(leaf.read_text().replace("It shall leaf.", "It shall leaf again."))
@@ -203,7 +203,10 @@ def test_the_popup_offers_the_commit_with_ai_and_holds_the_review_while_its_foot
     (app.root / "GUIDE.md").write_text("# Guide\n\nDraft.\n")
     status, body = refused(base, app, "/api/run", {"action": "review", "uids": ["LEAF-001"]})
     assert (status, body["error"], body["files"]) == (409, "commit first: GUIDE.md", ["GUIDE.md"])
-    app.connectors = {"echo": (scripted := Scripted({"kind": "text", "text": "Committed."}))}
+    from test_agents import Routed
+    app.connectors = {"echo": (scripted := Routed({"kind": "text", "text": "Committed."}))}
+    (app.root / ".git" / "info" / "exclude").write_text(f"{app.settings_file.name}\n")  # the server's own settings are no change of the project
+    app.write_settings("orchestrator", {"agents": {"default": {"connection": "echo", "model": "model-a"}}})  # the route of the commit agent
     page = Page(chrome, f"{base}/?token={app.token}")
     page.wait("document.querySelector('#tree [data-path]')")
     popup = "document.querySelector('#doc .block[data-uid=\"LEAF-001\"] legend .status').click()"
@@ -211,10 +214,19 @@ def test_the_popup_offers_the_commit_with_ai_and_holds_the_review_while_its_foot
                ".map((el) => [el.textContent, el.disabled === true, el.title])")
     page.eval(f"select('LEAF-001', 'ROOT/LEAF-001'); {popup}")
     assert page.eval(actions) == [["👀 Mark reviewed", True, "commit first: GUIDE.md"],
-                                  ["⎇ Commit with AI", False, "1 file uncommitted — the AI commits them in this item's chat"], ["commit first: 1 file", False, "GUIDE.md"]]
+                                  ["⎇ Commit with AI", False, "1 file uncommitted — the commit agent commits them in a session of its own, opened in a chat tab"], ["commit first: 1 file", False, "GUIDE.md"]]
     page.eval("document.querySelector('#tests-pop [data-commit]').click()")
-    page.wait("document.querySelector('#doc .block[data-uid=\"LEAF-001\"] .chat-msg.ai')")
-    assert scripted.heard[0]["text"] == "Commit the uncommitted changes of the project." and app.chats["LEAF-001"].log[0]["text"] == scripted.heard[0]["text"]
+    tab = "document.querySelector('#main-panel .chat-pane:not([hidden])')"
+    page.wait(f"{tab}?.querySelector('.chat-msg.ai')")  # the commit agent's session, in a chat tab of its own, opened at once and selected
+    assert page.eval(f"[state.tab, {tab}.dataset.session, {tab}.querySelector('.chat-msg.ai .msg-part').textContent.trim()]") == ["commit/1", "commit/1", "Committed."]
+    ran = [entry for entry in scripted.heard if entry["agent"] == "commit"]
+    assert ran[0]["text"] == "Commit the uncommitted changes of the project." and app.chats["commit/1"].log[0]["text"] == ran[0]["text"]
+    assert [(m["role"], m.get("session")) for m in app.chats["LEAF-001"].log] == [("link", "commit/1")]  # the item's session keeps the link line alone
+    page.eval("document.getElementById('tab-doc').click()")
+    link = "document.querySelector('#doc .block[data-uid=\"LEAF-001\"] .chat-msg.link a.session-link')"
+    assert page.eval(f"[{link}.dataset.session, {link}.textContent]") == ["commit/1", "→ commit/1"]
+    page.eval(f"{link}.click()")
+    assert page.eval("state.tab") == "commit/1"  # the link line selects the tab
     git(app.root, "commit", "-qam", "Draft the guide")
     page.wait("state.model.uncommitted.length === 0")  # the page follows the repository
     page.eval(popup)

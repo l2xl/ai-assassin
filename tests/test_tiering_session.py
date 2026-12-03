@@ -58,7 +58,7 @@ def test_the_system_prompt_of_a_session_is_composed_once_with_its_files_as_measu
     turn(base, app, "LEAF-001", "Second", modes=["tree"])
     turn(base, app, "LEAF-001", "Third", modes=["tree"])
     assert echo.contexts == [first] * 3  # byte for byte, whatever changed on disk
-    assert assassin_ui.Chat.restore("LEAF-001", app.chats["LEAF-001"].record()).keep["context"] == first
+    assert assassin_ui.Chat.restore(app.chats["LEAF-001"].record()).keep["context"] == first
     call(base, app, "/api/chat/LEAF-001", {"reset": True})
     turn(base, app, "LEAF-001", "Fourth", modes=["tree"])
     assert echo.contexts[3] != first and "changed" in echo.contexts[3] and BIG in echo.contexts[3]  # a new session composes anew

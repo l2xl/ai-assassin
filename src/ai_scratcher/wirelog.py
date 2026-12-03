@@ -2,9 +2,10 @@
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
-"""The wire log (SYNTHETIC-WIRE): the append-only record of every API-level exchange of an item's chat, one JSON line per entry in
-`assassin_wire/<UID>.jsonl`, payloads past a size limit kept once by digest in `assassin_wire/blobs/`, credentials redacted, and a
-recording that never changes the exchange it records (`design/synthetic/wire_log.md`)."""
+"""The wire log (SYNTHETIC-WIRE): the append-only record of every API-level exchange of a chat session, one JSON line per entry in
+`assassin_wire/<UID>/<s>.jsonl` -- `<agent>/<s>.jsonl` off-context --, payloads past a size limit kept once by digest in
+`assassin_wire/blobs/`, credentials redacted, and a recording that never changes the exchange it records; a file of the earlier per-item
+layout, `assassin_wire/<UID>.jsonl`, is read as the item's legacy log `<UID>/legacy` (`design/synthetic/wire_log.md`)."""
 
 import hashlib
 import json
@@ -33,6 +34,10 @@ BEARER_RE = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+")
 # A known key shorter than this is redacted only where it stands as a whole value, never inside a text.
 SECRET_MIN = 8
 UID_RE = re.compile(r"[A-Za-z0-9_-]+")
+# The number part of the address an item's log of the earlier per-item layout is read by: `<UID>/legacy`.
+LEGACY = "legacy"
+# A session address: the item or the agent, then the session's number -- or `LEGACY`.
+ADDRESS_RE = re.compile(r"([A-Za-z0-9_-]+)/(\d+|legacy)")
 DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 
 
@@ -90,7 +95,7 @@ def is_blob(payload):
 
 
 def report_once(told):
-    """The reporter of recording failures: one line on the server's error output per (chat, cause) until a write of the chat succeeds again."""
+    """The reporter of recording failures: one line on the server's error output per (session, cause) until a write of the session succeeds again."""
     def report(uid, err):
         cause = (uid, type(err).__name__)
         if cause not in told:
@@ -100,8 +105,8 @@ def report_once(told):
 
 
 class store:
-    """The wire log of the project `root`: one append-only file of entries per chat and the blobs they share. `secrets()` gives the keys
-    to redact beside the credential keys; `report(uid, error)` hears a recording that failed, the error never raised."""
+    """The wire log of the project `root`: one append-only file of entries per chat session, named by its address, and the blobs they share.
+    `secrets()` gives the keys to redact beside the credential keys; `report(address, error)` hears a recording that failed, the error never raised."""
 
     def __init__(self, root, limit=BLOB_LIMIT, secrets=None, report=None):
         self.folder = Path(root) / WIRE_DIR
@@ -113,10 +118,26 @@ class store:
         self.pending = {}  # digest -> the appends in flight whose entry names that blob: a sweep spares them
         self.changed = threading.Condition()
 
-    def path(self, uid):
-        if not (isinstance(uid, str) and UID_RE.fullmatch(uid)):
-            raise ValueError(f"no chat UID: {uid!r}")
-        return self.folder / f"{uid}.jsonl"
+    def path(self, address, write=False):
+        """The file of the session `address`: `<UID>/<s>.jsonl`, an item's legacy log `<UID>/legacy` being its file of the earlier per-item layout,
+        which is read and never the file to `write`."""
+        found = ADDRESS_RE.fullmatch(address) if isinstance(address, str) else None
+        if not found:
+            raise ValueError(f"no session address: {address!r}")
+        if found[2] != LEGACY:
+            return self.folder / found[1] / f"{found[2]}.jsonl"
+        if write:
+            raise ValueError(f"the legacy log of {found[1]} is never appended to")
+        return self.folder / f"{found[1]}.jsonl"
+
+    def sessions(self, uid):
+        """The addresses of the logs kept for the item or agent `uid`, by number, its legacy log last."""
+        numbers = sorted(int(path.stem) for path in (self.folder / uid).glob("*.jsonl") if path.stem.isdigit()) if UID_RE.fullmatch(str(uid)) else []
+        return [*(f"{uid}/{number}" for number in numbers), *([f"{uid}/{LEGACY}"] if numbers is not None and (self.folder / f"{uid}.jsonl").is_file() else [])]
+
+    def legacy(self):
+        """The UIDs of the items holding a legacy log, in order."""
+        return sorted(path.stem for path in self.folder.glob("*.jsonl") if UID_RE.fullmatch(path.stem))
 
     def blob_path(self, digest):
         if not (isinstance(digest, str) and DIGEST_RE.fullmatch(digest)):
@@ -130,14 +151,15 @@ class store:
             (self.folder / IGNORE).write_text("*\n", encoding="utf-8")
         return folder
 
-    def chat_lock(self, uid):
+    def chat_lock(self, address):
+        """The lock of the sessions of one item or agent -- the name ahead of the address's number, or a bare name: their appends, a rename and a drop exclude each other."""
         with self.lock:
-            return self.locks.setdefault(uid, threading.Lock())
+            return self.locks.setdefault(address.partition("/")[0], threading.Lock())
 
     def append(self, uid, turn, kind, origin, target, payload=None, answers=None, stage=None, at=None):
-        """Record one entry of the chat `uid` -> its number; None where it could not be written, the failure reported and never raised. A
-        callable `uid` or `turn` is read as the entry is written, under the chat's lock: a chat renamed meanwhile is written under its new
-        UID, and one the callable `uid` names as None -- dropped -- not at all."""
+        """Record one entry of the session `uid` addresses -> its number; None where it could not be written, the failure reported and never
+        raised. A callable `uid` or `turn` is read as the entry is written, under the session's lock: a session whose item was renamed meanwhile
+        is written under its new address, and one the callable `uid` names as None -- dropped -- not at all."""
         chat = uid
         try:
             if kind not in KINDS:
@@ -155,7 +177,7 @@ class store:
                 chat = named(uid)
                 if chat is None:
                     return None
-                path = self.path(chat)
+                path = self.path(chat, write=True)
                 with self.chat_lock(chat):
                     if named(uid) != chat:
                         continue  # renamed or dropped while the lock was awaited
@@ -232,7 +254,7 @@ class store:
                     self.pending.pop(payload["blob"], None)
 
     def entries(self, uid, after=0):
-        """The whole entries of the chat numbered past `after`, in order; a torn line skipped, a chat without a log none."""
+        """The whole entries of the session `uid` addresses numbered past `after`, in order; a torn line skipped, a session without a log none."""
         try:
             text = self.path(uid).read_text(encoding="utf-8", errors="surrogateescape")
         except (OSError, ValueError):
@@ -260,45 +282,58 @@ class store:
         return None if data is None else decoded(data, held["type"])
 
     def rename(self, uid, new_uid, then=None):
-        """Move the log of the chat `uid` to `new_uid`, as the chat follows its item's rename -- nothing to move for a chat without a log --,
-        then call `then`, both chats' locks held throughout: a running turn's entry is written wholly before the move or after it, under the
-        UID `then` gives its chat."""
-        old, new = self.path(uid), self.path(new_uid)
+        """Move the logs of the sessions of the item `uid` -- its legacy log among them -- to `new_uid`, as the sessions follow their item's
+        rename -- nothing to move for an item without a log --, then call `then`, both items' locks held throughout: a running turn's entry is
+        written wholly before the move or after it, under the address `then` gives its session."""
+        for name in (uid, new_uid):
+            if not (isinstance(name, str) and UID_RE.fullmatch(name)):
+                raise ValueError(f"no item UID: {name!r}")
         first, second = sorted((uid, new_uid))
         with self.chat_lock(first), self.chat_lock(second):
-            if old.exists():
-                self.made(new.parent)
-                os.replace(old, new)
-            self.numbers.pop(new_uid, None)
-            if uid in self.numbers:
-                self.numbers[new_uid] = self.numbers.pop(uid)
+            for old, new in ((self.folder / uid, self.folder / new_uid), (self.folder / f"{uid}.jsonl", self.folder / f"{new_uid}.jsonl")):
+                if old.exists():
+                    self.made(new.parent)
+                    os.replace(old, new)
+            for address in [address for address in self.numbers if address.partition("/")[0] == new_uid]:
+                del self.numbers[address]
+            for address in [address for address in self.numbers if address.partition("/")[0] == uid]:
+                self.numbers[f"{new_uid}/{address.partition('/')[2]}"] = self.numbers.pop(address)
             if then is not None:
                 then()
 
     def drop(self, uid, then=None):
-        """Delete the log of the chat `uid`, dropped with its item -- calling `then` under the chat's lock, which drops the chat so no entry
-        of a turn still running follows --, then the blobs no other log references."""
+        """Delete the log of the session `uid` addresses -- or, by a bare item UID, the logs of all its sessions with its legacy log, dropped
+        with the item -- calling `then` under the lock, which drops the sessions so no entry of a turn still running follows --, then the
+        blobs no other log references."""
         with self.chat_lock(uid):
             if then is not None:
                 then()
-            try:
-                self.path(uid).unlink()
-            except FileNotFoundError:
-                pass
-            self.numbers.pop(uid, None)
+            paths = [self.path(uid)] if "/" in uid else [*(self.folder / uid).glob("*.jsonl"), self.folder / f"{uid}.jsonl"] if UID_RE.fullmatch(uid) else []
+            for path in paths:
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
+            if "/" not in uid and paths:
+                try:
+                    (self.folder / uid).rmdir()
+                except OSError:
+                    pass
+            for address in [address for address in self.numbers if address == uid or "/" not in uid and address.partition("/")[0] == uid]:
+                del self.numbers[address]
         self.sweep()
 
     def sweep(self):
         """Delete every blob no log of the folder references, but one an append in flight is about to name; a failure reported, never raised."""
         try:
             held = set()
-            for path in self.folder.glob("*.jsonl"):
+            for path in (*self.folder.glob("*.jsonl"), *self.folder.glob("*/*.jsonl")):
                 held |= {entry["payload"]["blob"] for entry in parsed(path.read_text(encoding="utf-8", errors="surrogateescape")) if is_blob(entry.get("payload"))}
             for blob in (self.folder / BLOBS).glob("*"):
                 try:
                     with self.lock:
                         spared = blob.name in self.pending
-                    if blob.name not in held and not spared:
+                    if DIGEST_RE.fullmatch(blob.name) and blob.name not in held and not spared:
                         blob.unlink()
                 except OSError:
                     pass
@@ -323,8 +358,8 @@ def parsed(text):
 
 
 class binding(NamedTuple):
-    """What the recording of a thread is bound to: the store, the chat's UID and the turn address -- each of the two a value, or a callable
-    giving it as an entry is written, so the entries of a turn follow its chat through a rename."""
+    """What the recording of a thread is bound to: the store, the session's address -- `uid` -- and the turn address -- each of the two a
+    value, or a callable giving it as an entry is written, so the entries of a turn follow its session through a rename of its item."""
     store: object
     uid: str
     turn: str
@@ -340,8 +375,8 @@ def current():
 
 
 class bind:
-    """Bind the recording of the calling thread to the turn `turn` of the chat `uid` in `store` while the block runs, the binding before it
-    standing again after it."""
+    """Bind the recording of the calling thread to the turn `turn` of the session `uid` addresses in `store` while the block runs, the
+    binding before it standing again after it."""
 
     def __init__(self, store, uid, turn):
         self.binding = binding(store, uid, turn)

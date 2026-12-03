@@ -1,0 +1,7 @@
+---
+parents: [AI_CHAT-SESSION]
+sources: [src/ai_scratcher/loglib.py, src/ai_scratcher/wirelog.py]
+test: ~
+---
+Session address
+is `<UID>/<s>` for a session of an item and `<agent>/<s>` for an off-context one, `s` never reused, a turn being `<session>:<n>` with `n` counted from 1 within its session; the chats and turn API name sessions and turns by it alone.

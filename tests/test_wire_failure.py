@@ -24,7 +24,8 @@ def turn_of(app, uid, text):
 
 
 def failures(app, uid):
-    return [entry for entry in app.wire.entries(uid) if entry["kind"] == "failure"]
+    """The failure entries of the wire log of the session `uid` names: an address, or an item's UID for its live session."""
+    return [entry for entry in app.wire.entries(app.chats[uid].address) if entry["kind"] == "failure"]
 
 
 @pytest.mark.syngate("SYNTHETIC-WIRE-ERROR", "parse")
@@ -34,7 +35,7 @@ def test_a_malformed_answer_is_a_parse_failure_answering_its_dispatch_with_the_a
     key, outcome = turn_of(app, "LEAF-001", "Answer.")
     assert outcome["reply"] == "fine"
     failed, = failures(app, "LEAF-001")
-    dispatch = next(entry for entry in app.wire.entries("LEAF-001") if entry["kind"] == "dispatch")
+    dispatch = next(entry for entry in app.wire.entries("LEAF-001/1") if entry["kind"] == "dispatch")
     assert (failed["stage"], failed["turn"], failed["answers"]) == ("orchestrator parse", key, dispatch["n"])
     payload = app.wire.payload(failed)
     assert "not valid JSON" in payload["message"] and payload["received"] == malformed
@@ -49,7 +50,7 @@ def test_a_harness_bug_ending_the_turn_is_an_interrupted_failure_ahead_of_its_re
     failed, = failures(app, "LEAF-001")
     assert failed["stage"] == "orchestrator interrupted" and failed["turn"] == key
     assert "RuntimeError: a bug" in app.wire.payload(failed)["message"]
-    assert app.wire.entries("LEAF-001")[-1]["kind"] == "reply" and app.wire.entries("LEAF-001")[-1]["n"] > failed["n"]
+    assert app.wire.entries("LEAF-001/1")[-1]["kind"] == "reply" and app.wire.entries("LEAF-001/1")[-1]["n"] > failed["n"]
 
 
 def stopped_turn(app, stop):
@@ -87,12 +88,12 @@ def test_a_model_service_failing_in_a_turn_is_a_service_failure_naming_the_locat
             raise services.service_error("refused")
     log = wirelog.store(tmp_path)
     health = services.health(lambda: [("embed", [first, second])], probe)
-    with wirelog.bind(log, "ITEM", "ITEM:1"):
+    with wirelog.bind(log, "ITEM/1", "ITEM/1:1"):
         assert health.failed("embed", services.service_error("timed out")) == second
         passing.clear()
         assert health.failed("embed", services.service_error("down")) is None
     health.failed("embed", services.service_error("unbound"))  # no turn bound: no chat's failure
-    moved, failed = log.entries("ITEM")
+    moved, failed = log.entries("ITEM/1")
     assert [entry["stage"] for entry in (moved, failed)] == ["service embed", "service embed"]
     assert log.payload(moved) == {"message": "timed out", "locator": first, "moved_to": second}
     assert log.payload(failed) == {"message": "down", "locator": second, "moved_to": None}
@@ -105,14 +106,14 @@ def test_a_verdict_agent_that_cannot_be_run_or_read_is_an_agent_failure(tmp_path
     class Answers:
         def dispatch(self, context, text, **rest):
             return "no json", None
-    with wirelog.bind(app.wire, "LEAF-001", "LEAF-001:1"):
+    with wirelog.bind(app.wire, app._numbered(app._chat("LEAF-001")).address, "LEAF-001/1:1"):
         with pytest.raises(synthetic.protocol_error):
             synthetic.verdict({"api": Answers()}, judge, "data", "api", "m", library={})
         with pytest.raises(Exception):
             app.run_verdict("no-such-agent", "data")
     unreadable, unknown = failures(app, "LEAF-001")
     assert unreadable["stage"] == "agent prune" and app.wire.payload(unreadable)["received"] == "no json"
-    assert unknown["stage"] == "agent no-such-agent" and unknown["turn"] == "LEAF-001:1"
+    assert unknown["stage"] == "agent no-such-agent" and unknown["turn"] == "LEAF-001/1:1"
 
 
 @pytest.mark.syngate("SYNTHETIC-WIRE-ERROR", "late")
@@ -128,7 +129,7 @@ def test_a_pruning_failure_swallowed_after_the_reply_joins_the_entries_of_its_tu
     app.connectors = {"echo": Spanless({"kind": "text", "text": "a reply worth judging"})}
     key, _ = turn_of(app, "LEAF-001", "Say something.")
     app.chats["LEAF-001"].turn.pruning.join(10)
-    reply = next(entry for entry in app.wire.entries("LEAF-001") if entry["kind"] == "reply")
+    reply = next(entry for entry in app.wire.entries("LEAF-001/1") if entry["kind"] == "reply")
     span, judge = failures(app, "LEAF-001")
     assert (span["stage"], judge["stage"]) == ("orchestrator prune", "agent " + pruning.AGENT)
     assert "no transcript" in app.wire.payload(span)["message"] and "the judge broke" in app.wire.payload(judge)["message"]

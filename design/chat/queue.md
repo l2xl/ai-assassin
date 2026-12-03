@@ -15,6 +15,6 @@ Until taken, the message's `✕` mark withdraws it back into the reply line.
 line, a `➤ send` pill (`.queue-send`) of the strip's rounded shape: red border and text — it
 stops the turn — with the triangle green — it sends. The two colours never carry the meaning
 alone: the label and the triangle say it too. A click stops the turn keeping the queue
-(`POST /api/turn/<UID>:<n>/stop` with `send`), so every queued message goes as the next turn of
+(`POST /api/turn/<session>:<n>/stop` with `send`), so every queued message goes as the next turn of
 the same session, the stopped turn shown as stopped before it; Ctrl/⌘+Shift+Enter in the reply line
 queues the typed message and does the same.

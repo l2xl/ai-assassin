@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-TOOL-AGENT]
+order: 45
+test: ~
+---
+Session status call
+is the agent call naming by `session` a session the calling session began and no prompt: it tells that session's state, turn count and last reply, and with `wait` is awaited until the turn the session runs ends, answered with its report; any other session is refused.

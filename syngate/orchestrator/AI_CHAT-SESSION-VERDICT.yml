@@ -1,0 +1,7 @@
+---
+parents: [AI_CHAT-SESSION]
+order: 40
+test: ~
+---
+Verdict agent run
+has no session and no address: its exchange is recorded in the wire log of the session it serves, and it is never listed among the chats nor started as one.

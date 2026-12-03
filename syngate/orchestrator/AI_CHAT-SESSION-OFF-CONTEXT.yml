@@ -1,0 +1,7 @@
+---
+parents: [AI_CHAT-SESSION]
+order: 30
+test: ~
+---
+Off-context session
+is the session of its own every run of a non-verdict agent of the prompt library gets — by an agent call, a matched message or the page's commit action — the session it was started from keeping a link to it and none of its messages or steps.

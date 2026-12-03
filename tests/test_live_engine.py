@@ -193,7 +193,7 @@ def test_the_restarted_engine_serves_on_the_same_socket_with_the_same_token_and_
         assert served() == url  # the same port and token
         after = request(base, token, "/api/fingerprint")
         assert after["boot"] != before["boot"] and after["engine"] == IDLE and after["chats"] == 0
-        assert request(base, token, "/api/chats")["chats"]["ROOT"]["model"] == "kept" and proc.poll() is None
+        assert request(base, token, "/api/chats")["chats"]["ROOT/1"]["model"] == "kept" and proc.poll() is None
     finally:
         proc.kill()
         proc.wait()
@@ -204,9 +204,9 @@ def test_an_open_page_reads_the_chats_of_a_restarted_engine_anew(page, server):
     base, app = server
     for model in ("one", "two", "three"):
         call(base, app, "/api/chat/ROOT", {"model": model})
-    page.wait("state.chats.get('ROOT')?.model === 'three' && state.chatsVersion >= 3")
+    page.wait("liveOf('ROOT')?.model === 'three' && state.chatsVersion >= 3")
     with app._chat_lock:  # what a restart leaves the page: another boot, its chats counted from zero
         app.boot, app.chats_version = "restarted", 0
         app.chats["ROOT"].setup["model"] = "fresh"
         app._bump(settled=False)
-    page.wait("state.boot === 'restarted' && state.chatsVersion === 1 && state.chats.get('ROOT').model === 'fresh'")
+    page.wait("state.boot === 'restarted' && state.chatsVersion === 1 && liveOf('ROOT').model === 'fresh'")

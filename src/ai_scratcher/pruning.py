@@ -42,6 +42,36 @@ def new_state():
     return {"sent": 0, "read": [], "applied": {}, "waiting": {}, "switches": {}, "stubs": [], "size": 0, "spans": {}, "latest": {}, "live": {}}
 
 
+def renumbered(state, turns):
+    """A copy of a kept pruning state with every turn it names by its number -- the turn last sent, the keys of the verdicts, switches, spans
+    and readings, the stub lines -- renumbered by `turns`, old number -> new; what names a turn `turns` lacks is left out, a part that is not
+    of the state's shape left as it is."""
+    def key(found):
+        turn, _, step = str(found).partition(":")
+        return f"{turns[int(turn)]}:{step}" if turn.isdigit() and int(turn) in turns else None
+
+    def told(value):
+        if isinstance(value, str):
+            return re.sub(r"\[turn (\d+) ", lambda found: f"[turn {turns.get(int(found[1]), found[1])} ", value)
+        if isinstance(value, list):
+            return [told(each) for each in value]
+        return {name: told(each) for name, each in value.items()} if isinstance(value, dict) else value
+
+    moved = dict(state)
+    for bucket in ("applied", "waiting", "switches", "live"):
+        if isinstance(state.get(bucket), dict):
+            moved[bucket] = {key(found): told(value) for found, value in state[bucket].items() if key(found)}
+    if isinstance(state.get("spans"), dict):
+        moved["spans"] = {str(turns[int(turn)]): span for turn, span in state["spans"].items() if str(turn).isdigit() and int(turn) in turns}
+    if isinstance(state.get("latest"), dict):
+        moved["latest"] = {target: key(found) for target, found in state["latest"].items() if key(found)}
+    if isinstance(state.get("stubs"), list):
+        moved["stubs"] = told(state["stubs"])
+    if type(state.get("sent")) is int:
+        moved["sent"] = turns.get(state["sent"], max([new for old, new in turns.items() if old <= state["sent"]], default=0))
+    return moved
+
+
 def prunable(step):
     """Whether a step may be pruned at all: what the user wrote never is."""
     return step.get("kind") != "user"

@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-CHAT-TAB]
+order: 30
+test: ~
+---
+Kept chat tabs
+stay open across a reload of the page in their order, the selected tab of the main panel still selected, a session the server no longer holds leaving none.

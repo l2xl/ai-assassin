@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-TOOL-AGENT]
+order: 55
+test: ~
+---
+Session message call
+is the agent call naming by `session` a session the calling session began with a prompt: the prompt becomes that session's next message — its next turn, or a queued message of the turn it runs — awaited and answered as a delegation is.

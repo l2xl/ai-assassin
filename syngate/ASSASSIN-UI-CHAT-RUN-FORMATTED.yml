@@ -1,0 +1,6 @@
+---
+parents: [ASSASSIN-UI-CHAT-RUN]
+order: 50
+---
+Formatted view
+shows every entry of the log parsed and laid out for a human reader in place of its raw dump.

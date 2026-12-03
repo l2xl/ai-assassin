@@ -3,4 +3,4 @@ parents: [SYNTHETIC-WIRE]
 test: ~
 ---
 Wire entry
-is one record of the wire log for each message, decision, dispatch, request, stream chunk, response, answer, failure or reply of an exchange, numbered in the order it happened in its chat and holding its time, the turn address `<UID>:<n>` it belongs to, its kind, its origin and target and its payload as it crossed the API; a chunk, response or failure names the request or dispatch it answers.
+is one record of the wire log for each message, decision, dispatch, request, stream chunk, response, answer, failure or reply of an exchange, numbered in the order it happened in its session and holding its time, the turn address `<session>:<n>` it belongs to, its kind, its origin and target and its payload as it crossed the API; a chunk, response or failure names the request or dispatch it answers.

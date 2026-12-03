@@ -6,6 +6,6 @@ test: {singleton: 0489a353743a86153bb667e7648bde6a961d74da5caa7bad2662f8a729bef5
 review: 91ffc8d6bf64f1d5a40f8f97da6522995747ce48af1bd62394d8f5efea257c96
 ---
 Item chat
-is one per item, the same at every occurrence of the item and in every browser tab, one turn per item at a time while any number of items chat in parallel.
+is the item's live session, the same at every occurrence of the item and in every browser tab, the item's other sessions filed behind it.
 
 [design/chat/item_chat.md](design/chat/item_chat.md)

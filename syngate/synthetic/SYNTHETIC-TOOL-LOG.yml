@@ -6,6 +6,6 @@ test: 23eaaaeda68b3c025cb4b63d3c3d0837c3fca029d674f2cdbdb19e252e7e1553
 review: c7bf7259d1cc089c11903fadf24e24cb3566542ab38f2acf060abfccf5ee8c7f
 ---
 Log tool
-reads back the record of every item's chat, the filed conversations included: the turns of the chats a UID or glob names one line each, and the parts of one turn — its user messages, steps and reply — one line each or one in full.
+reads back the record of every chat session: the turns of the sessions an address, a UID or a glob names one line each, and the parts of one turn — its user messages, steps and reply — one line each or one in full.
 
 [design/tools/log.md](design/tools/log.md)

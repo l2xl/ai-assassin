@@ -458,6 +458,55 @@ body.bottom-folded #bottom-body { display: none; }
 .wire-body button { background: none; border-color: #ffffff44; color: var(--console-text); font-size: 0.72rem; }
 .wire-wait { color: var(--tip-dim); }
 .wire-follow { position: absolute; right: 1.2rem; bottom: 0.6rem; }
+/* The view switch of a log tab's head line, and its formatted view: an entry headed by its label, its payload a tree of foldable nodes. */
+.wire-views { display: inline-flex; gap: 0.9em; }
+.wire-views label { display: inline-flex; align-items: center; gap: 0.3em; cursor: pointer; }
+.wire-views input { margin: 0; accent-color: var(--accent); }
+.wire-head .wire-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wt-node, .wt-leaf { padding-left: 1.2em; }
+.wire-tree > .wt-node, .wire-tree > .wt-leaf { padding-left: 0; }
+.wt-leaf { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.6em; }
+.wire-body .wt-fold { padding: 0; border: none; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.wt-fold::before { content: "▾ "; color: var(--tip-dim); }
+.wt-fold[aria-expanded=false]::before { content: "▸ "; }
+.wt-key { color: var(--tip-dim); }
+.wt-gloss, .wt-sum, .wt-mark { color: var(--tip-dim); font-style: italic; }
+.wt-mark { font-style: normal; border: 1px solid #ffffff33; border-radius: 3px; padding: 0 0.3em; font-size: 0.68rem; }
+.wt-kids[hidden] { display: none; }
+.wt-text { flex: 1 1 100%; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 1.2em; border-left: 1px dotted #ffffff33; margin-left: 0.3em; }
+.wt-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }
+.wt-more { margin-left: 1.5em; }
+.wt-null { color: var(--tip-dim); }
+/* The chat view of a log tab: the dialog the log records, in the chat component's message styles on the page's own panel colours, read-only. */
+.wire-log.wire-chat { padding: 0.6rem 1.2rem 0.9rem; background: var(--panel); color: var(--text); font: inherit; }
+.wire-chat .wire-turn { margin: 0.6rem 0 0.3rem; padding: 0.2rem 0; color: var(--dim); border-top: 1px solid var(--line); font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; }
+.wire-chat .chat-log { margin: 0; }
+.wire-chat .msg-part, .wire-chat .step-text { white-space: pre-wrap; }
+.wire-chat .wire-from { flex: none; align-self: flex-start; margin: 0.35rem 0.4rem 0; padding: 0; border: none; background: none; color: var(--dim); font: 0.66rem/1.55 ui-monospace, Menlo, Consolas, monospace; cursor: pointer; }
+.wire-chat .wire-from:hover { color: var(--accent); text-decoration: underline; }
+.wire-chat .chat-step { display: flex; align-items: flex-start; margin: 0 0 0 8%; }
+.wire-chat .chat-step > .turn-step { flex: 1; min-width: 0; }
+.wire-chat .chat-step.dim { color: var(--dim); }
+.wire-chat .wire-seed { color: var(--dim); font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; }
+.wire-chat .step-detail .wire-tree { font: 0.76rem/1.45 ui-monospace, Menlo, Consolas, monospace; --tip-dim: var(--dim); }
+.wire-chat .wt-mark, .wire-chat .wt-text { border-color: var(--line); }
+.wire-chat .wire-wait { color: var(--dim); }
+/* The chat tabs of the main panel: one session each, the handle led by the mark of its chat state, the body its head line over the chat component. */
+#main-panel .tab .state-mark { flex: none; margin-right: 0.4em; font-size: 0.75rem; }
+#main-panel .tab-close { color: var(--dim); }
+#doc-pane[hidden], .chat-pane[hidden] { display: none; }
+.chat-pane { min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--panel); padding: 0.7rem 1.6rem 1.9rem calc(var(--mark) / 2 + 0.2rem); }
+.chat-tab-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.9em; padding: 0 0.95rem 0.3rem 0.5rem; font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; color: var(--dim); }
+.chat-tab-head .chat-tab-address { font-weight: 600; color: var(--text); }
+.chat-tab-head .chat-tab-gone { color: var(--red); }
+.chat-tab-head a, .chat-msg.link a, .msg-from a.session-link, .step-kind a.session-link { color: var(--accent); text-decoration: none; cursor: pointer; }
+.chat-tab-head a:hover, .chat-msg.link a:hover, .msg-from a.session-link:hover, .step-kind a.session-link:hover { text-decoration: underline; }
+.block.chat-tab-block { flex: 1 0 auto; display: flex; flex-direction: column; margin-bottom: 0; border-color: var(--line); }
+.chat-tab-block > .block-chat { flex: 1 0 auto; display: flex; flex-direction: column; margin-top: 0; padding-top: 0; border-top: none; }
+.chat-tab-block > .block-chat > .chat-log { flex: 1 0 auto; justify-content: flex-start; }
+.chat-msg.link { font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; color: var(--dim); }
+#status-menu .menu-row { display: flex; align-items: stretch; }
+#status-menu .menu-row > :first-child { flex: 1 1 auto; min-width: 0; }
 .status-run { color: var(--yellow); } .status-ok { color: var(--tip-ok); } .status-fail { color: var(--tip-fail); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .spinner { display: inline-block; width: 0.85em; height: 0.85em; border: 2px solid color-mix(in oklab, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -0.1em; }
@@ -584,18 +633,24 @@ const state = {
   panel: true,          // whether the selection activates its content panel, or stays a tree row only
   editing: null,        // path of the document block in editing mode
   files: new Map(),     // project files opened from links: path -> {path, anchor: the block or file view holding it, text, sha, writable, error}
-  // The items' chats as the server holds them, by UID: {uid, log, session, started, connector, model, effort, modes, turn: "<UID>:<n>" while one runs,
-  // archive: the conversations filed behind the live one as [{started, title, messages}]}
+  // The chat sessions as the server holds them, by address (design/chat/sessions.md): {address, uid: the anchor or null off-context, agent, number,
+  // origin, log, session, started, connector, model, effort, modes, turn: "<address>:<n>" while one runs, state}; a session filed behind its
+  // item's live one and running no turn travels as its summary alone: {address, uid, filed: true, started, title, messages, origin, state}
   chats: new Map(),
+  live: new Map(),      // UID -> the address of the item's live session, the one its block shows
+  whole: new Map(),     // address -> a filed session read whole, for the chat tab showing it
+  legacy: [],           // the items holding a wire log of the earlier per-item layout
+  tabs: [],             // the chat tabs of the main panel, in the order they opened: {address, wrap: its handle, pane: its body}
+  tab: null,            // the address of the selected chat tab, null while the document's tab is selected
   chatsVersion: -1,
   // Where this tab shows an item's chat: block path -> {uid, byEdit: opened by this edit and hidden with it unless a message was sent,
   // fresh: a new conversation shown empty, the live one filed only by the first send}
   views: new Map(JSON.parse(sessionStorage.getItem("assassin-chat-views") || "[]")),
-  replies: new Map(),   // uid -> the text left in the reply line when its chat was hidden, back in the line when the chat shows again
-  seen: new Map(JSON.parse(sessionStorage.getItem("assassin-chat-seen") || "[]")),  // uid -> the log length this tab has shown
+  replies: new Map(),   // uid -- or, of a chat tab, the session's address -> the text left in the reply line when its chat was hidden, back in the line when the chat shows again
+  seen: new Map(JSON.parse(sessionStorage.getItem("assassin-chat-seen") || "[]")),  // uid -- or, of a chat tab, the session's address -> the log length this tab has shown
   watching: false,      // whether this tab's long poll on the chats is out
   stopping: new Set(),  // turns whose stop this tab has requested and not yet seen land
-  unfolded: new Set(),  // turn activities and steps unfolded in this tab: "<UID>:<log index of the reply>/<step index path>"
+  unfolded: new Set(),  // turn activities and steps unfolded in this tab: "<session address>:<log index of the reply>/<step index path>"
   expanded: new Set(JSON.parse(sessionStorage.getItem("assassin-expanded") || "[]")),
   filter: "",
   statusFilter: new Set(),
@@ -855,26 +910,43 @@ function decorateLabel(el, it) {
 const STATE_MARKS = { blocked: ["⏸", "blocked"], working: ['<span class="spinner"></span>', "working — the AI is answering"],
   agents: ['<span class="spinner hollow"></span>', "agents — subagents it started still run"], failed: ["⚠", "failed — the last turn ended on an error"],
   stopped: ["■", "stopped — the last turn was stopped"], unread: ["●", "unread — a reply this tab has not shown"], waiting: ["○", "waiting — for your message"] };
-const chatShown = (uid) => [...state.views.values()].some((view) => view.uid === uid);
-function chatState(uid) {
-  const chat = state.chats.get(uid);
-  if (!chat || !(chat.log.length || chat.turn)) return null;
+// The sessions of an item: its live one, every one of its own by number, and those filed behind the live one.
+const liveOf = (uid) => state.chats.get(state.live.get(uid));
+const sessionsOf = (uid) => [...state.chats.values()].filter((chat) => chat.uid === uid).sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
+const filedOf = (uid) => sessionsOf(uid).filter((chat) => chat.number != null && chat.address !== state.live.get(uid));
+const chatShown = (uid) => [...state.views.values()].some((view) => view.uid === uid) || (state.tab != null && state.tab === state.live.get(uid));
+const messagesOf = (chat) => (chat.filed ? chat.messages : chat.log.length);
+// The state of one session as this tab shows it, `seen` naming what it has shown of it and `shown` whether it shows it now.
+function sessionState(chat, seen, shown) {
+  if (!chat || !(messagesOf(chat) || chat.turn)) return null;
   const named = chat.state || (chat.turn ? "working" : "waiting");
-  return named === "waiting" && !chatShown(uid) && chat.log.length > (state.seen.get(uid) ?? 0) ? "unread" : named;
+  return named === "waiting" && !shown && messagesOf(chat) > (state.seen.get(seen) ?? 0) ? "unread" : named;
 }
+// An item's mark is its live session's, unless another session of the item -- a delegated one -- is busy: blocked, working or awaiting its agents.
+const STATE_ORDER = ["blocked", "working", "agents", "failed", "stopped", "unread", "waiting"];
+function itemState(uid) {
+  const found = [[sessionState(liveOf(uid), uid, chatShown(uid)), liveOf(uid)], ...filedOf(uid).map((chat) => [STATE_ORDER.slice(0, 3).includes(chat.state) ? chat.state : null, chat])];
+  return found.filter(([name]) => name).sort((a, b) => STATE_ORDER.indexOf(a[0]) - STATE_ORDER.indexOf(b[0]))[0] || [null, null];
+}
+const chatState = (uid) => itemState(uid)[0];
 // The title of a state mark names the state and, for blocked, what is asked.
 const stateTitle = (name, chat) => (name === "blocked" && chat?.asked ? `blocked — ${chat.asked}` : STATE_MARKS[name][1]);
 // The mark of the chat of `uid` away from its row -- on a hidden chat's ▾ or a subagent's indicator; the chat of a subagent not yet known is working.
 function stateMarkHtml(uid) {
-  const name = chatState(uid) || "working";
-  return `<span class="state-mark ${name}" title="${esc(stateTitle(name, state.chats.get(uid)))}">${STATE_MARKS[name][0]}</span>`;
+  const [found, chat] = itemState(uid), name = found || "working";
+  return `<span class="state-mark ${name}" title="${esc(stateTitle(name, chat))}">${STATE_MARKS[name][0]}</span>`;
+}
+// The mark of one session, by its address -- on its chat tab's handle and on the link of a running subagent; a session not yet known is working.
+function sessionMarkHtml(address) {
+  const chat = state.chats.get(address), name = sessionState(chat, address, state.tab === address || (chat?.uid != null && state.live.get(chat.uid) === address && chatShown(chat.uid))) || "working";
+  return `<span class="state-mark ${name}" title="${esc(stateTitle(name, chat))}">${STATE_MARKS[name][0]}</span>`;
 }
 function decorateChatMark(el, row) {
   const mark = el.querySelector(".chat-state"), name = row && !row.adding && chatState(row.uid);
   if (!mark) return;
   mark.className = "chat-state" + (name ? " " + name : "");
   mark.hidden = !name;
-  mark.title = name ? stateTitle(name, state.chats.get(row.uid)) : "";
+  mark.title = name ? stateTitle(name, itemState(row.uid)[1]) : "";
   setHtml(mark, name ? STATE_MARKS[name][0] : "");
 }
 function renderChatMarks() { $("tree").querySelectorAll(".row").forEach((el, i) => decorateChatMark(el, state.rows[i])); }
@@ -984,6 +1056,7 @@ function reveal(el, options) {
 // tree unfolds down to the row and both panes scroll only as far as needed.
 function select(uid, path = null, { focus = null, origin = "tree", smooth = false, panel = true } = {}) {
   path = docPath(uid, path);
+  if (panel && state.tab != null) selectMainTab(null);  // the block is the document's
   if (panel && state.editing !== path) stopEditing();
   state.selected = uid;
   state.path = path;
@@ -1170,7 +1243,7 @@ function endDrag() {
 // An item's block: its statement, the files it links to, its chat, and the controls on its bottom border.
 function blockHtml(row) {
   const uid = esc(row.uid);
-  return `<fieldset class="block" tabindex="-1" data-uid="${uid}" data-path="${esc(row.path)}">`
+  return `<fieldset class="block chat-host" tabindex="-1" data-uid="${uid}" data-path="${esc(row.path)}">`
     + `<legend><span class="tag"><button type="button" class="status"></button><span>${uid}</span></span></legend>`
     + `<div class="block-body"></div><div class="block-files"></div><div class="block-chat"></div>`
     + `<div class="block-foot"><div class="block-ai"></div></div></fieldset>`;
@@ -1207,20 +1280,29 @@ function popupHtml(uid, it) {
     + `<button data-run="test" ${n ? "" : "disabled"}>▶ ${own ? "Run test" : `Run tests of ${plural(n, "leaf item")}`}</button>`
     + (feature("review", it) ? `<button data-run="review" ${held ? `disabled title="${esc(held)}"` : ""}>👀 ${below ? `Mark reviewed with ${plural(below, "item")} below` : "Mark reviewed"}</button>` : "")
     + (feature("review", it) && it.reviewed ? '<button data-run="clear" class="danger">✕ Clear review</button>' : "")
-    + (state.model.git && state.model.uncommitted.length ? `<button data-commit title="${esc(plural(state.model.uncommitted.length, "file"))} uncommitted — the AI commits them in this item's chat">⎇ Commit with AI</button>` : "")
+    + (state.model.git && state.model.uncommitted.length ? `<button data-commit title="${esc(plural(state.model.uncommitted.length, "file"))} uncommitted — the commit agent commits them in a session of its own, opened in a chat tab">⎇ Commit with AI</button>` : "")
     + (feature("review", it) && blocked.length ? `<span class="note commit-first" title="${esc(blocked.join("\n"))}">commit first: ${plural(blocked.length, "file")}</span>` : "") + "</div>";
 }
 
 // The items a review of `uid` stamps: itself and those below whose own review does not stand — unstamped, or with a problem of their own.
 function pendingUnder(uid) { return [uid, ...descendants(uid)].filter((u) => item(u).stampable && (!item(u).reviewed || item(u).problems.length)); }
 
-// A content commit is the AI's: the request goes as a turn of the item's chat.
+// A content commit is the commit agent's: the request begins an off-context session of it, started from the item's live session -- which keeps
+// the link line -- and shown in a chat tab of its own, opened at once.
 const COMMIT_TEXT = "Commit the uncommitted changes of the project.";
-function commitWithAi(uid) {
+async function commitWithAi(uid) {
   const row = state.docRows.find((r) => r.path === state.path) || state.docRows.find((r) => r.uid === uid);
   if (!row) return;
-  openChat(row);
-  sendChat(row, null, false, COMMIT_TEXT);
+  const { connector, model, effort, modes } = chatOf(uid);
+  try {
+    const started = await api("/api/turn", { uid, name: "commit", text: COMMIT_TEXT, connector, model, effort, modes });
+    takeChat(started.from, uid);
+    takeChat(started.chat);
+    state.views.set(row.path, { uid, byEdit: false, fresh: false });
+    persistViews();
+    openChatTab(started.session);
+    watchChats();
+  } catch (err) { toast(err.message); }
 }
 
 // The statement, then the key source files as links opening inside the block like any linked file.
@@ -1270,13 +1352,55 @@ function decorateFileView(el, f) {
   decorateFiles(el.querySelector(":scope > .sub-files"), path);
 }
 
-// The AI chat lives inside its item's block: log and input under the description, controls on the bottom-left border.
-// An item has one chat, held by the server and shared by every block and every browser tab showing the item; a tab only keeps where it shows it.
+// ---- the chat component: one implementation rendering a chat session into the element it is mounted in (design/ui/chat_tab.md) ----
+
+// A chat host is the element the component is mounted in -- `.chat-host`, holding the `.block-chat` of the log and the reply line and the
+// `.block-ai` of the strip -- told by its descriptor: an item's block (a row: `uid`, `path`, `parent`) shows the item's live session under
+// its statement; a chat tab (`session`: the address, `tab`) shows that one session alone. The sessions are the server's, shared by every
+// host and every browser tab showing them; a tab only keeps where it shows them.
 function persistViews() { sessionStorage.setItem("assassin-chat-views", JSON.stringify([...state.views].filter(([, view]) => !view.byEdit && !view.fresh))); }
+// The host an element stands in, null outside any.
+function hostOf(el) {
+  const host = el && el.closest(".chat-host");
+  if (!host) return null;
+  return host.dataset.session ? tabHost(host.dataset.session) : state.docRows.find((r) => r.path === host.dataset.path) || { uid: host.dataset.uid, path: host.dataset.path };
+}
+function tabHost(address) {
+  const uid = state.chats.get(address)?.uid ?? null;
+  return { path: "tab:" + address, session: address, tab: true, uid, parent: uid && item(uid) ? item(uid).parents[0] ?? null : null };
+}
+const hostEl = (path) => $("main-panel").querySelector(`.chat-host[data-path="${CSS.escape(path)}"]`);
+// What a host's reply text and shown log length are kept under: the item of a block, the session of a tab.
+const hostKey = (h) => h.session ?? h.uid;
+// What names a session in the keys of the unfolded steps.
+const chatKey = (chat) => chat.address || chat.uid;
+// The live session of an item as its block shows it, the new-chat setup standing where it has none.
 function chatOf(uid) {
-  const chat = { uid, log: [], session: null, turn: null, ...chatSetup(newChatConnector()), ...(state.chats.get(uid) || {}) };
+  const chat = { uid, address: null, number: null, log: [], session: null, turn: null, ...chatSetup(newChatConnector()), ...(liveOf(uid) || {}), ref: uid };
   if (!state.model.connectors[chat.connector]) return { ...chat, ...chatSetup(newChatConnector()) };
   return chat.log.length || chat.turn ? chat : { ...chat, ...newSetup(chat) };
+}
+// A session by its address, whole, as a chat tab shows it: null while the server holds none or a filed one is still being read.
+function sessionChat(address) {
+  const kept = wholeOf(address);
+  if (!kept) return null;
+  const chat = { log: [], session: null, turn: null, ...chatSetup(newChatConnector()), ...kept, ref: address };
+  return state.model.connectors[chat.connector] ? chat : { ...chat, ...chatSetup(newChatConnector()), modes: chat.modes || [] };
+}
+// A filed session travels as its summary: the page reads it whole once a tab shows it, and again when its summary tells more messages.
+const reading = new Set();
+function wholeOf(address) {
+  const chat = state.chats.get(address);
+  if (!chat || !chat.filed) return chat || null;
+  const held = state.whole.get(address);
+  if (!held || held.summed !== chat.messages) readWhole(address, chat.messages);
+  return held ? { ...held, state: chat.state, asked: chat.asked } : null;
+}
+function readWhole(address, summed) {
+  if (reading.has(address)) return;
+  reading.add(address);
+  api(`/api/chat/${address}`).then(({ version, ...chat }) => { state.whole.set(address, { ...chat, summed }); renderDoc(); }, () => {})
+    .finally(() => reading.delete(address));
 }
 // A new conversation -- a chat holding no message, or a fresh view -- shows the new-chat setup, so a choice made in any new chat is every
 // other one's; only the advanced permissions switched on in the chat itself stay its own.
@@ -1286,31 +1410,44 @@ function newSetup(chat) {
   const own = chat.connector === setup.connector ? (chat.modes || []).filter((mode) => isAdvanced(setup.connector, mode) && !setup.modes.includes(mode)) : [];
   return { ...setup, modes: [...setup.modes, ...own] };
 }
-// A fresh view shows the new conversation it stands for: the new-chat setup, nothing of the live log, until a turn runs.
-function chatAt(row) {
-  const view = state.views.get(row.path), chat = view ? chatOf(row.uid) : null;
-  return view?.fresh && !chat.turn ? { ...chat, log: [], session: null, started: null, fresh: true, ...newSetup(chat) } : chat;
+// The session a host shows, null where it shows none: a tab its own; a block its item's live one once its view is open -- a fresh view the new
+// conversation it stands for: the new-chat setup, nothing of the live log, until a turn runs.
+function chatAt(h) {
+  if (!h) return null;
+  if (h.session) return sessionChat(h.session);
+  const view = state.views.get(h.path), chat = view ? chatOf(h.uid) : null;
+  return view?.fresh && !chat.turn ? { ...chat, address: null, number: null, log: [], session: null, started: null, fresh: true, ...newSetup(chat) } : chat;
 }
-// No chat is active for the item in this tab: nothing shown here of a live conversation holding messages, no turn to join.
-const startsAnew = (uid) => { const kept = state.chats.get(uid); return Boolean(kept && kept.log.length && !kept.turn && !chatShown(uid)); };
+// No chat is active for the item in this tab: nothing shown here of a live session holding messages, no turn to join.
+const startsAnew = (uid) => { const kept = liveOf(uid); return Boolean(kept && kept.log.length && !kept.turn && !chatShown(uid)); };
 const busy = (chat) => Boolean(chat.turn);
-const chatInput = (path) => $("doc").querySelector(`.block[data-path="${CSS.escape(path)}"] .chat-input`);
+const chatInput = (path) => hostEl(path)?.querySelector(".chat-input") ?? null;
 
-function takeChats({ version, chats, setup }) {
+function takeChats({ version, chats, live, legacy, setup }) {
   if (version < state.chatsVersion) return;  // overtaken by a later read
   state.chatsVersion = version;
+  for (const [address, chat] of state.chats) if (!chat.filed && chats[address]?.filed) state.whole.set(address, chat);  // filed meanwhile: held until it is read anew
   state.chats = new Map(Object.entries(chats));
+  state.live = new Map(Object.entries(live || {}));
+  state.legacy = legacy || [];
+  for (const address of [...state.whole.keys()]) if (!state.chats.has(address)) state.whole.delete(address);
   state.setup = setup || null;  // the step of the first setup under way, every reply line's hint while it runs
   settleStops();
   watchChats();
   noteWire();
+  noteLinks();
 }
-// One chat's record as a reply to this tab's own request, stamped with the chats version it made; a later read of all chats overtakes it.
-function takeChat({ version, ...chat }) {
-  if (version < state.chatsVersion) return;
-  state.chats.set(chat.uid, chat);
+// One session's record as a reply to this tab's own request, stamped with the chats version it made -- `liveUid` naming the item whose live
+// session it is, where the request addressed that; a later read of all chats overtakes it.
+function takeChat({ version, ...chat }, liveUid = null) {
+  if (version < state.chatsVersion || !chat.address) return;
+  const stood = liveUid && state.live.get(liveUid);
+  if (stood && stood !== chat.address && stood.endsWith("/new")) state.chats.delete(stood);  // the session this tab showed ahead of the server's answer
+  if (liveUid) state.live.set(liveUid, chat.address);
+  state.chats.set(chat.address, chat);
   settleStops();
   noteWire();
+  noteLinks();
   renderDoc();
 }
 function settleStops() {
@@ -1319,10 +1456,11 @@ function settleStops() {
 }
 async function reloadChats() { takeChats(await api("/api/chats")); }
 
-// A turn runs on the server until its connector's process exits -- a subagent or workflow it launched included -- and its reply lands in the
-// chat the server holds. While any turn runs, this tab keeps one long poll out for the next change of the chats, whichever tab started the
-// turn, a reloaded page included; one connection serves every chat, so the page's other requests are never starved by many open chats.
-const anyRunning = () => [...state.chats.values()].some((chat) => chat.turn);
+// A turn runs on the server until its connector's process exits and its reply lands in the session the server holds. While any turn runs,
+// this tab keeps one long poll out for the next change of the chats, whichever tab started the turn, a reloaded page included; one
+// connection serves every session, so the page's other requests are never starved by many open chats. A queue held without a turn is
+// about to start one -- after a stop that sends it, or under a blocking alert -- so it keeps the poll out too.
+const anyRunning = () => [...state.chats.values()].some((chat) => chat.turn || chat.agents?.length || chat.queue?.length);
 async function watchChats() {
   if (state.watching || !anyRunning()) return;
   state.watching = true;
@@ -1334,6 +1472,23 @@ async function watchChats() {
   } finally { state.watching = false; }
 }
 
+// A message this tab sent may be handed over to an off-context agent (ORCHESTRATOR-MATCH): the session it was typed in then keeps a link line
+// in its place, and the agent's session opens in its chat tab at once, selected. `linkWatch` holds, by the address of the session a message
+// was sent in, the sessions its link lines named at the send.
+const linkWatch = new Map();
+const linksOf = (chat) => chat.log.filter((m) => m.role === "link" && m.session).map((m) => m.session);
+function noteLinks() {
+  for (const [address, known] of linkWatch) {
+    const chat = state.chats.get(address);
+    if (!chat || chat.filed) { linkWatch.delete(address); continue; }
+    const link = linksOf(chat).find((session) => !known.has(session));
+    if (link) openChatTab(link);
+    if (link || !chat.turn) linkWatch.delete(address);
+  }
+}
+// A link naming a session opens it in its chat tab.
+const sessionLink = (address, text = address) => `<a class="session-link" data-session="${esc(address)}" title="open the session ${esc(address)} in a chat tab">${esc(text)}</a>`;
+
 // Every message but the first (the content) carries its marks on the block's border lines; the glyphs are SVG paths, so the text of a
 // message is its own. The text is shown in parts -- the kept ones as the role has them, each cut as its first line -- every part with its
 // fold mark; the right marks extract the kept text, or on a failed turn's message retry and remove it; a stopped turn's has the folds only.
@@ -1344,8 +1499,8 @@ function messageHtml(m, index, busy, last) {
       + `<button type="button" class="msg-drop" title="remove the failed turn from the log">${MARK.remove}</button>`
     : `<button type="button" class="msg-child" title="ask the AI to make the kept text a child item">${MARK.child}</button><button type="button" class="msg-sibling" title="ask the AI to make the kept text the next sibling item">${MARK.sibling}</button>`;
   const [agent, turn] = String(m.agent || "").split(":");
-  const from = m.agent ? `<div class="msg-from" title="${esc(m.prompt || "")}">delegated by ${esc(agent)}${turn ? ` (turn ${esc(turn)})` : ""}</div>`
-    : m.agent_report ? `<div class="msg-from">report of ${uidLink(m.agent_report)}</div>` : m.statement ? '<div class="msg-from">statement changed</div>' : m.notice ? '<div class="msg-from">harness notice</div>' : "";
+  const from = m.agent ? `<div class="msg-from" title="${esc(m.prompt || "")}">delegated by ${agent.includes("/") ? sessionLink(agent) : esc(agent)}${turn ? ` (turn ${esc(turn)})` : ""}</div>`
+    : m.agent_report ? `<div class="msg-from">report of ${m.session ? sessionLink(m.session) : uidLink(m.agent_report)}</div>` : m.statement ? '<div class="msg-from">statement changed</div>' : m.notice ? '<div class="msg-from">harness notice</div>' : "";
   return `<div class="chat-msg ${m.role}${m.agent ? " agent" : ""}${m.agent_report ? " agent-report" : ""}${out ? " dropped" : ""}" data-index="${index}">`
     + (m.role === "ai" && m.turn != null ? pruneMark(index, "reply", m) : "")
     + `<div class="msg-body">${from}${partsHtml(m, busy)}</div>` + (right ? `<span class="msg-tools right">${right}</span>` : "") + "</div>";
@@ -1424,7 +1579,7 @@ function pruneMark(index, at, on) {
 }
 function togglePrune(chat, mark) {
   const [index, step] = mark.dataset.prune.split("/"), m = chat.log[Number(index)];
-  if (m?.turn != null) updateChat(chat.uid, { prune: { turn: m.turn, step: step === "reply" ? step : Number(step) + 1, pruned: mark.getAttribute("aria-pressed") !== "true" } });
+  if (m?.turn != null) updateChat(chat.ref, { prune: { turn: m.turn, step: step === "reply" ? step : Number(step) + 1, pruned: mark.getAttribute("aria-pressed") !== "true" } });
 }
 
 function foldHtml(key, line, detail) {
@@ -1489,16 +1644,13 @@ function stepHtml(step, key) {
       + (step.processed < step.total ? ` (${Math.floor(100 * step.processed / Math.max(step.total, 1))}%) …` : "")
       + (step.cached ? ` · ${kilo(step.cached)} cached` : "") + (step.seconds ? " · " + seconds(step.seconds) : ""), () => partHtml("prompt", step));
     case "file": return foldHtml(key, kind(FILE_STATUS[step.file.status] || step.file.status) + esc(step.file.path), () => `<pre>${esc(step.file.hunks)}</pre>`);
-    case "agent": return foldHtml(key, `<span class="step-kind">agent${step.uid ? " " + uidLink(step.uid) : ""}</span>` + esc(firstLine(step.prompt)) + pending(step.report),
-      () => partHtml("prompt", step.prompt) + partHtml("report", step.report) + (step.steps?.length ? `<div class="turn-steps">${stepsHtml(step.steps, key)}</div>` : ""));
+    case "agent": return foldHtml(key, `<span class="step-kind">agent${step.session ? " " + sessionLink(step.session) : step.uid ? " " + uidLink(step.uid) : step.name ? " " + esc(step.name) : ""}</span>`
+      + esc(firstLine(step.prompt)) + pending(step.report), () => partHtml("prompt", step.prompt) + partHtml("report", step.report));
     case "context": return foldHtml(key, kind("context") + esc(firstLine(step.text)), () => `<div class="step-text">${esc(step.text)}</div>`);
     case "workflow": return foldHtml(key, kind("workflow") + esc(brief(step.input)) + pending(step.result), () => partHtml("input", step.input) + partHtml("result", step.result));
     default: return foldHtml(key, kind(step.kind), () => partHtml(step.kind, step));
   }
 }
-// A subagent's transcript inside its step: the same blocks, shifted under it.
-const stepsHtml = (steps, key) => blocksOf(steps, null).map(([step, at]) => stepHtml(step, `${key}/${at}`)).join("");
-
 // The blocks of a turn in the log: the AI's messages said on the way are replies of their own -- carrying the extraction marks, out of
 // the exchange's folds -- every other step a line of the harness, all in the order they happened.
 function turnHtml(steps, key, reply, index, chat = null) {
@@ -1520,22 +1672,22 @@ function activityHtml(steps = [], key, running = false, extra = "") {
   return `<div class="turn-activity"><span class="turn-head bare">${running ? '<span class="spinner"></span> ' : ""}${esc(activitySummary(steps))}</span>${extra}</div>`;
 }
 
-// The subagents still running on known items other than the chat's own: the unreported agent steps of the live turn and the chat's
-// background ones, each a link to its item.
+// The subagents of the session still running, by the address of the session each runs in: the unreported agent steps of the live turn and
+// the session's background ones; each shows as a link opening that session in a chat tab, carrying the mark of its chat state.
 function runningAgents(chat) {
-  const found = new Set(), walk = (steps) => (steps || []).forEach((s) => { if (s.kind === "agent") { if (s.report == null && s.uid) found.add(s.uid); walk(s.steps); } });
-  if (chat.turn) walk(chat.steps);
-  (chat.agents || []).forEach((agent) => found.add(agent.uid));
-  return [...found].filter((uid) => uid !== chat.uid && state.model.items[uid]);
+  const found = new Set();
+  if (chat.turn) for (const step of chat.steps || []) if (step.kind === "agent" && step.report == null && step.session) found.add(step.session);
+  for (const agent of chat.agents || []) if (agent.session) found.add(agent.session);
+  return [...found].filter((address) => address !== chat.address);
 }
 function agentRunsHtml(chat) {
-  const uids = runningAgents(chat);
-  return uids.length ? '<div class="agent-runs">' + uids.map((uid) => `<a class="jump agent-run" data-uid="${esc(uid)}" title="a subagent runs on ${esc(uid)} — jump there">${stateMarkHtml(uid)} @${esc(uid)}</a>`).join("") + "</div>" : "";
+  const running = runningAgents(chat);
+  return running.length ? '<div class="agent-runs">' + running.map((address) => `<a class="session-link agent-run" data-session="${esc(address)}" title="a subagent runs in ${esc(address)} — open its session in a chat tab">${sessionMarkHtml(address)} ${esc(address)}</a>`).join("") + "</div>" : "";
 }
 // The end of the log while something runs: the running turn's blocks so far and its growing activity line, or, the turn over and background
 // subagents going on, a line of theirs; the run indicators close either.
 function liveHtml(chat, running) {
-  const key = `${chat.uid}:${chat.log.length}`, background = chat.agents?.length || 0;
+  const key = `${chatKey(chat)}:${chat.log.length}`, background = chat.agents?.length || 0;
   if (running) {  // a held turn stays shown: its recommendation under the call it holds, else -- and its context review -- after its blocks
     const rec = chat.held?.recommendation, placed = rec && Number.isInteger(rec.step) && chat.steps?.[rec.step]?.pending?.length;
     const asked = (rec && !placed ? recommendationHtml(chat) : "") + (chat.held?.review ? reviewHtml(chat) : "");
@@ -1612,42 +1764,44 @@ function toggleFold(key) {
   renderDoc();
 }
 
-// Every block holds the reply line under its description; the log and the controls come with the open chat. The strip's first pill
-// follows the state: ■ stop while a turn runs, ✓ done while the block is edited, ▴ done for the open chat, ▾ for a hidden one with history.
-function decorateChat(el, row) {
-  const view = state.views.get(row.path);
-  if (view?.fresh && state.chats.get(row.uid)?.turn) { view.fresh = false; persistViews(); }  // a turn begun elsewhere is joined
-  const chat = chatAt(row), box = el.querySelector(".block-chat"), tools = el.querySelector(".block-ai"), kept = state.chats.get(row.uid), editing = state.editing === row.path;
-  el.classList.toggle("chatting", Boolean(chat));
+// The component's rendering of the session a host shows into the host's element `el`: the log and the reply line into its `.block-chat`,
+// the strip into its `.block-ai`. A block holds the reply line under its description, the log and the controls coming with the open chat; its
+// strip's first pill follows the state: ■ stop while a turn runs, ✓ done while the block is edited, ▴ done for the open chat, ▾ for a hidden
+// one with history. A chat tab always shows its session and has no done pill, no ▾ and no editor.
+function decorateChat(el, h) {
+  const view = h.tab ? null : state.views.get(h.path), kept = h.tab ? state.chats.get(h.session) : liveOf(h.uid);
+  if (view?.fresh && kept?.turn) { view.fresh = false; persistViews(); }  // a turn begun elsewhere is joined
+  const chat = chatAt(h), box = el.querySelector(".block-chat"), tools = el.querySelector(".block-ai"), editing = !h.tab && state.editing === h.path, key = hostKey(h);
+  el.classList.toggle("chatting", Boolean(chat) || Boolean(h.tab));
   el.classList.toggle("busy", Boolean(chat && busy(chat)));
   if (kept?.turn) el.setAttribute("aria-busy", "true"); else el.removeAttribute("aria-busy");
-  if (chat && kept && state.seen.get(row.uid) !== kept.log.length) { state.seen.set(row.uid, kept.log.length); persistSeen(); }
+  if (chat && kept && (!h.tab || state.tab === h.session) && state.seen.get(key) !== messagesOf(kept)) { state.seen.set(key, messagesOf(kept)); persistSeen(); }
   if (!box.firstChild) box.innerHTML = '<div class="chat-log" role="log" aria-live="polite"></div><span class="reply-wait"><span class="spinner"></span></span>'
     + `<button type="button" class="reply-clear" title="clear the message">${MARK.remove}</button><textarea class="block-text chat-input" spellcheck="true"></textarea>`;
-  if (chat && state.replies.has(row.uid)) { if (!box.lastChild.value) box.lastChild.value = state.replies.get(row.uid); state.replies.delete(row.uid); }
+  if (chat && state.replies.has(key)) { if (!box.lastChild.value) box.lastChild.value = state.replies.get(key); state.replies.delete(key); }
   box.lastChild.placeholder = state.setup ? state.setup : kept?.services ? `blocked — ${kept.asked} · a message sent now waits queued` : kept?.turn ? "Waiting AI response" : chat ? "Type message · Ctrl/⌘+Enter sends" : "Type a message to start new chat";
   box.lastChild.tabIndex = chat || editing ? 0 : -1;
   if (!chat) {
-    setHtml(box.firstChild, "");
-    const filed = kept?.archive?.length || 0, live = Boolean(kept && (kept.log.length || kept.turn));
-    const count = filed + (live ? 1 : 0);
-    setHtml(tools, count ? `<button type="button" class="pill chat-show" title="pick a conversation of the item — every one is kept">${live ? stateMarkHtml(row.uid) : ""}▾${count > 1 ? ` ${count}` : ""}</button>` : "");
+    setHtml(box.firstChild, h.tab ? '<div class="chat-msg note"><span class="spinner"></span> reading the session…</div>' : "");
+    const live = Boolean(kept && (kept.log.length || kept.turn)), count = h.tab ? 0 : filedOf(h.uid).length + (live ? 1 : 0);
+    setHtml(tools, count ? `<button type="button" class="pill chat-show" title="pick a session of the item — every one is kept">${chatState(h.uid) ? stateMarkHtml(h.uid) : ""}▾${count > 1 ? ` ${count}` : ""}</button>` : "");
     return;
   }
   const connector = state.model.connectors[chat.connector], advanced = advancedModes(chat.connector), running = busy(chat), several = Object.keys(state.model.connectors).length > 1;
-  setHtml(box.querySelector(".chat-log"), chat.log.map((m, i) => m.role === "user" ? messageHtml(m, i, running, i === chat.log.length - 1)
-    : turnHtml(m.steps, `${chat.uid}:${i}`, m.text, i) + (m.role === "ai" && !m.text.trim() ? "" : messageHtml(m, i, running, i === chat.log.length - 1))
-      + activityHtml(m.steps, `${chat.uid}:${i}`)).join("")  // a turn that ended on its calls says nothing more: its blocks are the answer
+  const at = `${chatKey(chat)}:`;
+  setHtml(box.querySelector(".chat-log"), chat.log.map((m, i) => m.role === "link" ? linkLineHtml(m, i) : m.role === "user" ? messageHtml(m, i, running, i === chat.log.length - 1)
+    : turnHtml(m.steps, at + i, m.text, i) + (m.role === "ai" && !m.text.trim() ? "" : messageHtml(m, i, running, i === chat.log.length - 1))
+      + activityHtml(m.steps, at + i)).join("")  // a turn that ended on its calls says nothing more: its blocks are the answer
     + liveHtml(chat, running));
   // The reply line holding text makes the leading pill the green send -- the stylesheet swaps it in, so typing never re-renders the strip.
   const none = !editing && !chat.log.length, sendPill = editing ? "" : `<button type="button" class="pill chat-send" title="${running
     ? "send — the message is queued for the AI's next step (Ctrl/⌘+Enter)" : "send the message (Ctrl/⌘+Enter)"}">➤ send</button>`;
   const statePill = running ? (state.stopping.has(chat.turn) ? '<button type="button" class="pill chat-stop" disabled><span class="spinner"></span> stopping…</button>'
       : '<button type="button" class="pill chat-stop" title="stop the turn now — nothing more of it is applied">■ stop</button>')
-    : `<button type="button" class="pill chat-hide" title="${editing ? "done — the statement is saved, the editor and the chat closed (Esc); Ctrl/⌘+Enter sends it"
+    : h.tab ? "" : `<button type="button" class="pill chat-hide" title="${editing ? "done — the statement is saved, the editor and the chat closed (Esc); Ctrl/⌘+Enter sends it"
       : none ? "cancel — nothing was sent, the chat is hidden" : "hide the chat here — ▾ lists it again, nothing is lost"}">${none ? "cancel" : "▴ done"}</button>`;
   const retryPill = kept?.services ? `<button type="button" class="pill chat-services-retry" title="blocked — ${esc(kept.asked)}: check the failed model services again; once every role answers the alert clears and the queued messages are sent">↻ retry services</button>` : "";
-  setHtml(tools, sendPill + statePill + retryPill + (editing ? `<span class="pill save-mark" data-uid="${esc(row.uid)}"></span>` : "")
+  setHtml(tools, sendPill + statePill + retryPill + (editing ? `<span class="pill save-mark" data-uid="${esc(h.uid)}"></span>` : "")
     + `<span class="pill chat-pill${running ? " busy" : ""}">`
     + `<button type="button" class="chat-setup" title="${several ? "connector" : esc(connector.label)} · model · effort — click to change">`
     + [several && connector.label, connector.models.find((m) => m.id === chat.model)?.name ?? chat.model, effortsOf(chat.connector, chat.model).includes(chat.effort) && chat.effort]
@@ -1660,6 +1814,9 @@ function decorateChat(el, row) {
     + `<button type="button" class="pill chat-behaviour" aria-haspopup="menu" title="recommendations: ${esc(BEHAVIOURS.find(([id]) => id === behaviourOf(chat))?.[1] ?? behaviourOf(chat))} — click to change">${esc(behaviourOf(chat))} ▾</button>`);
   if (editing) decorateSaveMark(tools.querySelector(".save-mark"));
 }
+// The line an off-context session started from the session leaves in its log, outside the exchange: a link opening that session's chat tab.
+const linkLineHtml = (m, index) => `<div class="chat-msg link" data-index="${index}">${m.session ? sessionLink(m.session, m.text || `→ ${m.session}`) : esc(m.text)}`
+  + (m.agent ? ` <span class="msg-from">${esc(m.agent)} agent — a session of its own</span>` : "") + "</div>";
 
 // The switches a connector marks advanced are not pills of the strip but the entries of one drop-down list, each switching its mode.
 function advancedModes(connector) {
@@ -1702,6 +1859,7 @@ const newChatConnector = () => state.model.connectors[state.model.chat_defaults?
 // Showing the chat in a block: wherever the item is shown, in this tab or another, it is the same chat.
 // A view begun where no chat is active shows a new, fresh conversation.
 function showChat(row, byEdit = false) {
+  if (row.tab) return chatAt(row);
   if (!state.views.has(row.path)) state.views.set(row.path, { uid: row.uid, byEdit, fresh: startsAnew(row.uid) });
   persistViews();
   return chatAt(row);
@@ -1720,32 +1878,37 @@ function openChat(row, picked = false) {
   focusChat(row.path);
 }
 
-// The ▾ of a hidden chat lists the item's conversations, even a single one, the live one marked; only a pick shows one.
+// The ▾ of a hidden chat lists the item's sessions, even a single one: the live one marked, every other -- an earlier conversation, a
+// session a delegation began, with the turn that began it -- beside its tab mark ⧉, which opens it in a chat tab without making it the live
+// one; only a pick shows one in the block. An item holding a wire log of the earlier layout lists that legacy log too.
 function showHidden(row, anchor) {
-  const kept = state.chats.get(row.uid);
-  if (kept) openConversationMenu(row, kept, Boolean(kept.log.length || kept.turn), anchor);
+  const kept = liveOf(row.uid);
+  if (kept || filedOf(row.uid).length) openConversationMenu(row, kept, Boolean(kept && (kept.log.length || kept.turn)), anchor);
 }
-const logTitle = (log) => firstLine(log.find((m) => m.text)?.text).slice(0, 120);
+const logTitle = (log) => firstLine(log.find((m) => m.text && m.role !== "link")?.text).slice(0, 120);
 function startedLabel(started) {
   if (!started) return "";
   const at = new Date(started * 1000), time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString()} ${time}`;
 }
-const conversationLabel = (c) => [c.title || "(no text yet)", plural(c.messages, "message"), startedLabel(c.started)].filter(Boolean).join(" · ");
+const conversationLabel = (c) => [c.title || "(no text yet)", plural(c.messages, "message"), c.origin && c.origin !== "user" && `by ${c.origin}`, startedLabel(c.started)].filter(Boolean).join(" · ");
+const summaryOf = (c) => (c.filed ? c : { title: logTitle(c.log), messages: c.log.length, started: c.started, origin: c.origin });
 function openConversationMenu(row, kept, live, anchor) {
+  const tabMark = (address) => `<button role="menuitem" class="menu-side" data-chat-open="${esc(address)}" title="open ${esc(address)} in a chat tab — it does not become the live session" aria-label="open ${esc(address)} in a chat tab">⧉</button>`;
   openMenu('<div class="menu-label">conversations</div>'
-    + (live ? `<button role="menuitem" data-chat-resume="live">● ${esc(conversationLabel({ title: logTitle(kept.log), messages: kept.log.length, started: kept.started }))}</button>` : "")
-    + kept.archive.map((c, i) => `<button role="menuitem" data-chat-resume="${i}">○ ${esc(conversationLabel(c))}</button>`).join(""), anchor, { row });
+    + (live ? `<div class="menu-row"><button role="menuitem" data-chat-resume="live">● ${esc(conversationLabel(summaryOf(kept)))}</button>${kept.number != null ? tabMark(kept.address) : ""}</div>` : "")
+    + filedOf(row.uid).map((c) => `<div class="menu-row"><button role="menuitem" data-chat-resume="${esc(c.address)}">○ ${esc(conversationLabel(summaryOf(c)))}</button>${tabMark(c.address)}</div>`).join("")
+    + (state.legacy.includes(row.uid) ? '<button role="menuitem" data-chat-wire="legacy" title="the wire log the item kept before its sessions had logs of their own">≡ Legacy log</button>' : ""), anchor, { row });
 }
-async function resumeConversation(row, index) {
-  await updateChat(row.uid, { resume: index });
+async function resumeConversation(row, address) {
+  await updateChat(row.uid, { resume: address });
   openChat(row, true);
 }
 
 // Hiding keeps the text typed in the reply line for when the chat shows again; a fresh conversation hides without a trace.
 function hideChat(path) {
   const input = chatInput(path), view = state.views.get(path);
-  if (input && input.value.trim() && view) { state.replies.set(view.uid, input.value); input.value = ""; }
+  if (input && input.value.trim() && view) { state.replies.set(view.uid, input.value); input.value = ""; autoGrow(input); }
   state.views.delete(path);
   persistViews();
   renderDoc();
@@ -1755,7 +1918,7 @@ function hideChat(path) {
 // The clear mark empties the reply line and the text the tab keeps for it, the focus back in the line; the log and the item stay.
 function clearReply(row) {
   const input = chatInput(row.path);
-  state.replies.delete(row.uid);
+  state.replies.delete(hostKey(row));
   mentionClose();
   if (!input) return;
   input.value = "";
@@ -1763,39 +1926,46 @@ function clearReply(row) {
   input.focus({ preventScroll: true });
 }
 
-// A change to the chat shows at once and is then stored by the server, whose record every tab reads back; of changes in flight
+// A change to a session shows at once and is then stored by the server, whose record every tab reads back; of changes in flight
 // together only the last one's record is taken, the earlier being already behind it. A refused change is read back from the server.
+// `ref` names the session as the server's chat route does: the UID of an item for its live session, or a session's address.
 const chatUpdates = new Map();
-async function updateChat(uid, patch) {
-  const local = chatOf(uid), { message, erase, reset, begin, resume, ...setup } = patch, seq = (chatUpdates.get(uid) || 0) + 1;
-  chatUpdates.set(uid, seq);
+async function updateChat(ref, patch) {
+  const byUid = !ref.includes("/"), local = byUid ? chatOf(ref) : sessionChat(ref), { message, erase, reset, begin, resume, ...setup } = patch, seq = (chatUpdates.get(ref) || 0) + 1;
+  if (!local) return reloadChats().then(renderDoc);
+  chatUpdates.set(ref, seq);
   if (message) {
     const { index, remove, ...marks } = message;
     if (!local.log[index]) return reloadChats().then(renderDoc);
     remove ? local.log.splice(index, 1) : Object.assign(local.log[index], marks);
   }
-  if (erase || begin) Object.assign(local, { log: [], session: null, started: null });
   if (reset) local.session = null;
-  // a setup chosen where the conversation shown is a new one -- the live chat holds no message, or this tab's fresh view stands in for it -- is the next new chats' too
-  const fresh = [...state.views.values()].some((view) => view.uid === uid && view.fresh);
+  // a setup chosen where the conversation shown is a new one -- the live session holds no message, or this tab's fresh view stands in for it -- is the next new chats' too
+  const fresh = byUid && [...state.views.values()].some((view) => view.uid === ref && view.fresh);
   let pending = null;
-  if ((fresh || !local.log.length) && !local.turn && Object.keys(setup).length) {
+  if (byUid && (fresh || !local.log.length) && !local.turn && Object.keys(setup).length) {
     const shown = { ...local, ...newSetup(local), ...setup };
     state.model.chat_defaults = { connector: shown.connector, model: shown.model, effort: shown.effort,
       modes: (shown.modes || []).filter((mode) => !isAdvanced(shown.connector, mode)) };
     state.pendingDefaults = pending = { value: state.model.chat_defaults, stored: null };
   }
-  state.chats.set(uid, Object.assign(local, setup));
+  const { ref: _, ...shown } = Object.assign(local, setup);
+  if (byUid && (erase || begin || !shown.address)) {  // the session standing in the item's block until the server's answer names it
+    Object.assign(shown, { address: `${ref}/new`, number: null, ...(erase || begin ? { log: [], session: null, started: null, turn: null } : {}) });
+    state.live.set(ref, shown.address);
+  }
+  if (!erase || byUid) state.chats.set(shown.address, shown);
+  else { state.chats.delete(ref); state.whole.delete(ref); }
   renderDoc();
   try {
-    const stored = await api(`/api/chat/${uid}`, fresh ? { ...patch, new: true } : patch);
-    if (chatUpdates.get(uid) === seq) takeChat(stored);
+    const stored = await api(`/api/chat/${ref}`, fresh ? { ...patch, new: true } : patch);
+    if (chatUpdates.get(ref) === seq) stored.address ? takeChat(stored, byUid ? ref : null) : reloadChats().then(renderDoc);
   } catch (err) { toast(err.message); reloadChats().then(renderDoc, () => {}); }
   finally { if (pending) pending.stored ??= performance.now(); }
 }
 
 function toggleChatMode(chat, mode) {
-  updateChat(chat.uid, { modes: chat.modes.includes(mode) ? chat.modes.filter((m) => m !== mode) : [...chat.modes, mode] });
+  updateChat(chat.ref, { modes: chat.modes.includes(mode) ? chat.modes.filter((m) => m !== mode) : [...chat.modes, mode] });
 }
 
 // A turn: the typed text -- or the `composed` one of a mark -- joins the log as the user's message; a statement sent from the editor is the
@@ -1808,20 +1978,21 @@ async function sendChat(row, statement = null, retry = false, composed = null, h
   const text = retry ? chat?.log.findLast((m) => m.role === "user")?.text ?? "" : statement ?? composed ?? (input ? input.value.trim() : "");
   if (!chat) return;
   if (busy(chat) && how && statement === null && composed === null && !retry) return queueChat(chat, input, text, how);
-  if (busy(chat)) { toast(`a turn of ${chat.uid} is running — wait for it or stop it`, "info"); return; }
+  if (busy(chat)) { toast(`a turn of ${chat.uid ?? chat.address} is running — wait for it or stop it`, "info"); return; }
   if (!text) { toast("type a message first", "info"); return; }
   if (input && statement === null && composed === null && !retry) input.value = "";
-  const view = state.views.get(row.path), fresh = Boolean(view.fresh);
+  const view = row.tab ? {} : state.views.get(row.path), fresh = Boolean(view.fresh);
   Object.assign(view, { byEdit: false, fresh: false });
   persistViews();
-  if (fresh) for (const key of state.unfolded) if (key.startsWith(chat.uid + ":")) state.unfolded.delete(key);
-  const { uid, connector, model, effort, modes } = chat;
+  const { uid, connector, model, effort, modes } = chat, to = row.tab ? { session: row.session } : { uid };
   try {
-    const started = await api("/api/turn", { uid, connector, model, effort, modes, text, statement: statement !== null, fresh, retry });
-    takeChat(started.chat);
+    const started = await api("/api/turn", { ...to, connector, model, effort, modes, text, statement: statement !== null, fresh, retry });
+    wireOwn.add(started.turn);
+    if (!retry && statement === null) linkWatch.set(started.chat.address, new Set(linksOf(started.chat)));  // a matched message leaves a link line in its place
+    takeChat(started.chat, row.tab ? null : uid);
     watchChats();
   } catch (err) {  // a refusal carrying the chat logged the message under its error; any other gives the typed text back to the line
-    if (err.body?.chat) takeChat(err.body.chat);
+    if (err.body?.chat) takeChat(err.body.chat, row.tab ? null : uid);
     else {
       if (fresh) view.fresh = true;
       if (input && statement === null && composed === null && !retry && !input.value) input.value = text;
@@ -1833,12 +2004,12 @@ async function sendChat(row, statement = null, retry = false, composed = null, h
 
 async function queueChat(chat, input, text, how) {
   if (!text) { toast("type a message first", "info"); return; }
-  if (how === "now" && state.stopping.has(chat.turn)) { toast(`the turn of ${chat.uid} is stopping — send once it has stopped`, "info"); return; }
-  const { uid, connector, model, effort, modes } = chat, turn = chat.turn;
+  if (how === "now" && state.stopping.has(chat.turn)) { toast(`the turn of ${chat.uid ?? chat.address} is stopping — send once it has stopped`, "info"); return; }
+  const { connector, model, effort, modes } = chat, turn = chat.turn, byUid = !chat.ref.includes("/");
   if (input) input.value = "";
   if (how === "now") state.stopping.add(turn);
   try {
-    takeChat((await api("/api/turn", { uid, connector, model, effort, modes, text, [how === "now" ? "interrupt" : "queue"]: true })).chat);
+    takeChat((await api("/api/turn", { [byUid ? "uid" : "session"]: chat.ref, connector, model, effort, modes, text, [how === "now" ? "interrupt" : "queue"]: true })).chat, byUid ? chat.ref : null);
     watchChats();
   } catch (err) {
     state.stopping.delete(turn);
@@ -1849,11 +2020,11 @@ async function queueChat(chat, input, text, how) {
 }
 
 // A queued message withdrawn goes back into the reply line, after whatever is typed there.
-function backToLine(uid, texts) {
-  const row = state.docRows.find((r) => r.uid === uid), input = row && chatInput(row.path);
-  const joined = texts.join("\n\n");
-  if (input) input.value = input.value.trim() ? `${input.value.trim()}\n\n${joined}` : joined;
-  else state.replies.set(uid, joined);
+function backToLine(ref, texts) {
+  const row = ref.includes("/") ? tabHost(ref) : state.docRows.find((r) => r.uid === ref && state.views.has(r.path)) || state.docRows.find((r) => r.uid === ref);
+  const input = row && chatInput(row.path), joined = texts.join("\n\n");
+  if (input) { input.value = input.value.trim() ? `${input.value.trim()}\n\n${joined}` : joined; autoGrow(input); }
+  else state.replies.set(ref, joined);
 }
 
 // One press stops the turn; the pill reads as stopping until the outcome lands. The messages queued meanwhile are withdrawn into the line.
@@ -1882,7 +2053,7 @@ function stopTurn(chat, send = false) {
   if (!chat?.turn || state.stopping.has(chat.turn)) return;
   state.stopping.add(chat.turn);
   renderDoc();
-  api(`/api/turn/${chat.turn}/stop`, send ? { send: true } : {}).then((done) => { if (done.unqueued?.length) backToLine(chat.uid, done.unqueued); })
+  api(`/api/turn/${chat.turn}/stop`, send ? { send: true } : {}).then((done) => { if (done.unqueued?.length) backToLine(chat.ref, done.unqueued); })
     .catch((err) => { state.stopping.delete(chat.turn); renderDoc(); toast(err.message); });
 }
 
@@ -1891,7 +2062,7 @@ function stopTurn(chat, send = false) {
 function messageTool(chat, row, msg, tool) {
   if (msg.dataset.queued) {  // withdrawn before the AI took it: back into the reply line
     const index = Number(msg.dataset.queued), queued = chat.queue?.[index];
-    if (queued && tool.classList.contains("msg-drop")) updateChat(chat.uid, { unqueue: index }).then(() => backToLine(chat.uid, [queued.text]));
+    if (queued && tool.classList.contains("msg-drop")) updateChat(chat.ref, { unqueue: index }).then(() => backToLine(chat.ref, [queued.text]));
     return;
   }
   if (msg.dataset.step) {  // a message said on the way of a turn: only extracted, never folded
@@ -1904,12 +2075,12 @@ function messageTool(chat, row, msg, tool) {
   if (tool.classList.contains("msg-fold") && tool.getAttribute("aria-disabled") !== "true") {
     const part = tool.closest(".msg-part, .msg-cut"), from = Number(part.dataset.from), to = Number(part.dataset.to);
     const cuts = part.classList.contains("msg-cut") ? (m.cuts || []).filter(([a, b]) => a !== from || b !== to) : mergeCuts([...(m.cuts || []), [from, to]], m.text.length);
-    updateChat(chat.uid, { message: { index, cuts } });
+    updateChat(chat.ref, { message: { index, cuts } });
   }
   if (tool.classList.contains("msg-child")) extractItem(row, keptText(m), false);
   if (tool.classList.contains("msg-sibling")) extractItem(row, keptText(m), true);
   if (tool.classList.contains("msg-retry")) sendChat(row, null, true);
-  if (tool.classList.contains("msg-drop")) updateChat(chat.uid, { message: { index, remove: true } });
+  if (tool.classList.contains("msg-drop")) updateChat(chat.ref, { message: { index, remove: true } });
 }
 
 // A message becomes an item through the AI: the text goes as a turn of the anchored item's chat, which words the item, names it and
@@ -1917,6 +2088,7 @@ function messageTool(chat, row, msg, tool) {
 const extractionText = (row, text, sibling) => `Make the text below ${sibling ? `the next sibling item of @${row.uid} under @${row.parent}` : `a new child item of @${row.uid}`}`
   + `, then carry its task on in the new item's own chat.\n\n${text.trim()}`;
 function extractItem(row, text, sibling) {
+  if (!row.uid) { toast("an off-context session is anchored at no item — nothing to extract into", "info"); return; }
   if (sibling && !row.parent) { toast("the root has no siblings"); return; }
   sendChat(row, null, false, extractionText(row, text, sibling));
 }
@@ -1949,6 +2121,7 @@ async function finishEditing(row) {
 // The reply field is entered by click or by focus: in the editor it ends the edit, at rest it opens the chat — a new, fresh conversation
 // when the item's chat holds messages and is shown nowhere in this tab, the old one filed behind ▾ by the first send; a running turn is joined instead.
 function enterReply(el) {
+  if (el.dataset.session) return;  // a chat tab's line is its session's: nothing to open
   const row = { uid: el.dataset.uid, path: el.dataset.path };
   if (state.editing === row.path) finishEditing(row);
   else if (!chatAt(row)) openChat(row);
@@ -1963,7 +2136,7 @@ function draftSetup(chat, connector, model = null) {
 
 function chatMenuHtml(chat, draft) {
   const connector = state.model.connectors[draft.connector], efforts = effortsOf(draft.connector, draft.model);
-  const mark = (on) => (on ? "● " : "○ "), off = busy(chat) ? "disabled" : "";
+  const mark = (on) => (on ? "● " : "○ "), off = busy(chat) ? "disabled" : "", inTab = chat.ref.includes("/");
   return '<div class="menu-label">connector</div>'
     + Object.entries(state.model.connectors).map(([id, c]) => `<button role="menuitem" data-chat-connector="${esc(id)}">${mark(id === draft.connector)}${esc(c.label)}</button>`).join("")
     + '<div class="menu-label">model</div>'
@@ -1972,9 +2145,10 @@ function chatMenuHtml(chat, draft) {
     + efforts.map((e) => `<button role="menuitem" data-chat-effort="${esc(e)}">${mark(e === draft.effort)}${esc(e)}</button>`).join("")
     + '<div class="menu-label">chat</div>'
     + `<button role="menuitem" data-chat-reset="session" ${off} title="keep the messages, start a new connector session with them as the transcript">↺ New session</button>`
-    + `<button role="menuitem" data-chat-reset="begin" ${off} title="start a new conversation — this one is kept, ▾ lists it">＋ New chat</button>`
+    + (inTab ? "" : `<button role="menuitem" data-chat-reset="begin" ${off} title="start a new conversation — this one is kept, ▾ lists it">＋ New chat</button>`)
     + `<button role="menuitem" data-chat-reset="chat" class="danger" ${off} title="erase the messages and the session of this conversation">✕ Delete chat</button>`
-    + '<button role="menuitem" data-chat-wire="open" title="open the raw log of this chat — every exchange it had with the model services and connections, as it crossed">≡ Raw log</button>';
+    + (inTab || chat.uid == null ? "" : `<button role="menuitem" data-chat-tab="open" ${chat.number == null ? "disabled" : ""} title="open this session in a chat tab of the main panel">⧉ Open in tab</button>`)
+    + `<button role="menuitem" data-chat-wire="open" ${chat.number == null ? "disabled" : ""} title="open the log of this session — every exchange it had with the model services and connections, as it crossed">≡ Log</button>`;
 }
 function openChatMenu(chat, anchor) {
   const draft = draftSetup(chat, chat.connector, chat.model);
@@ -1990,14 +2164,14 @@ function stepChatMenu(draft, next) {
   (entries.find((b) => b.textContent.startsWith("●")) || entries[0])?.focus({ preventScroll: true });
 }
 function chooseChatSetup(chat, setup) {
-  updateChat(chat.uid, setup.connector === chat.connector ? { model: setup.model, effort: setup.effort } : setup);
+  updateChat(chat.ref, setup.connector === chat.connector ? { model: setup.model, effort: setup.effort } : setup);
   // a model reporting a load state starts loading once chosen: read the states back for the menu
   if (state.model.connectors[setup.connector]?.models.some((m) => m.id === setup.model && m.state)) setTimeout(refresh, 1000);
 }
 
 function resetChat(chat, strength) {
-  if (strength === "chat" && !confirm(`Delete this chat of ${chat.uid}? Its ${plural(chat.log.length, "message")} and session are erased.`)) return;
-  updateChat(chat.uid, strength === "chat" ? { erase: true } : strength === "begin" ? { begin: true } : { reset: true });
+  if (strength === "chat" && !confirm(`Delete this chat of ${chat.uid ?? chat.address}? Its ${plural(chat.log.length, "message")} and session are erased.`)) return;
+  updateChat(chat.ref, strength === "chat" ? { erase: true } : strength === "begin" ? { begin: true } : { reset: true });
 }
 
 function decorateBlock(el, row) {
@@ -2016,6 +2190,108 @@ function decorateBlock(el, row) {
   }
   decorateFiles(el.querySelector(".block-files"), row.path);
   decorateChat(el, row);
+}
+
+// ---- chat tabs: one session alone in a tab of the main panel, after the document's (design/ui/chat_tab.md) ----
+
+// The tabs open and the selected one are kept for the browser session; a session the server no longer holds leaves no tab at a reload.
+const CHAT_TABS_KEY = "assassin-chat-tabs";
+const chatTab = (address) => state.tabs.find((tab) => tab.address === address);
+function persistChatTabs() { sessionStorage.setItem(CHAT_TABS_KEY, JSON.stringify({ open: state.tabs.filter((tab) => !tab.gone).map((tab) => tab.address), selected: state.tab })); }
+
+// Open the session `address` in its chat tab, or select the tab it has; one tab per session.
+function openChatTab(address, { select = true } = {}) {
+  if (!address) return null;
+  let tab = chatTab(address);
+  if (!tab) {
+    const wrap = document.createElement("span"), pane = document.createElement("div"), key = `chat-tab-${state.tabs.length}-${Date.now()}`;
+    wrap.className = "tab-wrap";
+    wrap.innerHTML = `<button type="button" class="tab" role="tab" id="${key}" aria-controls="${key}-pane" aria-selected="false" tabindex="-1" data-chat-tab="${esc(address)}" title="${esc(address)}">`
+      + `<span class="tab-mark"></span><span class="tab-label">${esc(address)}</span></button>`
+      + `<button type="button" class="tab-close" data-chat-close="${esc(address)}" title="close this tab — the session stays" aria-label="close the tab of ${esc(address)}">✕</button>`;
+    Object.assign(pane, { className: "chat-pane", id: `${key}-pane`, hidden: true });
+    pane.setAttribute("role", "tabpanel");
+    pane.setAttribute("aria-labelledby", key);
+    pane.dataset.session = address;
+    pane.innerHTML = '<div class="chat-tab-head"></div>'
+      + `<fieldset class="block chat-host chat-tab-block chatting" tabindex="-1" data-session="${esc(address)}" data-path="${esc("tab:" + address)}">`
+      + '<div class="block-chat"></div><div class="block-foot"><div class="block-ai"></div></div></fieldset>';
+    $("main-panel").querySelector(".tablist").append(wrap);
+    $("main-panel").append(pane);
+    tab = { address, wrap, pane, gone: false };
+    state.tabs.push(tab);
+  }
+  if (select) selectMainTab(address); else { persistChatTabs(); renderChatTabs(); }
+  return tab;
+}
+
+// Select the document's tab (null) or the chat tab of `address`: its handle marked, its body the only one of the main panel shown.
+function selectMainTab(address) {
+  if (address != null && !chatTab(address)) address = null;
+  state.tab = address;
+  const docTab = $("tab-doc");
+  docTab.setAttribute("aria-selected", String(address == null));
+  docTab.tabIndex = address == null ? 0 : -1;
+  $("doc-pane").hidden = address != null;
+  for (const tab of state.tabs) {
+    const on = tab.address === address, handle = tab.wrap.querySelector(".tab");
+    handle.setAttribute("aria-selected", String(on));
+    handle.tabIndex = on ? 0 : -1;
+    tab.pane.hidden = !on;
+    if (on) tab.wrap.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  persistChatTabs();
+  renderDoc();
+  const shown = chatTab(address);
+  if (shown) { shown.pane.scrollTop = shown.pane.scrollHeight; shown.pane.querySelector(".chat-input")?.focus({ preventScroll: true }); }
+}
+
+// Closing a tab removes the tab and nothing of the session; the neighbour takes the selection, the document's tab after the last one.
+function closeChatTab(address) {
+  const at = state.tabs.findIndex((tab) => tab.address === address);
+  if (at < 0) return;
+  const [tab] = state.tabs.splice(at, 1), input = tab.pane.querySelector(".chat-input");
+  if (input?.value.trim() && !tab.gone) state.replies.set(address, input.value);
+  tab.wrap.remove();
+  tab.pane.remove();
+  if (state.tab === address) selectMainTab(state.tabs[Math.min(at, state.tabs.length - 1)]?.address ?? null);
+  else persistChatTabs();
+}
+
+// Every tab's handle and head follow its session; the selected one's body is the chat component mounted on the session. The tab of a session
+// the server no longer holds keeps what it shows under the head `session removed` and sends nothing.
+function renderChatTabs() {
+  for (const tab of state.tabs) {
+    const chat = state.chats.get(tab.address), handle = tab.wrap.querySelector(".tab"), host = tab.pane.querySelector(".chat-host");
+    if (!chat) {
+      if (tab.gone) continue;
+      tab.gone = true;
+      setHtml(handle.querySelector(".tab-mark"), "");
+      setHtml(tab.pane.querySelector(".chat-tab-head"), `<span class="chat-tab-address">${esc(tab.address)}</span><span class="chat-tab-gone">session removed</span>`);
+      host.querySelector(".chat-input")?.setAttribute("disabled", "");
+      setHtml(host.querySelector(".block-ai"), "");
+      persistChatTabs();
+      continue;
+    }
+    if (tab.gone) { tab.gone = false; host.querySelector(".chat-input")?.removeAttribute("disabled"); persistChatTabs(); }
+    setHtml(handle.querySelector(".tab-mark"), sessionState(chat, tab.address, state.tab === tab.address) ? sessionMarkHtml(tab.address) : "");
+    const origin = String(chat.origin || "user"), began = origin === "user" ? "by user" : `by ${sessionLink(origin.split(":")[0], origin)}`;
+    setHtml(tab.pane.querySelector(".chat-tab-head"), `<span class="chat-tab-address">${esc(tab.address)}</span><span class="chat-tab-origin">${began}</span>`
+      + (chat.uid ? `<span class="chat-tab-item">${uidLink(chat.uid)}</span>` : chat.from ? `<span class="chat-tab-from">from ${sessionLink(chat.from)}</span>` : ""));
+    if (chat.uid) host.dataset.uid = chat.uid;
+    if (state.tab !== tab.address) continue;
+    const atEnd = tab.pane.scrollTop + tab.pane.clientHeight >= tab.pane.scrollHeight - 8;
+    decorateChat(host, tabHost(tab.address));
+    if (atEnd) tab.pane.scrollTop = tab.pane.scrollHeight;
+  }
+}
+
+// The tabs kept across a reload, opened again in their order, the selected one selected.
+function restoreChatTabs() {
+  const kept = JSON.parse(sessionStorage.getItem(CHAT_TABS_KEY) || "null");
+  if (!kept || !Array.isArray(kept.open)) return;
+  for (const address of kept.open) if (state.chats.has(address)) openChatTab(address, { select: false });
+  selectMainTab(chatTab(kept.selected) ? kept.selected : null);
 }
 
 const selectedBlockEl = () => (state.path ? $("doc").querySelector(`.block[data-path="${CSS.escape(state.path)}"]`) : null);
@@ -2046,6 +2322,7 @@ function renderDoc() {
     state.docSig = sig;
   }
   doc.querySelectorAll(".block").forEach((el, i) => decorateBlock(el, state.docRows[i]));
+  renderChatTabs();
   renderChatMarks();
   if (mention.el && (!mention.el.isConnected || document.activeElement !== mention.el)) mentionClose();
 }
@@ -2271,7 +2548,7 @@ function attachJob(id, label = null, { live = true, select = true } = {}) {
 function persistRuns() {
   const kept = runs.filter((r) => r.kind !== "wire" && r.boot === state.boot), chosen = runs.find((r) => !r.panel.hidden);
   sessionStorage.setItem(RUNS_KEY, JSON.stringify({ boot: state.boot, ids: kept.map((r) => r.id), selected: chosen && chosen.kind !== "wire" ? chosen.id : null }));
-  sessionStorage.setItem(WIRE_KEY, JSON.stringify({ uids: runs.filter((r) => r.kind === "wire").map((r) => r.uid), closed: [...wireClosed].slice(-50),
+  sessionStorage.setItem(WIRE_KEY, JSON.stringify({ logs: runs.filter((r) => r.kind === "wire").map((r) => [r.address, r.view]), closed: [...wireClosed].slice(-50),
     order: runs.map(tabToken), selected: chosen ? tabToken(chosen) : null }));
 }
 
@@ -2309,7 +2586,7 @@ function closeRun(key) {
   const at = runs.findIndex((r) => r.key === key);
   if (at < 0) return;
   const [run] = runs.splice(at, 1), selected = run.wrap.querySelector(".tab").getAttribute("aria-selected") === "true";
-  const turn = run.kind === "wire" && state.chats.get(run.uid)?.turn;
+  const turn = run.kind === "wire" && state.chats.get(run.address)?.turn;
   if (turn) wireClosed.add(turn);  // closed while a turn runs: that turn opens it no more
   run.es.close();
   run.wrap.remove();
@@ -2325,67 +2602,76 @@ function stopJob() {
   api(`/api/job/${state.job.id}/cancel`, {}).catch((err) => toast(err.message));
 }
 
-// ---- raw log tabs: the wire log of an item's chat, a tab of the bottom panel beside the test run consoles (design/ui/chat_run_log.md) ----
+// ---- chat run logs: the wire log of one chat session, a tab of the bottom panel beside the test run consoles (design/ui/chat_run_log.md) ----
 
-// One tab per chat, opened by a turn of the chat this page sees start or finds running -- unless the tab was closed during that turn -- or
-// from the chat's setup menu. It reads the chat's entries from the start, then keeps one long poll for the next ones while it is open.
-const WIRE_KEY = "assassin-wire", WIRE_SHOWN = 256 * 1024, WIRE_RETRY_MS = 2000;
-const wireSeen = new Set(), wireClosed = new Set(), wireBlobs = new Map();
+// One tab per session, by its address -- an item's log of the earlier per-item layout as `<UID>/legacy` --, opened by a turn of the session
+// that starts from this page or that the page finds running, unless the session was begun by a turn or the tab was closed during that
+// turn, and from the chat's setup menu. It reads the session's entries from the start, then keeps one long poll for the next ones while it
+// is open, and shows what it read in the view chosen on its head line: raw, formatted or chat.
+const WIRE_KEY = "assassin-wire", WIRE_SHOWN = 256 * 1024, WIRE_RETRY_MS = 2000, WIRE_VIEWS = ["raw", "formatted", "chat"];
+const wireSeen = new Set(), wireClosed = new Set(), wireOwn = new Set(), wireBlobs = new Map();
 let wireReady = false;  // set once the tabs kept across a reload are back, so a running turn's tab does not take the kept selection
-const tabToken = (r) => (r.kind === "wire" ? `wire:${r.uid}` : `run:${r.id}`);
-const wireTab = (uid) => runs.find((r) => r.kind === "wire" && r.uid === uid);
+const tabToken = (r) => (r.kind === "wire" ? `wire:${r.address}` : `run:${r.id}`);
+const wireTab = (address) => runs.find((r) => r.kind === "wire" && r.address === address);
 const wireIsBlob = (p) => Boolean(p && typeof p === "object" && !Array.isArray(p) && typeof p.blob === "string");
 const wireBytes = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / (1 << 20)).toFixed(1)} MiB`);
 
-function attachWire(uid, { select = true } = {}) {
-  const held = wireTab(uid);
+function attachWire(address, { select = true, view = "formatted" } = {}) {
+  const held = wireTab(address);
   if (held) { if (select) selectRun(held.key, true); return held; }
-  const key = ++runSerial, wrap = document.createElement("span"), panel = document.createElement("div"), caption = `${uid} raw`;
+  const key = ++runSerial, wrap = document.createElement("span"), panel = document.createElement("div"), caption = `${address} log`;
+  view = WIRE_VIEWS.includes(view) ? view : "formatted";
   wrap.className = "tab-wrap";
-  wrap.innerHTML = `<button type="button" class="tab" role="tab" id="run-tab-${key}" aria-controls="run-${key}" aria-selected="false" data-run="${key}" data-wire="${esc(uid)}" title="${esc(caption)}">`
+  wrap.innerHTML = `<button type="button" class="tab" role="tab" id="run-tab-${key}" aria-controls="run-${key}" aria-selected="false" data-run="${key}" data-wire="${esc(address)}" title="${esc(caption)}">`
     + `<span class="run-mark"></span><span class="tab-label">${esc(caption)}</span></button>`
-    + `<button type="button" class="tab-close" data-close="${key}" title="close this raw log" aria-label="close this raw log">✕</button>`;
+    + `<button type="button" class="tab-close" data-close="${key}" title="close this log" aria-label="close this log">✕</button>`;
   Object.assign(panel, { className: "run-panel wire-panel", id: `run-${key}`, hidden: true });
   panel.setAttribute("role", "tabpanel");
   panel.setAttribute("aria-labelledby", `run-tab-${key}`);
-  panel.innerHTML = '<div class="bar"><span class="wire-state"></span><span class="spacer"></span></div>'
+  panel.innerHTML = '<div class="bar"><span class="wire-views" role="radiogroup" aria-label="log view">'
+    + WIRE_VIEWS.map((name) => `<label><input type="radio" name="wire-view-${key}" value="${name}"${name === view ? " checked" : ""}>${name}</label>`).join("")
+    + '</span><span class="wire-state"></span><span class="spacer"></span></div>'
     + '<div class="wire-log" tabindex="0"></div><button type="button" class="pill wire-follow" hidden></button>';
   $("bottom-tabs").append(wrap);
   $("bottom-body").append(panel);
   const abort = new AbortController();
-  const run = { key, kind: "wire", uid, wrap, panel, abort, last: 0, turn: null, rows: new Map(), following: true, unseen: 0, read: false, closed: false, gone: false };
+  const run = { key, kind: "wire", address, wrap, panel, abort, view, entries: [], last: 0, turn: null, rows: new Map(), chat: null, following: true, unseen: 0, read: false, closed: false, gone: false };
   run.es = { close: () => { run.closed = true; abort.abort(); } };
   runs.push(run);
   document.body.classList.add("has-runs");
+  panel.querySelector(".wire-log").classList.toggle("wire-chat", view === "chat");
   if (select || runs.length === 1) selectRun(key, select);
   persistRuns();
   panel.querySelector(".wire-log").addEventListener("scroll", () => wireScrolled(run));
+  panel.querySelector(".wire-views").addEventListener("change", (event) => setWireView(run, event.target.value));
   markWire(run);
   followWire(run);
   return run;
 }
 
-// The turns of the chats as the page sees them: a turn not seen before opens its chat's tab, selected and shown; every tab's mark follows its chat.
+// The turns of the sessions as the page sees them: a turn not seen before opens its session's tab, selected and shown -- of a session the
+// user began, or one whose turn this page started; a session a turn began opens none by itself. Every tab's mark follows its session.
 function noteWire() {
   if (!wireReady) return;
-  for (const [uid, chat] of state.chats) {
+  for (const [address, chat] of state.chats) {
     if (!chat.turn || wireSeen.has(chat.turn)) continue;
     wireSeen.add(chat.turn);
-    if (!wireClosed.has(chat.turn)) attachWire(uid);
+    if ((chat.origin === "user" || wireOwn.has(chat.turn)) && !wireClosed.has(chat.turn)) attachWire(address);
   }
   for (const run of runs) if (run.kind === "wire") markWire(run);
 }
 
-// A spinner while a turn of the chat runs, ✗ while its last turn failed; a tab whose item was removed keeps its entries and reads no more.
+// A spinner while a turn of the session runs, ✗ while its last turn failed; a tab whose session was removed keeps its entries and reads no more.
 function markWire(run) {
-  const chat = state.chats.get(run.uid), tab = run.wrap.querySelector(".tab"), failed = !chat?.turn && chat?.state === "failed";
+  const chat = state.chats.get(run.address), tab = run.wrap.querySelector(".tab"), failed = !chat?.turn && chat?.state === "failed";
   const mark = chat?.turn ? '<span class="spinner"></span>' : failed ? "✗" : "";
   if (tab.querySelector(".run-mark").innerHTML !== mark) tab.querySelector(".run-mark").innerHTML = mark;
   tab.toggleAttribute("data-failed", failed);
-  if (state.model && !state.model.items[run.uid] && !run.gone) {
+  const held = run.address.endsWith("/legacy") ? Boolean(state.model?.items[run.address.slice(0, -"/legacy".length)]) : Boolean(chat);
+  if (state.model && state.chatsVersion >= 0 && !held && !run.gone) {
     run.gone = true;
     run.abort.abort();
-    wireHeading(run, "item removed");
+    wireHeading(run, "session removed");
   }
 }
 
@@ -2394,7 +2680,7 @@ const wireHeading = (run, text) => { run.panel.querySelector(".wire-state").text
 async function followWire(run) {
   while (!run.closed && !run.gone) {
     try {
-      const path = `/api/wire/${encodeURIComponent(run.uid)}?after=${run.last}&wait=${run.read ? 30 : 0}`;
+      const path = `/api/wire/${run.address}?after=${run.last}&wait=${run.read ? 30 : 0}`;
       const res = await fetch(path, { headers: { "X-Assassin-Token": TOKEN }, signal: run.abort.signal });
       if (!res.ok) throw new Error(`${res.status} on ${path}`);
       const { entries } = await res.json();
@@ -2410,11 +2696,23 @@ async function followWire(run) {
   }
 }
 
+// The entries read join the tab's record once, in the order of their numbers, and the view it shows.
 function appendWire(run, entries) {
-  const log = run.panel.querySelector(".wire-log"), following = run.following;
+  const fresh = [];
   for (const e of entries) {
     if (!(e.n > run.last)) continue;
     run.last = e.n;
+    run.entries.push(e);
+    fresh.push(e);
+  }
+  showWire(run, fresh);
+}
+
+// Show `entries` at the end of the tab's view: a turn address that differs from the entry before opens a separator naming the turn; the raw
+// and the formatted view show one row an entry, the chat view the dialog they record.
+function showWire(run, entries, arrived = true) {
+  const log = run.panel.querySelector(".wire-log"), following = run.following;
+  for (const e of entries) {
     if (e.turn !== run.turn) {
       run.turn = e.turn;
       const line = document.createElement("div");
@@ -2422,17 +2720,37 @@ function appendWire(run, entries) {
       line.textContent = `turn ${e.turn ?? "—"}`;
       log.append(line);
     }
-    const row = wireRow(run, e);
+    if (run.view === "chat") { chatWire(run, e, log); continue; }
+    const row = run.view === "raw" ? wireRow(run, e) : wireFormattedRow(run, e);
     log.append(row);
     run.rows.set(e.n, { row, entry: e });
     const asked = (e.kind === "response" || e.kind === "failure") && e.answers != null && run.rows.get(e.answers);
     if (asked && (asked.entry.kind === "request" || asked.entry.kind === "dispatch"))
       asked.row.querySelector(".wire-outcome").textContent = e.kind === "failure" ? "failed" : String(wireStatus(e.payload) ?? "answered");
     if (e.kind === "failure") unfoldWire(run, row, true);
-    if (!following) run.unseen++;
   }
+  if (arrived && !following) run.unseen += entries.length;
   if (following) wireToEnd(run);
   showFollow(run);
+}
+
+// Switch the tab to another view of the entries it read: nothing is read again; `at` names the entry to stand at, unfolded.
+function setWireView(run, view, at = null) {
+  const log = run.panel.querySelector(".wire-log");
+  run.view = WIRE_VIEWS.includes(view) ? view : "formatted";
+  for (const radio of run.panel.querySelectorAll(".wire-views input")) radio.checked = radio.value === run.view;
+  log.classList.toggle("wire-chat", run.view === "chat");
+  log.replaceChildren();
+  Object.assign(run, { rows: new Map(), turn: null, chat: null });
+  showWire(run, run.entries, false);
+  persistRuns();
+  const found = at != null && run.rows.get(at);
+  if (found) {
+    Object.assign(run, { following: false });
+    unfoldWire(run, found.row, true);
+    found.row.scrollIntoView({ block: "start" });
+    showFollow(run);
+  }
 }
 
 const wireStatus = (p) => (p && typeof p === "object" && !Array.isArray(p) && !wireIsBlob(p) ? p.status ?? p.exit ?? p.returncode ?? null : null);
@@ -2451,7 +2769,7 @@ function wireTime(at) {
   return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, "0")}`;
 }
 
-// An entry's header: its number, time, kind, origin → target, outcome, the entry it answers and the size of its payload.
+// The raw view: an entry's header is its number, time, kind, origin → target, outcome, the entry it answers and the size of its payload.
 function wireRow(run, e) {
   const row = document.createElement("div"), size = wireSize(e.payload);
   row.className = "wire-entry" + (e.kind === "failure" ? " failure" : "");
@@ -2466,35 +2784,48 @@ function wireRow(run, e) {
   return row;
 }
 
-// Unfold (or fold) an entry to its payload verbatim; a blob is fetched at its first unfold and kept for the tab.
+// Unfold (or fold) an entry to its payload -- verbatim in the raw view, parsed into its tree in the formatted one; a blob is fetched at its
+// first unfold and kept for the tab.
 async function unfoldWire(run, row, open = row.querySelector(".wire-body").hidden) {
   const body = row.querySelector(".wire-body"), entry = run.rows.get(Number(row.dataset.n))?.entry;
   row.querySelector(".wire-head").setAttribute("aria-expanded", String(open));
   body.hidden = !open;
   if (!open || body.dataset.filled || !entry) return;
   body.dataset.filled = "1";
-  const p = entry.payload;
-  if (!wireIsBlob(p)) return fillWire(body, p == null ? "" : wireText(p));
+  const p = entry.payload, formatted = row.classList.contains("formatted");
+  const fill = (text, value) => (formatted ? fillWireTree(run, row, body, entry, text, value) : fillWire(body, text));
+  if (!wireIsBlob(p)) return fill(p == null ? "" : wireText(p), p);
   body.innerHTML = `<div class="wire-wait">loading ${wireBytes(p.size ?? 0)}…</div>`;
-  try { fillWire(body, await wireBlob(p)); }
+  try { fill(await wireBlob(p), formatted ? await wireValue(p) : null); }
   catch {
     delete body.dataset.filled;
     body.innerHTML = '<div class="wire-wait">blob unavailable <button type="button" class="wire-retry">retry</button></div>';
   }
 }
 
-function wireBlob(p) {
+// A blob's text as recorded, fetched once and kept: the text the raw view shows of it (`wireBlob`), and the value it holds (`wireValue`).
+function wireBlobText(p) {
   if (!wireBlobs.has(p.blob)) {
-    const fetched = fetch(`/api/wire/blob/${encodeURIComponent(p.blob)}`, { headers: { "X-Assassin-Token": TOKEN } }).then(async (res) => {
+    const fetched = fetch(`/api/wire/blob/${encodeURIComponent(p.blob)}`, { headers: { "X-Assassin-Token": TOKEN } }).then((res) => {
       if (!res.ok) throw new Error(`${res.status}`);
-      const text = await res.text();
-      if (p.type !== "json") return text;
-      try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+      return res.text();
     });
     fetched.catch(() => wireBlobs.delete(p.blob));
     wireBlobs.set(p.blob, fetched);
   }
   return wireBlobs.get(p.blob);
+}
+async function wireBlob(p) {
+  const text = await wireBlobText(p);
+  if (p.type !== "json") return text;
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
+async function wireValue(p) {
+  if (!wireIsBlob(p)) return p;
+  const text = await wireBlobText(p);
+  if (p.type === "lines") return text.split("\n");
+  if (p.type !== "json") return text;
+  try { return JSON.parse(text); } catch { return text; }
 }
 
 function fillWire(body, text) {
@@ -2504,13 +2835,327 @@ function fillWire(body, text) {
   if (text.length > WIRE_SHOWN) body.insertAdjacentHTML("beforeend", `<button type="button" class="wire-more">show all — ${wireBytes(new Blob([text]).size)}</button>`);
 }
 
+// ---- the formatted view: every entry headed by a label saying what it is for, its payload parsed into a tree (ASSASSIN-UI-CHAT-RUN-FORMATTED) ----
+
+const wireHost = (target) => { try { const url = new URL(String(target).replace(/^[A-Z]+ /, "")); return url.host + url.pathname; } catch { return String(target); } };
+const wireDecision = (p) => (!p || typeof p !== "object" || wireIsBlob(p) ? ""
+  : "heavy" in p ? `${plural(Object.keys(p.heavy || {}).length, "heavy file")} measured, left out of the seed context`
+  : "context update" in p ? "the context of the session updated"
+  : "pruning" in p ? `pruning ${p.pruning} from turn ${p.turn}`
+  : "match" in p ? (p.match ? `the message matched the agent ${p.match}` : "no agent matched, the message stays with the DAG")
+  : "agent" in p ? `the message handed to the agent ${p.agent}, session ${p.session}`
+  : "scan settled" in p ? `security scan settled: ${p["scan settled"]}`
+  : "scan" in p ? `security scan: ${firstLine(p.scan)}`
+  : "setup" in p ? `setup recommendation: ${firstLine(p.answer ?? "")}`
+  : "permission" in p ? `permission ${p.permission} ${p.granted ? "granted" : "denied"}`
+  : "closing" in p ? `the turn closed by the harness (${p.closing})`
+  : Object.keys(p)[0] ?? "");
+// What an entry is for, in words, by its kind, origin, target and -- where it travels inline or was fetched -- its payload.
+function wireLabel(e, payload = e.payload) {
+  const p = wireIsBlob(payload) ? null : payload, origin = String(e.origin ?? ""), target = String(e.target ?? ""), obj = p && typeof p === "object" && !Array.isArray(p) ? p : {};
+  const role = (side) => side.replace(/^(service|agent|connection|cli) /, "");
+  switch (e.kind) {
+    case "message": return obj.queued ? "queued message delivered" : origin === "user" ? "user message that began the turn" : `message of ${origin} that began the turn`;
+    case "decision": return "orchestrator decision" + (wireDecision(p) ? ` — ${wireDecision(p)}` : "");
+    case "dispatch": return (origin.startsWith("agent ") ? `round of the agent ${role(origin)} handed to ${role(target)}` : `round handed to ${role(target)}`)
+      + (obj.model ? ` — ${[obj.model, obj.effort].filter(Boolean).join(" · ")}` : "");
+    case "request": return target.startsWith("cli ") ? `${role(target)} CLI started` : origin.startsWith("service ") ? `model service call — ${role(origin)}`
+      : origin.startsWith("agent ") ? `verdict agent call — ${role(origin)}` : /^[A-Z]+ \S+:\/\//.test(target) ? `HTTP request — ${target.split(" ")[0]} ${wireHost(target)}` : `request — ${target}`;
+    case "chunk": return `streamed output — ${Array.isArray(p) ? plural(p.length, "event") : wireIsBlob(payload) ? wireBytes(payload.size ?? 0) : "events"}`;
+    case "response": return target.startsWith("service ") ? `model service answered — ${role(target)}` : target.startsWith("agent ") ? `verdict agent answered — ${role(target)}`
+      : obj.exit != null || obj.returncode != null ? `process exited — ${obj.exit ?? obj.returncode}` : obj.status != null ? `call ended — HTTP ${obj.status}` : "call ended";
+    case "answer": return "answer returned to the orchestrator";
+    case "failure": return `failure — ${e.stage ?? origin}`;
+    case "reply": return obj.link ? `turn handed over — ${obj.link}` : obj.error != null ? "error that closed the turn" : "reply that closed the turn";
+    default: return String(e.kind);
+  }
+}
+
+function wireFormattedRow(run, e) {
+  const row = document.createElement("div"), size = wireSize(e.payload);
+  row.className = "wire-entry formatted" + (e.kind === "failure" ? " failure" : "");
+  row.id = `wire-${run.key}-${e.n}`;
+  Object.assign(row.dataset, { n: e.n, kind: e.kind });
+  row.innerHTML = `<div class="wire-line"><button type="button" class="wire-head" aria-expanded="false" title="${esc(`${e.kind} · ${e.origin ?? ""} → ${e.target ?? ""}`)}">`
+    + `<span class="wire-n">${e.kind === "failure" ? "✗ " : ""}${esc(e.n)}</span><span class="wire-time">${wireTime(e.at)}</span><span class="wire-label">${esc(wireLabel(e))}</span>`
+    + `<span class="wire-outcome">${esc(e.kind === "failure" ? wireMessage(e.payload) : e.kind === "chunk" ? "" : wireOutcome(e))}</span>`
+    + (size != null ? `<span class="wire-size">${wireBytes(size)}</span>` : "") + "</button>"
+    + (e.answers != null ? `<button type="button" class="wire-answers" data-goto="${esc(e.answers)}" title="go to the entry it answers">↩ ${esc(e.answers)}</button>` : "")
+    + '</div><div class="wire-body" hidden></div>';
+  return row;
+}
+
+// The meaning the wire formats give a key, told after it.
+const WIRE_GLOSS = { system: "the seed context", system_prompt: "the seed context", messages: "the exchange sent", argv: "the command line", stdin: "the message written to the CLI",
+  tools: "the tools offered", usage: "the tokens counted", session: "the connector session", session_id: "the connector session", modes: "the permissions on", history: "the kept exchange heading the session",
+  body: "the request body", headers: "the request headers, credentials redacted", stderr: "the last lines of the error output", exit: "the exit status", status: "the HTTP status",
+  reply: "the answer as the connection returned it", applied: "the lines of the calls applied", received: "what was received", response_format: "the answer format asked for" };
+const WIRE_CLAMP_LINES = 8, WIRE_LONG = 100;
+// What a line of a stream is: a stream-json event of the CLI by its type and content, a server-sent event by the field of its delta.
+function streamLabel(event) {
+  if (!event || typeof event !== "object") return "line";
+  const content = Array.isArray(event.message?.content) ? event.message.content : [];
+  if (event.type === "assistant" || event.type === "user") {
+    const kinds = content.map((part) => (part?.type === "text" ? (event.type === "assistant" ? "assistant text" : "user text") : part?.type === "tool_use" ? `tool use — ${part.name}`
+      : part?.type === "tool_result" ? "tool result" : part?.type === "thinking" ? "thinking" : part?.type));
+    return kinds.filter(Boolean).join(" · ") || `${event.type} message`;
+  }
+  if (event.type === "result") return "result";
+  if (event.type) return event.subtype ? `${event.type} — ${event.subtype}` : String(event.type);
+  const choice = Array.isArray(event.choices) ? event.choices[0] : null, delta = choice?.delta;
+  if (delta && typeof delta === "object") {
+    const field = ["content", "reasoning_content", "reasoning", "tool_calls", "role"].find((name) => delta[name] != null && delta[name] !== "");
+    return field ? `${field.replace("_content", "")} delta` : choice.finish_reason ? `finish — ${choice.finish_reason}` : "delta";
+  }
+  if (choice?.finish_reason) return `finish — ${choice.finish_reason}`;
+  return event.usage ? "usage" : event.prompt_progress ? "prompt progress" : event.error ? "error" : "event";
+}
+// A string that is itself JSON -- an object or an array -- parsed, a `data:` prefix of a server-sent line stepped over; undefined for any other.
+function embeddedJson(text) {
+  const body = typeof text === "string" ? text.replace(/^data:\s*/, "").trim() : "";
+  if (body.length < 2 || !("{[".includes(body[0]) && "}]".includes(body.at(-1)))) return undefined;
+  try { const value = JSON.parse(body); return value && typeof value === "object" ? value : undefined; } catch { return undefined; }
+}
+const newEl = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
+const wireSum = (value) => (Array.isArray(value) ? `[${value.length}]` : `{${Object.keys(value).length}}`);
+
+// One node of a payload tree: `key` its row's label, `depth` its level -- an object or an array folds on its own, folded past the second
+// level until opened, its rows built when it first opens; a string that is JSON is a tree of its own marked `json`; a text holding line
+// breaks or longer than a line is shown as text, clamped to its first lines.
+function wireNode(key, value, depth, { gloss = WIRE_GLOSS[key], mark = null, stream = false, words = false } = {}) {
+  const parsed = typeof value === "string" ? embeddedJson(value) : undefined;
+  if (parsed !== undefined) return wireNode(key, parsed, depth, { gloss: gloss ?? (stream ? streamLabel(parsed) : undefined), mark: "json" });
+  if (words && Array.isArray(value) && value.every((word) => typeof word === "string")) {  // a command line: its words joined, one option a line once it is long
+    const joined = value.join(" ");
+    return wireNode(key, joined.length > WIRE_LONG ? value.reduce((text, word) => text + (word.startsWith("-") && text ? "\n" : text ? " " : "") + word, "") : joined, depth, { gloss });
+  }
+  const label = (host) => {
+    if (key != null) host.append(newEl("span", "wt-key", String(key)));
+    if (gloss) host.append(newEl("span", "wt-gloss", `— ${gloss}`));
+    if (mark) host.append(newEl("span", "wt-mark", mark));
+  };
+  if (value && typeof value === "object") {
+    const node = newEl("div", "wt-node"), fold = newEl("button", "wt-fold"), kids = newEl("div", "wt-kids"), open = depth <= 2;
+    fold.type = "button";
+    label(fold);
+    fold.append(newEl("span", "wt-sum", wireSum(value)));
+    node.append(fold, kids);
+    node.build = () => {
+      if (node.built) return;
+      node.built = true;
+      const chat = Array.isArray(value) && value.length > 0 && value.every((entry) => entry && typeof entry === "object" && typeof entry.role === "string");
+      for (const [name, child] of Array.isArray(value) ? value.entries() : Object.entries(value))
+        kids.append(wireNode(Array.isArray(value) ? (chat ? `${name} · ${child.role}` : name) : name, child, depth + 1,
+          { words: name === "argv", gloss: Array.isArray(value) ? undefined : WIRE_GLOSS[name] }));
+    };
+    fold.setAttribute("aria-expanded", String(open));
+    kids.hidden = !open;
+    if (open) node.build();
+    return node;
+  }
+  const leaf = newEl("div", "wt-leaf");
+  label(leaf);
+  if (typeof value === "string" && (value.includes("\n") || value.length > WIRE_LONG)) {
+    const lines = value.split("\n").length, text = newEl("div", "wt-text", value), long = lines > WIRE_CLAMP_LINES || value.length > WIRE_CLAMP_LINES * 160;
+    leaf.classList.add("text");
+    leaf.append(newEl("span", "wt-sum", `text · ${plural(value.length, "char")} · ${plural(lines, "line")}`), text);
+    if (long) {
+      text.classList.add("clamped");
+      const more = newEl("button", "wt-more", `show all — ${plural(value.length, "char")} · ${plural(lines, "line")}`);
+      more.type = "button";
+      leaf.append(more);
+    }
+  } else leaf.append(newEl("span", value == null ? "wt-val wt-null" : "wt-val", value === "" ? '""' : String(value)));
+  return leaf;
+}
+
+// The formatted body of an entry: its payload as a tree -- the lines of a chunk one row each, every stream event under what it is -- with the
+// copy control copying the payload as recorded; a dispatch or a request read from its blob tells its label what the blob held.
+function fillWireTree(run, row, body, entry, text, value) {
+  body.full = text;
+  body.innerHTML = '<div class="wire-tools"><button type="button" class="wire-copy" title="copy the whole payload as recorded">copy</button></div><div class="wire-tree"></div>';
+  const tree = body.querySelector(".wire-tree"), lines = entry.kind === "chunk" && Array.isArray(value);
+  if (value == null || value === "") tree.append(newEl("div", "wt-leaf wt-null", "no payload"));
+  else if (lines) value.forEach((line, i) => tree.append(wireNode(i, line, 1, { stream: true })));
+  else if (typeof value === "object" && !Array.isArray(value)) for (const [name, child] of Object.entries(value)) tree.append(wireNode(name, child, 1, { words: name === "argv" }));
+  else tree.append(wireNode(null, value, 0));
+  if (wireIsBlob(entry.payload)) row.querySelector(".wire-label").textContent = wireLabel(entry, value);
+}
+
+// ---- the chat view: the log read as the dialog it records, read-only (ASSASSIN-UI-CHAT-RUN-CHAT-VIEW) ----
+
+// What the lines of a stream say, in their order, as items: {kind: "text" | "reasoning", text}, {kind: "tool", id, name, input, result},
+// {kind: "result", id, text} for a tool result whose call another stream holds. A stream-json event carries whole content blocks; the deltas
+// of a server-sent stream are joined into the texts they spell. No item at all: the stream is of no shape the page knows.
+function streamItems(lines) {
+  const items = [], tools = new Map(), calls = new Map();
+  const say = (kind, text) => { if (!text) return; const last = items.at(-1); last && last.kind === kind && last.joined ? last.text += text : items.push({ kind, text, joined: true }); };
+  const flat = (content) => (typeof content === "string" ? content : Array.isArray(content) ? content.map((part) => (typeof part?.text === "string" ? part.text : JSON.stringify(part))).join("\n") : JSON.stringify(content));
+  for (const line of lines) {
+    const event = embeddedJson(line);
+    if (!event || Array.isArray(event)) continue;
+    for (const part of Array.isArray(event.message?.content) ? event.message.content : []) {
+      if (part?.type === "text" && event.type === "assistant") items.push({ kind: "text", text: part.text });
+      else if (part?.type === "thinking" && part.thinking) items.push({ kind: "reasoning", text: part.thinking });
+      else if (part?.type === "tool_use") { const tool = { kind: "tool", id: part.id, name: part.name, input: part.input, result: undefined }; tools.set(part.id, tool); items.push(tool); }
+      else if (part?.type === "tool_result") tools.has(part.tool_use_id) ? tools.get(part.tool_use_id).result = flat(part.content) : items.push({ kind: "result", id: part.tool_use_id, text: flat(part.content) });
+    }
+    for (const choice of Array.isArray(event.choices) ? event.choices : []) {
+      const delta = choice?.delta && typeof choice.delta === "object" ? choice.delta : {};
+      say("reasoning", typeof (delta.reasoning_content ?? delta.reasoning) === "string" ? delta.reasoning_content ?? delta.reasoning : "");
+      say("text", typeof delta.content === "string" ? delta.content : "");
+      for (const call of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+        const at = call.index ?? 0;
+        if (!calls.has(at)) { const tool = { kind: "tool", id: call.id, name: "", input: "", result: undefined }; calls.set(at, tool); items.push(tool); }
+        calls.get(at).name += call.function?.name ?? "";
+        calls.get(at).input += call.function?.arguments ?? "";
+      }
+    }
+  }
+  for (const tool of calls.values()) tool.input = embeddedJson(tool.input) ?? tool.input;
+  return items.filter((item) => item.kind !== "text" && item.kind !== "reasoning" || item.text.trim());
+}
+
+// A message or a line of the chat view names the entry it comes from: a click on the number shows that entry in the formatted view.
+const wireFrom = (n) => `<button type="button" class="wire-from" data-entry="${esc(n)}" title="entry ${esc(n)} — show it in the formatted view">#${esc(n)}</button>`;
+const wireMsg = (role, n, from, text, cls = "") => `<div class="chat-msg ${role}${cls ? " " + cls : ""}">${role === "user" ? "" : wireFrom(n)}<div class="msg-body">`
+  + (from ? `<div class="msg-from">${esc(from)}</div>` : "") + `<div class="msg-part">${esc(text)}</div></div>${role === "user" ? wireFrom(n) : ""}</div>`;
+// A step line of the chat view, unfolding to the parsed `detail` -- a value shown as a payload tree, or a text.
+function wireStep(n, kind, line, detail, dim = false) {
+  const step = newEl("div", "chat-step" + (dim ? " dim" : ""));
+  step.innerHTML = `${wireFrom(n)}<div class="turn-step"><button type="button" class="step-line" aria-expanded="false"><span class="step-kind">${esc(kind)}</span>${esc(firstLine(line))}</button></div>`;
+  step.detail = detail;
+  return step;
+}
+function unfoldWireStep(step) {
+  const line = step.querySelector(".step-line"), open = line.getAttribute("aria-expanded") !== "true", host = step.querySelector(".turn-step");
+  line.setAttribute("aria-expanded", String(open));
+  host.querySelector(".step-detail")?.remove();
+  if (!open) return;
+  const detail = newEl("div", "step-detail"), tree = newEl("div", "wire-tree");
+  Promise.resolve(typeof step.detail === "function" ? step.detail() : step.detail).then((parts) => {
+    for (const [label, value] of Object.entries(parts || {})) if (value !== undefined) tree.append(wireNode(label, value, 1));
+  }, () => tree.append(newEl("div", "wire-wait", "blob unavailable")));
+  detail.append(tree);
+  host.append(detail);
+}
+
+// One entry joins the dialog of the chat view at its end, as the piece it stands for: the message that began the turn, a round handed to the
+// AI -- the seed context folded to a line, shown again only where it changed in the turn, and the text of the round as a message of the
+// harness --, the AI's answer assembled from the chunks of its stream, the calls of the model services and the verdict agents as dim step
+// lines, a failure as an error and the reply that closed the turn. A piece built from a blob reads it when it is first shown.
+function chatWire(run, e, log) {
+  const chat = run.chat ??= { turn: undefined, per: { seed: null }, streams: new Map(), round: null, watch: wireWatcher(run) };
+  if (chat.turn !== e.turn) Object.assign(chat, { turn: e.turn, per: { seed: null }, round: null });
+  const piece = (cls = "") => { const node = newEl("div", "wire-piece" + (cls ? " " + cls : "")); node.dataset.entry = e.n; log.append(node); return node; };
+  const lazy = (node, fill) => {  // filled at once from an inline payload, else when first shown, from its blob
+    const show = async () => {
+      try { fill(await wireValue(e.payload)); } catch { node.innerHTML = `<div class="wire-wait">blob unavailable <button type="button" class="wire-retry">retry</button></div>`; node.retry = show; }
+      wireGrew(run);
+    };
+    if (!wireIsBlob(e.payload)) return show();
+    node.innerHTML = `<div class="wire-wait">loading ${wireBytes(e.payload.size ?? 0)}…</div>`;
+    chat.watch(node, show);
+  };
+  const text = (p) => (p && typeof p === "object" ? p.text ?? p.reply ?? p.error ?? p.message ?? JSON.stringify(p) : String(p ?? ""));
+  if (e.kind === "message") {
+    const node = piece();
+    lazy(node, (p) => { node.innerHTML = wireMsg("user", e.n, p?.queued ? "queued message delivered" : e.origin === "user" ? "" : `from ${e.origin}`, text(p)); });
+  } else if (e.kind === "dispatch") {
+    const node = piece(), turn = chat.per;
+    chat.round = { streams: [], answer: null };
+    lazy(node, (p) => {
+      const system = typeof p?.system === "string" ? p.system : "", changed = system && system !== turn.seed;
+      if (changed) turn.seed = system;
+      node.replaceChildren();
+      if (changed) node.append(wireStep(e.n, "seed context", `· ${wireBytes(new Blob([system]).size)}`, { system }, true));
+      node.insertAdjacentHTML("beforeend", wireMsg("user", e.n, `harness → ${String(e.target ?? "").replace(/^connection /, "")}${p?.model ? ` · ${[p.model, p.effort].filter(Boolean).join(" · ")}` : ""}`, text(p), "delivered"));
+    });
+  } else if (e.kind === "chunk") {
+    let stream = chat.streams.get(e.answers);
+    if (!stream) {
+      stream = { node: piece("wire-stream"), entries: [], round: chat.round, known: null, shown: false };
+      chat.streams.set(e.answers, stream);
+      chat.round?.streams.push(stream);
+      chat.watch(stream.node, () => { stream.shown = true; wireStream(run, stream); });
+    }
+    stream.entries.push(e);
+    if (stream.shown) wireStream(run, stream);
+  } else if (e.kind === "answer") {
+    const node = piece(), round = chat.round;
+    if (round) round.answer = node;
+    node.hidden = Boolean(round?.streams.some((stream) => stream.known !== false));  // the stream of its round speaks for it, where the page reads its shape
+    lazy(node, (p) => {
+      const reply = p?.reply;
+      node.innerHTML = reply?.kind === "calls" ? "" : wireMsg("ai", e.n, "answer of the connection", typeof reply === "string" ? reply : reply?.text ?? JSON.stringify(reply ?? p, null, 2), "interim");
+      if (reply?.kind === "calls") node.append(wireStep(e.n, "calls", (reply.calls || []).map((call) => call?.tool).join(" · "), { calls: reply.calls }));
+    });
+  } else if (e.kind === "request" || e.kind === "response") {
+    const side = e.kind === "request" ? String(e.origin ?? "") : String(e.target ?? "");
+    if (!/^(service|agent) /.test(side)) return;  // the connection's own wire stands behind its round
+    const node = piece();
+    node.append(wireStep(e.n, side, e.kind === "request" ? `asked ${e.target ?? ""}` : `answered${wireStatus(e.payload) != null ? ` ${wireStatus(e.payload)}` : ""}`, async () => ({ [e.kind]: await wireValue(e.payload) }), true));
+  } else if (e.kind === "decision") {
+    const node = piece();
+    node.append(wireStep(e.n, "orchestrator", wireDecision(e.payload) || "decision", async () => ({ decision: await wireValue(e.payload) }), true));
+  } else if (e.kind === "failure") {
+    const node = piece();
+    lazy(node, (p) => { node.innerHTML = wireMsg("error", e.n, `failure — ${e.stage ?? e.origin ?? ""}`, text(p)); });
+  } else if (e.kind === "reply") {
+    const node = piece();
+    lazy(node, (p) => {
+      const failed = p && typeof p === "object" && p.error != null;
+      node.innerHTML = p?.link ? wireMsg("link", e.n, "", `→ ${p.link}`) : wireMsg(failed ? "error" : "ai", e.n, failed ? "the turn ended on an error" : "", text(p));
+    });
+  }
+}
+
+// The pieces of the chat view waiting to be shown: each is filled once it scrolls into the log's view.
+function wireWatcher(run) {
+  const log = run.panel.querySelector(".wire-log"), waiting = new Map();
+  const seen = typeof IntersectionObserver === "function" ? new IntersectionObserver((found) => {
+    for (const entry of found) if (entry.isIntersecting && waiting.has(entry.target)) { const fill = waiting.get(entry.target); waiting.delete(entry.target); seen.unobserve(entry.target); fill(); }
+  }, { root: log, rootMargin: "200px" }) : null;
+  return (node, fill) => { if (!seen) return fill(); waiting.set(node, fill); seen.observe(node); };
+}
+
+// The answer of one round as its stream spells it: the AI's texts as its messages, its reasoning and every tool call as step lines unfolding
+// to their parsed input and result. A stream of no known shape shows nothing and lets the round's `answer` entry stand in its place.
+async function wireStream(run, stream) {
+  const serial = stream.serial = (stream.serial || 0) + 1, first = stream.entries[0].n;
+  let lines;
+  try { lines = (await Promise.all(stream.entries.map((e) => wireValue(e.payload)))).flatMap((p) => (Array.isArray(p) ? p : typeof p === "string" ? p.split("\n") : [])); }
+  catch { stream.node.innerHTML = '<div class="wire-wait">blob unavailable <button type="button" class="wire-retry">retry</button></div>'; stream.node.retry = () => wireStream(run, stream); return; }
+  if (serial !== stream.serial) return;
+  const items = streamItems(lines), open = new Set([...stream.node.querySelectorAll('.step-line[aria-expanded="true"]')].map((line) => line.closest(".chat-step").dataset.at));
+  stream.known = items.length > 0;
+  stream.node.hidden = !stream.known;  // an empty piece takes no room where the answer stands in
+  if (stream.round?.answer) stream.round.answer.hidden = stream.round.streams.some((each) => each.known !== false);
+  stream.node.replaceChildren();
+  items.forEach((item, at) => {
+    if (item.kind === "text") return stream.node.insertAdjacentHTML("beforeend", wireMsg("ai", first, "", item.text, "interim"));
+    const step = item.kind === "reasoning" ? wireStep(first, "reasoning", item.text, { reasoning: item.text })
+      : item.kind === "tool" ? wireStep(first, item.name || "tool", brief(item.input) + (item.result === undefined ? " …" : ""), { input: item.input, result: item.result })
+      : wireStep(first, "tool result", item.text, { result: item.text });
+    step.dataset.at = at;
+    stream.node.append(step);
+    if (open.has(String(at))) unfoldWireStep(step);
+  });
+  wireGrew(run);
+}
+
 function wireToEnd(run) {
   const log = run.panel.querySelector(".wire-log");
   log.scrollTop = log.scrollHeight;
+  run.pinned = log.scrollTop;
 }
-// Scrolled to its end the tab follows the new entries; scrolled up it stays, the follow pill counting what arrived since.
+// A piece of the chat view filled after it joined the log -- from its blob, or a stream once read -- keeps a following tab at its end.
+const wireGrew = (run) => { if (run.following && !run.panel.hidden) wireToEnd(run); };
+// Scrolled to its end the tab follows the new entries; scrolled up it stays, the follow pill counting what arrived since. The end moving
+// away below a following tab -- content filled in after it was scrolled there -- is no scroll of the user's: it follows on.
 function wireScrolled(run) {
   const log = run.panel.querySelector(".wire-log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  if (!run.panel.hidden && run.following && !atEnd && log.scrollTop >= (run.pinned ?? 0)) return wireToEnd(run);
   if (run.panel.hidden || atEnd === run.following) return;
   run.following = atEnd;
   if (atEnd) run.unseen = 0;
@@ -2523,25 +3168,31 @@ function showFollow(run) {
 }
 
 function wireClick(run, target) {
-  const row = target.closest(".wire-entry"), body = row?.querySelector(".wire-body");
+  const row = target.closest(".wire-entry"), body = row?.querySelector(".wire-body"), fold = target.closest(".wt-fold"), from = target.closest(".wire-from");
   if (target.closest(".wire-follow")) { Object.assign(run, { following: true, unseen: 0 }); wireToEnd(run); showFollow(run); }
+  else if (from) setWireView(run, "formatted", Number(from.dataset.entry));
   else if (target.closest(".wire-answers")) document.getElementById(`wire-${run.key}-${target.closest(".wire-answers").dataset.goto}`)?.scrollIntoView({ block: "nearest" });
   else if (target.closest(".wire-copy")) navigator.clipboard?.writeText(body.full).then(() => toast("copied", "info"), () => toast("the copy failed"));
   else if (target.closest(".wire-more")) { body.querySelector("pre").textContent = body.full; target.closest(".wire-more").remove(); }
-  else if (target.closest(".wire-retry")) unfoldWire(run, row, true);
+  else if (target.closest(".wt-more")) { const leaf = target.closest(".wt-leaf"); leaf.querySelector(".wt-text").classList.remove("clamped"); target.closest(".wt-more").remove(); }
+  else if (fold) { const node = fold.parentElement, open = fold.getAttribute("aria-expanded") !== "true"; node.build(); fold.setAttribute("aria-expanded", String(open)); node.querySelector(":scope > .wt-kids").hidden = !open; }
+  else if (target.closest(".wire-retry")) { const piece = target.closest(".wire-piece"); piece?.retry ? piece.retry() : unfoldWire(run, row, true); }
+  else if (target.closest(".wire-chat .step-line")) unfoldWireStep(target.closest(".chat-step"));
   else if (target.closest(".wire-head")) unfoldWire(run, row);
 }
 
-// The tabs kept across a reload -- run consoles and raw logs -- back in their order, the selected one selected; then the running turns open theirs.
+// The tabs kept across a reload -- run consoles and chat run logs, each log in its view -- back in their order, the selected one selected; then
+// the running turns open theirs. A log whose session the server no longer holds leaves no tab.
 function restoreTabs(running) {
   const kept = JSON.parse(sessionStorage.getItem(WIRE_KEY) || "null");
   restoreRuns(running);
-  if (kept && Array.isArray(kept.uids)) {
+  if (kept && Array.isArray(kept.logs)) {
     for (const turn of kept.closed || []) wireClosed.add(turn);
-    for (const uid of kept.uids) {
-      if (!state.model?.items[uid]) continue;
-      attachWire(uid, { select: false });
-      const turn = state.chats.get(uid)?.turn;
+    for (const [address, view] of kept.logs) {
+      const uid = String(address).split("/")[0];
+      if (!(String(address).endsWith("/legacy") ? state.model?.items[uid] : state.chats.has(address))) continue;
+      attachWire(address, { select: false, view });
+      const turn = state.chats.get(address)?.turn;
       if (turn) wireSeen.add(turn);
     }
     const order = Array.isArray(kept.order) ? kept.order : [], at = (r) => (order.includes(tabToken(r)) ? order.indexOf(tabToken(r)) : order.length);
@@ -2682,7 +3333,10 @@ function idle() {
 // unfolded steps, the text of every reply line and the scroll of both panes.
 function uiState() {
   const replies = new Map(state.replies);
-  for (const input of $("doc").querySelectorAll(".block .chat-input")) if (input.value.trim()) replies.set(input.closest(".block").dataset.uid, input.value);
+  for (const input of $("main-panel").querySelectorAll(".chat-host .chat-input")) {
+    const host = input.closest(".chat-host");
+    if (input.value.trim()) replies.set(host.dataset.session ?? host.dataset.uid, input.value);
+  }
   return { selected: state.selected, path: state.path, panel: state.panel, filter: state.filter, statusFilter: [...state.statusFilter],
     files: [...state.files.values()].map((f) => [f.path, f.anchor]), unfolded: [...state.unfolded], replies: [...replies],
     scroll: [$("doc-pane").scrollTop, $("tree-pane").scrollTop] };
@@ -2729,7 +3383,7 @@ async function refresh() {
   try { await reloadChats(); } catch (err) { toast(err.message); return; }
   if (seq !== refreshSeq) return;
   for (const [path, view] of state.views) {
-    const chat = state.chats.get(view.uid), uids = path.split("/");
+    const chat = liveOf(view.uid), uids = path.split("/");
     if (uids.at(-1) !== view.uid || uids.some((u) => !model.items[u]) || (booting && !(chat && (chat.log.length || chat.turn)))) state.views.delete(path);
   }
   persistViews();
@@ -2737,7 +3391,7 @@ async function refresh() {
   state.path = state.selected && docPath(state.selected, state.path);
   if (state.editing && !flatten(true).some((r) => r.path === state.editing) && ![...state.files.values()].some((f) => f.anchor + "#" + f.path === state.editing)) stopEditing();
   if (state.adding && !model.items[state.adding.parent]) state.adding = null;
-  if (booting) restoreTabs(model.job);
+  if (booting) { restoreTabs(model.job); restoreChatTabs(); }
   if (model.job && state.job?.id !== model.job) attachJob(model.job);
   await reloadFiles();
   render();
@@ -2849,15 +3503,62 @@ $("conflicts").addEventListener("click", (event) => {
   refresh();
 });
 
-const doc = $("doc");
-// In the reply line Esc is the done mark, the typed text kept for later; while a turn runs it only returns the focus to the block.
-doc.addEventListener("keydown", (event) => {
+const doc = $("doc"), mainPanel = $("main-panel");
+// The session a host stands for, shown or not: a tab's own, a block's item's live one.
+const hostChat = (h) => (h.session ? sessionChat(h.session) : chatOf(h.uid));
+// The chat component's handlers serve every host of the main panel -- the blocks of the document and the chat tabs alike -- each finding its
+// host from the element the event came from. In the reply line Esc is the done mark of a block, the typed text kept for later; while a turn
+// runs, and in a chat tab, it only returns the focus to the host.
+mainPanel.addEventListener("keydown", (event) => {
   if (!event.target.classList.contains("chat-input")) return;
-  const block = event.target.closest(".block"), row = state.docRows.find((r) => r.path === block.dataset.path);
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); sendChat(row, null, false, null, event.shiftKey ? "now" : "queue"); }
-  if (stopKey(event)) { event.preventDefault(); stopTurn(chatOf(row.uid)); }
-  if (event.key === "Escape") { event.preventDefault(); !busy(chatOf(row.uid)) ? closeChat(row) : block.focus({ preventScroll: true }); }
+  const el = event.target.closest(".chat-host"), h = hostOf(el), chat = hostChat(h);
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); sendChat(h, null, false, null, event.shiftKey ? "now" : "queue"); }
+  if (stopKey(event)) { event.preventDefault(); stopTurn(chat); }
+  if (event.key === "Escape") { event.preventDefault(); !h.tab && !(chat && busy(chat)) ? closeChat(h) : el.focus({ preventScroll: true }); }
   event.stopPropagation();
+});
+mainPanel.addEventListener("click", (event) => {
+  const target = event.target, session = target.closest("a.session-link"), jump = target.closest("a.jump, a.filelink"), el = target.closest(".chat-host");
+  if (session) { event.preventDefault(); openChatTab(session.dataset.session); return; }
+  if (jump && !doc.contains(jump)) {  // in a chat tab: an item is the document's, a file opens in the block of the session's item
+    event.preventDefault();
+    const uid = jump.dataset.uid ?? hostOf(jump)?.uid ?? state.selected ?? state.model.roots[0];
+    select(uid, null, { origin: "doc", focus: "block", smooth: true });
+    if (jump.dataset.file && state.path) openFile(jump.dataset.file, state.path, jump.dataset.frag);
+    return;
+  }
+  if (!el || !target.closest(".block-ai, .block-chat") || target.closest(".file-view")) return;
+  const h = hostOf(el), chat = chatAt(h), tool = target.closest(".msg-tools button"), fold = target.closest("[data-fold]");
+  if (target.closest(".prune-mark")) togglePrune(chat, target.closest(".prune-mark"));
+  else if (fold) toggleFold(fold.dataset.fold);
+  else if (target.closest(".chat-input")) enterReply(el);
+  else if (target.closest(".reply-clear")) clearReply(h);
+  else if (target.closest(".chat-show")) showHidden(h, target.closest(".chat-show"));
+  else if (target.closest(".chat-hide")) closeChat(h);
+  else if (target.closest(".finding-accept, .finding-drop")) settleFinding(chat, Number(target.closest(".finding").dataset.finding), target.closest(".finding-accept") ? "accept" : "drop");
+  else if (target.closest(".rec-accept, .rec-deny")) answerRecommendation(chat, Boolean(target.closest(".rec-accept")));
+  else if (target.closest(".chat-services-retry")) retryServices();
+  else if (target.closest(".chat-stop")) stopTurn(chat);
+  else if (target.closest(".queue-send")) stopTurn(chat, true);
+  else if (target.closest(".chat-send")) sendChat(h, null, false, null, "queue");
+  else if (target.closest(".chat-setup")) openChatMenu(chat, target.closest(".chat-setup"));
+  else if (target.closest(".chat-advanced")) openAdvancedMenu(chat, target.closest(".chat-advanced"));
+  else if (target.closest(".chat-behaviour")) openBehaviourMenu(chat, target.closest(".chat-behaviour"));
+  else if (target.closest(".chat-mode")) toggleChatMode(chat, target.closest(".chat-mode").dataset.chatMode);
+  else if (target.closest(".save-mark")) { const draft = drafts.get(draftKey(h.uid, "description")); if (draft) flush(draft); }
+  else if (tool) messageTool(chat, h, tool.closest(".chat-msg"), tool);
+});
+// The drop-down of a recommendation message is the chat's behaviour from then on, stored at once.
+mainPanel.addEventListener("change", (event) => {
+  const pick = event.target.closest(".rec-behaviour"), chat = pick && chatAt(hostOf(pick));
+  if (chat) updateChat(chat.ref, { recommendations: pick.value });
+});
+// The strip of the main panel: the document's tab, then the chat tabs, each with its close mark.
+mainPanel.querySelector(".tablist").addEventListener("click", (event) => {
+  const close = event.target.closest("[data-chat-close]"), tab = event.target.closest("[data-chat-tab]");
+  if (close) closeChatTab(close.dataset.chatClose);
+  else if (tab) selectMainTab(tab.dataset.chatTab);
+  else if (event.target.closest("#tab-doc")) selectMainTab(null);
 });
 doc.addEventListener("click", (event) => {
   const el = event.target.closest(".block"), view = event.target.closest(".file-view"), target = event.target;
@@ -2872,28 +3573,7 @@ doc.addEventListener("click", (event) => {
   if (view) { if (target.closest('[data-act="close"]')) closeFile(view.dataset.file); return; }  // a file view is edited on double click only
   const uid = el.dataset.uid;
   const path = el.dataset.path;
-  if (target.closest(".block-ai, .block-chat")) {
-    const row = state.docRows.find((r) => r.path === path), chat = chatAt(row), tool = target.closest(".msg-tools button"), fold = target.closest("[data-fold]");
-    if (target.closest(".prune-mark")) togglePrune(chat, target.closest(".prune-mark"));
-    else if (fold) toggleFold(fold.dataset.fold);
-    else if (target.closest(".chat-input")) enterReply(el);
-    else if (target.closest(".reply-clear")) clearReply(row);
-    else if (target.closest(".chat-show")) showHidden(row, target.closest(".chat-show"));
-    else if (target.closest(".chat-hide")) closeChat(row);
-    else if (target.closest(".finding-accept, .finding-drop")) settleFinding(chat, Number(target.closest(".finding").dataset.finding), target.closest(".finding-accept") ? "accept" : "drop");
-    else if (target.closest(".rec-accept, .rec-deny")) answerRecommendation(chat, Boolean(target.closest(".rec-accept")));
-    else if (target.closest(".chat-services-retry")) retryServices();
-    else if (target.closest(".chat-stop")) stopTurn(chat);
-    else if (target.closest(".queue-send")) stopTurn(chat, true);
-    else if (target.closest(".chat-send")) sendChat(row, null, false, null, "queue");
-    else if (target.closest(".chat-setup")) openChatMenu(chat, target.closest(".chat-setup"));
-    else if (target.closest(".chat-advanced")) openAdvancedMenu(chat, target.closest(".chat-advanced"));
-    else if (target.closest(".chat-behaviour")) openBehaviourMenu(chat, target.closest(".chat-behaviour"));
-    else if (target.closest(".chat-mode")) toggleChatMode(chat, target.closest(".chat-mode").dataset.chatMode);
-    else if (target.closest(".save-mark")) { const draft = drafts.get(draftKey(uid, "description")); if (draft) flush(draft); }
-    else if (tool) messageTool(chat, row, tool.closest(".chat-msg"), tool);
-    return;
-  }
+  if (target.closest(".block-ai, .block-chat")) return;  // the chat component's own
   if (target.closest("legend .status")) {
     if (state.editing !== path) select(uid, path, { origin: "doc", focus: "block" });
     openStatusPopup(state.docRows.find((r) => r.path === path), target.closest(".status"));
@@ -2906,11 +3586,6 @@ doc.addEventListener("click", (event) => {
 doc.addEventListener("focusin", (event) => {
   if (!state.rebuilding && event.target.classList.contains("chat-input")) enterReply(event.target.closest(".block"));
 });
-// The drop-down of a recommendation message is the chat's behaviour from then on, stored at once.
-doc.addEventListener("change", (event) => {
-  const pick = event.target.closest(".rec-behaviour");
-  if (pick) updateChat(pick.closest(".block").dataset.uid, { recommendations: pick.value });
-});
 const statusMenu = $("status-menu");
 // The focus goes back to the anchor, or to its row or block when the anchor is a revealed-on-hover tool.
 const closeMenu = () => {
@@ -2920,17 +3595,20 @@ const closeMenu = () => {
   if (anchor && document.activeElement !== anchor) anchor.closest(".row, .block")?.focus({ preventScroll: true });
 };
 statusMenu.addEventListener("click", (event) => {
-  const { chatModel, chatEffort, chatConnector, chatReset, chatMode, chatResume, chatBehaviour, chatWire, rowAct } = event.target.dataset, chat = statusMenu.chat, row = statusMenu.row;
+  const { chatModel, chatEffort, chatConnector, chatReset, chatMode, chatResume, chatBehaviour, chatWire, chatTab: inTab, chatOpen, rowAct } = event.target.dataset, chat = statusMenu.chat, row = statusMenu.row;
   if (!event.target.closest("[role^=menuitem]")) return;
   const draft = statusMenu.draft;
   if (chat && chatConnector) return stepChatMenu(draftSetup(chat, chatConnector), "model");
   if (chat && chatModel && effortsOf(draft.connector, chatModel).length) return stepChatMenu(draftSetup(chat, draft.connector, chatModel), "effort");
   closeMenu();
-  if (chat && chatWire) attachWire(chat.uid);
+  if (row && chatWire === "legacy") attachWire(`${row.uid}/legacy`);
+  else if (chat && chatWire) attachWire(chat.address);
+  else if (chat && inTab) openChatTab(chat.address);
+  else if (chatOpen) openChatTab(chatOpen);
   else if (chat && chatReset) resetChat(chat, chatReset);
-  else if (row && chatResume !== undefined) chatResume === "live" ? openChat(row, true) : resumeConversation(row, Number(chatResume));
+  else if (row && chatResume !== undefined) chatResume === "live" ? openChat(row, true) : resumeConversation(row, chatResume);
   else if (chat && chatMode) toggleChatMode(chat, chatMode);
-  else if (chat && chatBehaviour) updateChat(chat.uid, { recommendations: chatBehaviour });
+  else if (chat && chatBehaviour) updateChat(chat.ref, { recommendations: chatBehaviour });
   else if (row && rowAct === "add") startAdding(row);
   else if (row && rowAct === "add-parent") startLinking(row);
   else if (row && rowAct === "unlink") unlink(row);
@@ -2989,10 +3667,10 @@ function syncSelection() {
   const sel = getSelection(), range = !sel.isCollapsed && sel.rangeCount ? sel.getRangeAt(0) : null;
   const common = range && range.commonAncestorContainer, host = common && (common.nodeType === 1 ? common : common.parentElement);
   const msg = host && host.closest(".chat-msg .msg-body")?.closest(".chat-msg");
-  for (const marked of doc.querySelectorAll(".chat-msg.has-selection")) if (marked !== msg) marked.classList.remove("has-selection");
+  for (const marked of mainPanel.querySelectorAll(".chat-msg.has-selection")) if (marked !== msg) marked.classList.remove("has-selection");
   if (!msg) { if (selTools.matches(":popover-open")) selTools.hidePopover(); return; }
   msg.classList.add("has-selection");
-  const row = state.docRows.find((r) => r.path === msg.closest(".block").dataset.path), chat = chatAt(row), index = Number(msg.dataset.index), m = chat?.log[index];
+  const row = hostOf(msg), chat = chatAt(row), index = Number(msg.dataset.index), m = chat?.log[index];
   const span = m && m.role !== "error" && m.role !== "stopped" && !busy(chat) ? selectedSpan(m, msg, range) : null;
   Object.assign(selTools, { text: sel.toString(), row, index, span });
   selTools.querySelector(".msg-fold").hidden = !span;
@@ -3012,7 +3690,7 @@ selTools.addEventListener("click", (event) => {
   if (!row || !tool) return;
   if (tool.classList.contains("msg-fold")) {
     const chat = chatAt(row), m = chat?.log[index];
-    if (span && m) updateChat(chat.uid, { message: { index, cuts: mergeCuts([...(m.cuts || []), span], m.text.length) } });
+    if (span && m) updateChat(chat.ref, { message: { index, cuts: mergeCuts([...(m.cuts || []), span], m.text.length) } });
   } else extractItem(row, text, tool.classList.contains("msg-sibling"));
   getSelection().removeAllRanges();
 });
@@ -3069,6 +3747,10 @@ const stopKey = (event) => event.key === "." && (event.ctrlKey || event.metaKey)
 document.addEventListener("keydown", (event) => {
   const el = document.activeElement, typing = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA"), inDoc = Boolean(el && el.closest("#doc"));
   if (el && el.closest("[popover]")) return;
+  if (el && el.closest(".chat-pane")) {  // a chat tab holds the focus: its turn is stopped from the keyboard, the document's keys rest
+    if (stopKey(event)) { event.preventDefault(); stopTurn(hostChat(hostOf(el))); }
+    return;
+  }
   if (event.key === "/" && !typing) { event.preventDefault(); $("filter").focus(); return; }
   if (event.key === "?" && !typing) { event.preventDefault(); toggleHelp(); return; }
   if (!state.model) return;

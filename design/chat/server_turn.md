@@ -1,7 +1,7 @@
 # Turn
 
-A turn is a server-side job of the item's chat, addressed as `<UID>:<n>` (`POST /api/turn` starts
-it and refuses a second turn of the same item, `GET /api/turn/<UID>:<n>?wait=<s>` awaits it,
+A turn is a server-side job of a chat session, addressed as `<session>:<n>` — `<UID>/<s>:<n>` in a session of an item — (`POST /api/turn` starts
+it and refuses a second turn of the same session, `GET /api/turn/<session>:<n>?wait=<s>` awaits it,
 `POST /api/chat` is the same exchange awaited in one request). It lasts until the connector's
 process exits — by then every subagent and workflow launched in the turn has reported and the model
 has answered again, the output of its last answer being the turn's answer — and its reply lands in the chat the server holds, so every page showing the item
@@ -11,7 +11,7 @@ chats are open. A turn is a tree of steps closed by an answer, never the answer 
 
 - **Steps.** `message` (an intermediate answer of the model), `reasoning` (its exposed thinking), `tool` (name, input, result, duration),
   `calls` (the syngate calls applied, each result line paired with its call in `inputs`), `diff` (the files the turn changed, with hunks), `agent` (a
-  subagent: its prompt, the item it is anchored at if any, its own steps and its final report) and
+  subagent: its prompt, the item it is anchored at if any, the address of its session and its final report) and
   `workflow` (opaque: input and result). The connector streams every event into the turn as it
   happens, and each appended step bumps the chats version, so the pages render the progress live
   rather than a spinner. The connector closes the turn with a `usage` step — `seconds`, `cost_usd`,

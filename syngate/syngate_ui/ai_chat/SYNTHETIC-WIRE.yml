@@ -4,6 +4,6 @@ order: 100
 sources: [src/ai_scratcher/wirelog.py]
 ---
 Wire log
-is the append-only record of every API-level exchange of an item's chat — what the harness sent to each model service and AI connection and what came back raw, failures included — kept per chat beside the conversation log, which stays the page's view of the exchange.
+is the append-only record of every API-level exchange of a chat session — what the harness sent to each model service and AI connection and what came back raw, failures included — kept per session beside the conversation log, which stays the page's view of the exchange.
 
 [design/synthetic/wire_log.md](design/synthetic/wire_log.md)

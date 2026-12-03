@@ -6,6 +6,6 @@ test: b9ead6ee0f7b84a1a9f8847003746eab61466ca99018a156b9d46c1376c93948
 review: dc7dfa7bfe9236687c06963c75760ece750723213913073893be8de22bb59da3
 ---
 Agent tool
-runs a turn of the named item's chat with the given prompt, the reports coming back as the next prompt.
+begins a new session of the named item with the given prompt, the reports coming back as the next prompt, each naming its session.
 
 [design/tools/agent.md](design/tools/agent.md)

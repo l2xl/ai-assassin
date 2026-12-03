@@ -5,4 +5,4 @@ test: d90b4dd56682902c96e5a1af68555af263fd4df3ae80d11c46a1c717ab2ae35f
 review: 031486ca523022c9a5b2b7927cdf73b67bffbb4443e4097e97dfb4731d2bb4c6
 ---
 Subagent run indicator
-of a subagent running on another item is a link that jumps to that item's block.
+of a running subagent is a link that opens the subagent's session in a chat tab.

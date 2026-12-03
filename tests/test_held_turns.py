@@ -69,11 +69,11 @@ def test_a_held_turn_waits_for_the_users_answer_and_stays_the_chats_turn(app):
 @pytest.mark.syngate("ORCHESTRATOR-HELD-CHILD")
 def test_a_held_delegated_turn_is_held_in_its_own_chat_and_shows_blocked_in_the_chat_it_was_started_from(app):
     answers = []
-    app.connectors = {"echo": Scripted(calls({"tool": "agent", "uid": "LEAF-001"}), holding(app, "LEAF-001", answers), {"kind": "text", "text": "Reported."})}
+    app.connectors = {"echo": Scripted(calls({"tool": "agent", "uid": "LEAF-001"}), holding(app, "LEAF-001/1", answers), {"kind": "text", "text": "Reported."})}
     parent = app.start_turn({**SETUP, "uid": "ROOT", "text": "Delegate."})["turn"]
-    until(lambda: "LEAF-001" in app.chats and state(app, "LEAF-001")["state"] == "blocked")
-    child = app.chats["LEAF-001"].turn
-    assert state(app, "LEAF-001") == {"state": "blocked", "asked": ASKED} and app.chats["ROOT"].asked is None  # the hold stands in its own chat
+    until(lambda: "LEAF-001/1" in app.chats and state(app, "LEAF-001/1")["state"] == "blocked")
+    child = app.chats["LEAF-001/1"].turn
+    assert state(app, "LEAF-001/1") == {"state": "blocked", "asked": ASKED} and app.chats["ROOT"].asked is None  # the hold stands in its own chat
     assert state(app, "ROOT") == {"state": "blocked", "asked": f"@LEAF-001 {ASKED}"} and app.turn_snapshot(parent)["running"]  # and waits
     app.release(child.id, "go")
     assert app.turn_snapshot(parent, wait=10)["reply"] == "Reported." and answers == ["go"]
@@ -126,7 +126,7 @@ def test_a_restart_does_not_wait_for_a_held_turn_and_ends_it_as_stopped(app, tmp
     assert app.engine_state()["running"] == 0  # a held turn has no timeout: the restart does not wait for it
     assert app.check_engine() and len(restarts) == 1
     assert app.turn_snapshot(key)["running"] is False and app.chats["LEAF-001"].log[-1]["role"] == "stopped"
-    assert assassin_ui.Chat.restore("LEAF-001", app.chats["LEAF-001"].record()).log[-1]["role"] == "stopped"  # written out as stopped
+    assert assassin_ui.Chat.restore(app.chats["LEAF-001"].record()).log[-1]["role"] == "stopped"  # written out as stopped
 
 
 @pytest.mark.syngate("ORCHESTRATOR-SERVICES-QUEUE")

@@ -236,7 +236,8 @@ QUERIES = {"query": ("uid",), "context": ("uid",), "skill": ("name",)}
 # The mark of the statement a seed context is formed for, the exchange's own item; a `context` call of another item names its own label instead.
 ACTIVE_LABEL = "active item"
 RUNS = {"test": ("uid",)}
-# An agent call names the item it delegates to by `uid`, or the off-context agent of the library it runs by `name`: one of the two.
+# An agent call names the item it delegates to by `uid`, the off-context agent of the library it runs by `name`, or by `session` a session
+# the calling session began: one of the three.
 DELEGATIONS = {"agent": ()}
 # The message a delegated turn starts with when its agent call names no prompt: the item's statement, in the seed context it is anchored
 # at, is the task, so the parent need not restate it.
@@ -726,8 +727,10 @@ def parse_reply(reply, known=CALLS):
         missing = [name for name in known[tool] if not (isinstance(call.get(name), str) and call[name].strip())]
         if missing:
             raise protocol_error(f"{tool}: missing {', '.join(missing)}")
-        if tool == "agent" and not any(isinstance(call.get(field), str) and call[field].strip() for field in ("uid", "name")):
-            raise protocol_error("agent: missing uid or name")
+        if tool == "agent" and not any(isinstance(call.get(field), str) and call[field].strip() for field in ("uid", "name", "session")):
+            raise protocol_error("agent: missing uid, name or session")
+        if "wait" in call and not isinstance(call["wait"], bool):
+            raise protocol_error(f"{tool}: wait must be true or false")
         if "background" in call and not isinstance(call["background"], bool):
             raise protocol_error(f"{tool}: background must be true or false")
         if tool == "context" and "label" in call and not (isinstance(call["label"], str) and call["label"].strip()):
@@ -813,7 +816,7 @@ def query(connectors, items, uid, text, connector, model, effort, modes=(), sess
     A model listing no efforts goes with the effort None. A `context` given -- the system prompt a session
     composed once -- is sent as it stands in place of one composed now."""
     connection = connectors.get(connector)
-    if uid not in items:
+    if agent is None and uid not in items:
         raise query_error(f"unknown UID '{uid}'")
     if connection is None:
         raise query_error(f"unknown connector '{connector}'")

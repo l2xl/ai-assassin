@@ -1,9 +1,10 @@
 # AI chat in the item panel
 
-The chat is a part of the item's content panel rather than a window opened next to it. The item's
-description is the first message of the exchange: it is shown once, as the content itself, since it
-is already in the seed context, and the replies follow it inside the panel (`.block-chat` under
-the description, the controls on the panel's bottom-left border, `.block-ai`).
+The chat is a part of the item's content panel rather than a window opened next to it: the block
+shows the item's live session. The item's description is the first message of the exchange: it is
+shown once, as the content itself, since it is already in the seed context, and the replies follow
+it inside the panel (`.block-chat` under the description, the controls on the panel's bottom-left
+border, `.block-ai`).
 
 ## Starting a chat
 
@@ -19,9 +20,9 @@ the description, the controls on the panel's bottom-left border, `.block-ai`).
   | no chat shown — none yet, or a hidden one | a new, empty conversation | the saved statement as the first message of a new conversation (`/api/turn` with `statement`, `fresh` when a live one holds messages): the old one is filed behind `▾`, nothing asked, nothing erased | saves the item and closes editor and chat; no conversation is begun, filed or sent |
   | the chat shown in the block | that conversation | the saved statement announced into it | saves the item and closes editor and chat; the history stays, the change is announced with the next turn |
 
-  The send goes whether the statement changed or not. While a turn of the item runs the send is
-  refused with a notice (`a turn of UID is running — wait for it or stop it`), the editor staying
-  open, and the stop pill stands in place of `▴ done`, so Esc ends the edit only; an empty
+  The send goes whether the statement changed or not. While a turn of the live session runs the
+  send is refused with a notice (`a turn of UID is running — wait for it or stop it`), the editor
+  staying open, and the stop pill stands in place of `▴ done`, so Esc ends the edit only; an empty
   statement is refused the same way (`the statement is empty — nothing to send`). Editing alone
   never sends anything.
 
@@ -31,19 +32,23 @@ the description, the controls on the panel's bottom-left border, `.block-ai`).
 
 ## Subagents in the chat
 
-- **Subagents reach their items.** A subagent anchored at a child item — explicitly, through the
-  `agent` tool, or by the `@UID` convention of an implicit one — is also shown in that item's chat
-  as an agent message with its transcript, an implicit one once the turn ends.
-- **Running subagents are links.** Every subagent still running on a known item other than the
-  chat's own — an agent step without report in the live activity, or a background one — shows as
-  an indicator `.agent-run` (spinner and `@UID`) closing the activity; it is a link that jumps to
-  that item's block, and so is the `@UID` of an agent step's line.
+- **A subagent is a session of its own.** A session a turn began — delegated to an item through
+  the `agent` tool, or an off-context one — never writes into the session that began it nor into
+  the live session of its item. The starting session's log holds its agent step: the item or agent,
+  the session's address, the prompt and, once it ended, the report — no transcript.
+- **Subagent links.** The agent step's line names the session and is a link opening it in a chat
+  tab, and so is the indicator `.agent-run` (spinner and the session's address) every subagent
+  still running shows closing the activity, carrying the mark of that session's chat state.
+- **Link lines.** A message the orchestrator matched to an agent, and `⎇ Commit with AI`, leave in
+  the session they were started from one line (`.chat-msg.link`, `→ commit/4`) that opens the
+  off-context session's tab; the line is outside the exchange.
 - **Background subagents leave the chat free.** An `agent` call marked `background` does not hold
   the parent turn: once the turn ends, the chat shows no `■ stop`
   and sends, while a header `N background subagents running` with
-  the indicators stays under the log. A background subagent is stopped in its own item's chat; the
-  server lists the running ones as `agents` of the chat. The report of one that ended joins the
-  log as an agent message `report of @UID` with its transcript.
+  the indicators stays under the log. A background subagent is stopped in its own session; the
+  server lists the running ones as `agents` of the chat, each with its session's address. The
+  report of one that ended joins the log as an agent message `report of <address>` linking the
+  session, without its transcript.
 
 ## Interruption
 

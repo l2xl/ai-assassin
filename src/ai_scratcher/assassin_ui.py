@@ -77,10 +77,14 @@ DEFAULT_COVERAGE = ("pytest-coverage.jsonl", "syngate_coverage.jsonl", "build-ci
 RUN_COVERAGE = "syngate_coverage.jsonl"
 # The ended runs the runner keeps with their output, so a reloaded page opens their consoles again.
 JOB_HISTORY = 20
-TURN_ROUTE = r"/api/turn/([A-Za-z0-9_\-]+:\d+)"
-# The wire log's read routes (SYNTHETIC-WIRE-READ): a chat's entries past a number, a long poll awaiting the next one at most WIRE_WAIT
-# seconds, and a payload blob by its sha256.
-WIRE_ROUTE = r"/api/wire/([A-Za-z0-9_\-]+)"
+# A session's address -- `<UID>/<s>`, `<agent>/<s>` off-context (AI_CHAT-SESSION-ADDRESS) -- and the routes naming sessions and turns by it:
+# a turn is `<session>:<n>`, the chat route takes an address or, for an item's live session, its bare UID.
+ADDRESS = r"[A-Za-z0-9_\-]+/\d+"
+TURN_ROUTE = rf"/api/turn/({ADDRESS}:\d+)"
+CHAT_ROUTE = rf"/api/chat/({ADDRESS}|[A-Za-z0-9_\-]+)"
+# The wire log's read routes (SYNTHETIC-WIRE-READ): a session's entries past a number -- an item's legacy log as `<UID>/legacy` --, a long
+# poll awaiting the next one at most WIRE_WAIT seconds, and a payload blob by its sha256.
+WIRE_ROUTE = r"/api/wire/([A-Za-z0-9_\-]+/(?:\d+|legacy))"
 WIRE_BLOB_ROUTE = r"/api/wire/blob/([0-9a-f]{64})"
 WIRE_WAIT = 30
 # Project files opened from a link: git-tracked files are readable, only markdown is written.
@@ -267,14 +271,6 @@ def shifted(step, shift):
     return moved
 
 
-def agent_steps(steps, skip=()):
-    """Every agent step among `steps`, the ones nested in agent steps included, but those of the items in `skip` and under them."""
-    for step in steps:
-        if step.get("kind") == "agent" and step.get("uid") not in skip:
-            yield step
-            yield from agent_steps(step.get("steps") or (), skip)
-
-
 def tallied(lines):
     """The applied lines of a turn with every repeated one said once, at its first place, its count closing it: `(×3)`."""
     counts = collections.Counter(lines)
@@ -345,20 +341,22 @@ def changed_lines(view):
 
 
 def delegation_report(outcome):
-    """All a starting session receives of a DAG-bound subagent: its closing text -- or error -- and its cumulative change, none of its calls,
+    """All a starting session receives of a subagent: its closing text -- or error -- and its cumulative change, none of its calls,
     results or intermediate texts."""
     return "\n".join([outcome.get("reply", outcome.get("error")) or "", *changed_lines(outcome.get("changed"))]).strip("\n")
 
 
 class Turn:
     """One chat exchange run on its own thread: the page awaits its outcome by polling, re-attaching after a reload, and may stop it.
-    Its steps are recorded as they happen, every change announced through `changed`; `parent` is the turn that delegated it."""
+    Its steps are recorded as they happen, every change announced through `changed`; `parent` is the turn that delegated it and `chat`
+    the session it is a turn of."""
 
     def __init__(self, turn_id, connector, changed=lambda: None, parent=None):
         self.id = turn_id
         self.connector = connector
         self.changed = changed
         self.parent = parent
+        self.chat = None
         self.thread = None
         self.outcome = None
         self.stopped = False
@@ -400,6 +398,9 @@ SETUP_KEYS = ("connector", "model", "effort", "modes", recommend.BEHAVIOUR_KEY)
 # The state of a chat is exactly one of these, the first that holds. The server tells every one but `unread` -- a reply this tab has not shown --
 # which is the tab's own and takes the place of `waiting` alone.
 CHAT_STATES = ("blocked", "working", "agents", "failed", "stopped", "unread", "waiting")
+# The roles of the log's messages that are no part of the exchange a model reads: a failed or stopped turn's, and the link line an
+# off-context session started from the session leaves in it.
+OUTSIDE = ("error", "stopped", "link")
 
 
 def cut_ranges(text, cuts):
@@ -428,15 +429,17 @@ def kept_text(text, cuts):
 
 
 class Chat:
-    """The one chat of an item, shared by every page showing the item: its live conversation -- exchange log, setup, connector session
-    and the turn in flight -- and the conversations filed behind it, each with its log, session and setup, in start order.
-    Turns are numbered per item and addressed as `<UID>:<n>`."""
+    """One chat session (AI_CHAT-SESSION), held by the server under its address -- `<UID>/<s>` anchored at the item `uid`, `<agent>/<s>`
+    off-context, above the prompt of `agent` alone: its exchange log, setup, connector session, queue and the turn in flight, shared by every
+    page showing it. Its turns are numbered from 1 and addressed as `<address>:<n>`. `origin` tells who began it -- `user`, or the address of
+    the turn that did; an off-context one keeps the address of the session it was started from as `source` and that session's item as
+    `anchor`. The live session of an item holds no `number` until its first message is sent."""
 
-    def __init__(self, uid):
-        self.uid = uid
+    def __init__(self, uid, agent=None, origin="user", source=None):
+        self.uid, self.agent, self.number, self.origin, self.source, self.anchor = uid, agent, None, origin, source, None
         self.turns = 0
-        self.archive = []
         self.background = []
+        self.takers = {}  # the id of a queued message an agent call sent -> the box that call awaits the turn taking it in
         self.asked = None  # what the user is asked while a held turn or a blocking alert of the model services stands over the chat; set by whoever holds it
         self.erase()
 
@@ -463,36 +466,16 @@ class Chat:
                 **({"scan": self.scan.to_json()} if self.scan.marked else {}), **({"denied": list(self.denied)} if self.denied else {}),
                 **({"prune": copy.deepcopy(self.prune)} if {**self.prune, "sent": 0} != pruning.new_state() else {})}  # a turn sent alone is no state: turns end with the run
 
-    def file(self):
-        """Begin a new conversation: the live one joins the filed ones when it holds messages, the setup staying with the live one but for the
-        recommendation behaviour, which ends with the conversation as its scan mark, denied recommendations and pruning state do."""
-        if self.log:
-            self.archive.append(self.conversation())
-            self.archive.sort(key=lambda stored: stored["started"] or 0)
-        self.log, self.reports, self.session, self.started, self.statement = [], [], None, None, None
-        self.session_connector = None
-        self.denied = []
-        self.scan, self.prune = security.scan_mark(), pruning.new_state()
-        self.setup.pop(recommend.BEHAVIOUR_KEY, None)
-        self.keep = {}
+    @property
+    def address(self):
+        """The session's address: its item -- or, off-context, its agent -- and its number."""
+        return f"{self.uid or self.agent}/{self.number}"
 
-    def resume(self, index):
-        """The filed conversation `index` becomes the live one, with its setup, the live one filed in its place."""
-        if not isinstance(index, int) or not 0 <= index < len(self.archive):
-            raise ApiError(404, f"no conversation {index} of {self.uid}")
-        stored = self.archive.pop(index)
-        self.file()
-        self.log, self.session, self.started, self.statement = stored["log"], stored["session"], stored["started"], stored.get("statement")
-        self.session_connector = stored.get("session_connector")
-        self.keep = stored.get("keep") or {}
-        self.restore_state(stored)
-        self.setup = dict(stored["setup"]) or self.setup
-
-    @staticmethod
-    def summary(stored):
-        """A filed conversation as the page lists it: its start, first line of text and message count."""
-        first = next((m["text"] for m in stored["log"] if m.get("text")), "")
-        return {"started": stored["started"], "title": first.strip().split("\n", 1)[0][:120], "messages": len(stored["log"])}
+    def summary(self):
+        """The session as the page lists it filed behind its item's live one: its address, start, first line of text, message count and who began it."""
+        first = next((m["text"] for m in self.log if m.get("text") and m["role"] != "link"), "")
+        return {"address": self.address, "uid": self.uid, "number": self.number, "filed": True, "started": self.started,
+                "title": first.strip().split("\n", 1)[0][:120], "messages": len(self.log), "origin": self.origin}
 
     @property
     def running(self):
@@ -500,7 +483,8 @@ class Chat:
 
     def next_turn(self, connector, changed, parent=None):
         self.turns += 1
-        self.turn = Turn(f"{self.uid}:{self.turns}", connector, changed, parent)
+        self.turn = Turn(f"{self.address}:{self.turns}", connector, changed, parent)
+        self.turn.chat = self
         return self.turn
 
     def kept(self, upto=None):
@@ -511,7 +495,7 @@ class Chat:
             kept += [{"role": "user", "text": step["text"]} for step in m.get("steps") or () if step.get("kind") == "user" and str(step.get("text") or "").strip()]
             said = "" if pruning.reply_pruned(m, self.prune) else kept_text(m["text"], m.get("cuts"))  # a pruned reply leaves its stub with the next message
             text = "\n".join([*m.get("applied", ()), said]).strip("\n")  # the lines the log shows as blocks
-            if m["role"] not in ("error", "stopped") and text.strip():
+            if m["role"] not in OUTSIDE and text.strip():
                 kept.append({"role": m["role"], "text": text})
         return kept
 
@@ -524,18 +508,18 @@ class Chat:
             reply = kept_text(m["text"], m.get("cuts")) if m.get("text") else ""
             if m["role"] == "ai" and isinstance(m.get("turn"), int) and isinstance(m.get("steps"), list):
                 said += pruning.head(m["turn"], m["steps"], reply, self.prune["applied"])
-            elif m["role"] not in ("error", "stopped") and (text := "\n".join([*m.get("applied", ()), reply]).strip("\n")).strip():
+            elif m["role"] not in OUTSIDE and (text := "\n".join([*m.get("applied", ()), reply]).strip("\n")).strip():
                 said.append({"role": m["role"], "text": text})
         return said
 
     @staticmethod
-    def _entry(log, at, uid=None):
-        """{uid, turn, time, user, steps, reply} of the turn answered by `log[at]`: the user's messages ahead of it, its steps and its reply."""
+    def _entry(log, at, uid=None, session=None):
+        """{uid, session, turn, time, user, steps, reply} of the turn answered by `log[at]`: the user's messages ahead of it, its steps and its reply."""
         start = at
         while start > 0 and log[start - 1]["role"] == "user":
             start -= 1
         m = log[at]
-        return {"uid": uid, "turn": m["turn"], "time": m.get("time"), "user": [str(u.get("text") or "") for u in log[start:at]],
+        return {"uid": uid, "session": session, "turn": m["turn"], "time": m.get("time"), "user": [str(u.get("text") or "") for u in log[start:at]],
                 "steps": list(m.get("steps") or ()), "reply": str(m.get("text") or "")}
 
     def turn_record(self, number):
@@ -548,13 +532,12 @@ class Chat:
         return {key: entry[key] for key in ("turn", "user", "steps", "reply")}
 
     def turn_entries(self):
-        """The turns kept of the chat -- of the live conversation and the filed ones, the turn in flight with its steps so far, the batch still running left out --
-        as {uid, turn, time, user, steps, reply}, by turn number, the later record of a number replacing the earlier; what the log tool reads."""
+        """The turns kept of the session -- the turn in flight with its steps so far, the batch still running left out -- as
+        {uid, session, turn, time, user, steps, reply}, by turn number; what the log tool reads."""
         found = {}
-        for log in [*(stored["log"] for stored in self.archive), self.log]:
-            for at, m in enumerate(log):
-                if isinstance(m.get("turn"), int) and isinstance(m.get("steps"), list):
-                    found[m["turn"]] = self._entry(log, at, self.uid)
+        for at, m in enumerate(self.log):
+            if isinstance(m.get("turn"), int) and isinstance(m.get("steps"), list):
+                found[m["turn"]] = self._entry(self.log, at, self.uid, self.address)
         if self.running and (steps := [step for step in self.turn.steps if "pending" not in step]):  # a finished turn is read from its logged answer, with its time and reply
             number = int(self.turn.id.rpartition(":")[2])
             ahead = []
@@ -562,34 +545,43 @@ class Chat:
                 if m["role"] != "user":
                     break
                 ahead.insert(0, str(m.get("text") or ""))
-            found[number] = {"uid": self.uid, "turn": number, "time": None, "user": ahead, "steps": steps, "reply": ""}
+            found[number] = {"uid": self.uid, "session": self.address, "turn": number, "time": None, "user": ahead, "steps": steps, "reply": ""}
         return [found[number] for number in sorted(found)]
 
     def folded_texts(self):
-        """The spans of text the user folded out of the messages of the chat, the live conversation's and the filed ones'."""
-        return [text[start:end] for log in [self.log, *(stored["log"] for stored in self.archive)] for m in log for text in [m.get("text") or ""]
-                for start, end in cut_ranges(text, m.get("cuts"))]
+        """The spans of text the user folded out of the messages of the session."""
+        return [text[start:end] for m in self.log for text in [m.get("text") or ""] for start, end in cut_ranges(text, m.get("cuts"))]
 
-    def snapshot(self):
-        return {"uid": self.uid, "log": [pruning.log_view(m, self.prune) for m in self.log], "session": self.session, "started": self.started, **self.setup,
-                "archive": [self.summary(stored) for stored in self.archive], "turn": self.turn.id if self.running else None,
+    def snapshot(self, address=None):
+        """The session as the chats API tells it whole, under its `address` -- for an item's empty live one, the address it is to take."""
+        return {"address": address or self.address, "uid": self.uid, **({"agent": self.agent, "from": self.source} if self.agent else {}),
+                "number": self.number, "origin": self.origin,
+                "log": [pruning.log_view(m, self.prune) for m in self.log], "session": self.session, "started": self.started, **self.setup,
+                "turn": self.turn.id if self.running else None,
                 **({"steps": list(self.turn.steps)} if self.running else {}), **({"agents": agents} if (agents := self.agents()) else {}),
                 **({"queue": [dict(m) for m in self.queue]} if self.queue else {}),
                 **({"held": {"turn": self.turn.id, "asked": self.turn.held, **(({"review": self.turn.offer["review"]} if "review" in self.turn.offer else {"recommendation": self.turn.offer}) if self.turn.offer else {})}}
                    if self.running and self.turn.held is not None else {})}
 
     def agents(self):
-        """The background subagents of the chat still running: the item each runs on and its turn."""
-        return [{"uid": child.id.rpartition(":")[0], "turn": child.id} for child in self.background if child.outcome is None]
+        """The background subagents of the session still running: the item -- or agent -- each runs on, its session's address and its turn."""
+        return [{"uid": child.chat.uid, **({"agent": child.chat.agent} if child.chat.agent else {}), "session": child.chat.address, "turn": child.id}
+                for child in self.background if child.outcome is None and child.chat is not None]
 
     def record(self):
-        """The chat as it is kept across server runs: what is settled, never the turn in flight."""
-        return {"turns": self.turns, **self.conversation(), **({"reports": list(self.reports)} if self.reports else {}),
-                "archive": [dict(stored, log=[dict(m) for m in stored["log"]]) for stored in self.archive]}
+        """The session as it is kept across server runs: what is settled, never the turn in flight."""
+        return {"uid": self.uid, **({"agent": self.agent, "from": self.source, "anchor": self.anchor} if self.agent else {}), "number": self.number,
+                "origin": self.origin, "turns": self.turns, **self.conversation(), **({"reports": list(self.reports)} if self.reports else {})}
 
     @classmethod
-    def restore(cls, uid, record):
-        chat = cls(uid)
+    def restore(cls, record):
+        """The session a stored `record` holds; None for one lacking the item or agent and the number that address it."""
+        uid, agent, number, origin, source = (record.get(key) for key in ("uid", "agent", "number", "origin", "from"))
+        agent = agent if isinstance(agent, str) and agent else None
+        if not (agent or isinstance(uid, str) and uid) or type(number) is not int or number < 1:
+            return None
+        chat = cls(None if agent else uid, agent, origin if isinstance(origin, str) and origin else "user", source if isinstance(source, str) and source else None)
+        chat.number, chat.anchor = number, record["anchor"] if agent and isinstance(record.get("anchor"), str) else None
         turns = record.get("turns")
         chat.turns = turns if isinstance(turns, int) else 0
         live = cls._conversation(record)
@@ -598,7 +590,6 @@ class Chat:
         chat.keep = live.get("keep") or {}
         chat.restore_state(live)
         chat.reports = [report for report in record.get("reports") or () if isinstance(report, str)]
-        chat.archive = [cls._conversation(stored) for stored in record.get("archive") or () if isinstance(stored, dict) and isinstance(stored.get("log"), list)]
         return chat
 
     def restore_state(self, stored):
@@ -629,6 +620,64 @@ class Chat:
         m.pop("folded", None)
         m.pop("cuts", None)
         return {**m, "cuts": cuts} if cuts else m
+
+
+def migrated(stored):
+    """A chats store of the earlier per-item shape -- UID -> the item's live conversation, the conversations filed behind it and turns numbered
+    per item -- as the store of sessions (AI_CHAT-SESSION-MIGRATE): every conversation holding messages a session of its item numbered in
+    start order, the live one last, its turns renumbered from 1 in the order of its log and the pruning state naming them with them; a live
+    conversation without messages leaves its setup to the item's empty live session."""
+    sessions, live, empty, counters = {}, {}, {}, {}
+    started = lambda each: each["started"] if isinstance(each.get("started"), (int, float)) and not isinstance(each["started"], bool) else 0
+    for uid, record in stored.items():
+        if not isinstance(record, dict):
+            continue
+        filed = sorted((each for each in record.get("archive") or () if isinstance(each, dict) and isinstance(each.get("log"), list) and each["log"]), key=started)
+        own = [record] if isinstance(record.get("log"), list) and record["log"] else []
+        for number, conversation in enumerate([*filed, *own], 1):
+            turns, log = {}, []
+            for m in conversation["log"]:
+                if isinstance(m, dict) and type(m.get("turn")) is int:
+                    m = {**m, "turn": turns.setdefault(m["turn"], len(turns) + 1)}
+                log.append(m)
+            kept = {key: value for key, value in conversation.items() if key not in ("archive", "turns", "reports", "log", "prune")}
+            sessions[f"{uid}/{number}"] = {**kept, "uid": uid, "number": number, "origin": "user", "turns": len(turns), "log": log,
+                                           **({"prune": pruning.renumbered(conversation["prune"], turns)} if isinstance(conversation.get("prune"), dict) else {}),
+                                           **({"reports": record["reports"]} if conversation is record and record.get("reports") else {})}
+        if own:
+            live[uid] = f"{uid}/{len(filed) + 1}"
+        elif isinstance(record.get("setup"), dict) and record["setup"]:
+            empty[uid] = record["setup"]
+        if filed or own:
+            counters[uid] = len(filed) + len(own)
+    return {"sessions": sessions, "live": live, "empty": empty, "counters": counters, "off_context": 0}
+
+
+class Sessions(dict):
+    """The sessions the server holds, by address; a bare item UID names the item's live session, as the chat routes address it. The live
+    sessions are kept in `live`, by item: an empty one holds no number yet and stands there alone, so it is never among the values."""
+
+    def __init__(self, sessions=(), live=()):
+        super().__init__(sessions)
+        self.live = dict(live)
+
+    def __missing__(self, key):
+        return self.live[key]
+
+    def __contains__(self, key):
+        return dict.__contains__(self, key) or key in self.live
+
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+
+def link_line(chat):
+    """The line the off-context session `chat` leaves in the log of the session it was started from, outside its exchange: the agent and the
+    session's address, which the page opens."""
+    return {"role": "link", "agent": chat.agent, "session": chat.address, "text": f"→ {chat.address}"}
 
 
 def kill_group(proc):
@@ -721,7 +770,10 @@ class AssassinApp:
         self.execv = os.execve
         self.jobs = JobRunner()
         self.chats_file = self.root / CHATS_FILE
-        self.chats = self._read_chats()
+        # The sessions by address -- a bare UID reading the item's live one --, the live session of every item, the last session number
+        # given to every item and the last given off-context: a number is never given twice.
+        self.chats, self.counters, self.off_count = self._read_chats()
+        self.live = self.chats.live
         self.chats_version = 0
         self._chat_lock = threading.Condition()
         self._writer = None
@@ -840,7 +892,7 @@ class AssassinApp:
             print(f"assassin: model services alert, every chat blocked until it clears: {alert}", file=sys.stderr, flush=True)
         with self._chat_lock:
             previous, self.services_asked = self.services_asked, alert
-            for chat in self.chats.values():
+            for chat in self._sessions():
                 if chat.asked is None or chat.asked == previous:
                     chat.asked = alert
             self._bump()
@@ -851,19 +903,19 @@ class AssassinApp:
             previous, self.services_asked = self.services_asked, None
             if previous is not None:
                 print("assassin: model services alert cleared, every role answers", file=sys.stderr, flush=True)
-            for chat in self.chats.values():
+            for chat in self._sessions():
                 if chat.running and previous is not None and chat.asked == previous:
                     chat.asked = None
         self.alert_cleared()
 
     def services_state(self):
         """The diagnosis of a stuck chat (ORCHESTRATOR-SERVICES-DIAGNOSE): the health of the model services -- the alert, each failing role with
-        the locators tried and their failures, the locator in use of each role -- and every chat not idle: its state, what it is asked, its
-        queued messages and its running turn, held or not."""
+        the locators tried and their failures, the locator in use of each role -- and every session not idle, by its address: its state, what it is
+        asked, its queued messages and its running turn, held or not."""
         with self._chat_lock:
             chats = {}
-            for uid, chat in self.chats.items():
-                state = self.chat_state(chat)
+            for chat in self._sessions():
+                uid, state = self._address(chat), self.chat_state(chat)
                 if state["state"] == "waiting" and not chat.queue:
                     continue
                 held = chat.turn.held if chat.running else None
@@ -879,7 +931,7 @@ class AssassinApp:
         budget = section.get("budget")
         budget = budget if isinstance(budget, int) and not isinstance(budget, bool) and budget >= 0 else synthetic.FILE_BUDGET
         with self._chat_lock:
-            chat = self.chats.get(uid)
+            chat = self.live.get(uid)
             activity = tiering.activity_of(chat.log if chat else ())
             activity["read"] += [note["file"] for note in self.misses if note["uid"] == uid]
         embed, rerank = self.rankers(section)
@@ -1195,12 +1247,18 @@ class AssassinApp:
         items = self._load()
         _call(lambda: syngatelib.delete_item(items, uid, clear=True))
         with self._chat_lock:
-            chat = self.chats.get(uid)
-            if chat and chat.running:
+            for chat in [chat for chat in self.chats.values() if chat.uid == uid and chat.running]:
                 self.stop_turn(chat.turn.id)
             dropped = []
-            self.wire.drop(uid, then=lambda: dropped.append(self.chats.pop(uid, None)))  # the chat's wire log goes with it, blobs swept
-            if dropped[0] is not None:
+
+            def drop():
+                for address in [address for address, chat in self.chats.items() if chat.uid == uid]:
+                    dropped.append(self.chats.pop(address))
+                dropped.extend(chat for chat in [self.live.pop(uid, None)] if chat is not None)
+                self.counters.pop(uid, None)
+
+            self.wire.drop(uid, then=drop)  # the wire logs of the item's sessions go with them, blobs swept
+            if dropped:
                 self._bump()
         return {"ok": True}
 
@@ -1294,38 +1352,136 @@ class AssassinApp:
     # -- chats --------------------------------------------------------------
 
     def chats_snapshot(self, since=None, wait=0):
-        """Every chat as the server holds it; with `since`, awaited up to `wait` seconds for a change past that version -- one long poll
-        serves a page however many turns run."""
+        """{version, chats, live}: every session as the server holds it, by its address, and the address of the live session of every item
+        holding one -- a session filed behind its item's live one and running no turn as its summary alone, `chat_snapshot` giving it whole;
+        `legacy` names the items holding a wire log of the earlier per-item layout. With `since`, awaited up to `wait` seconds for a change
+        past that version -- one long poll serves a page however many turns run."""
         with self._chat_lock:
             if since is not None:
                 self._chat_lock.wait_for(lambda: self.chats_version > since, timeout=wait)
-            return {"version": self.chats_version, "chats": {uid: {**chat.snapshot(), **self.chat_state(chat)} for uid, chat in self.chats.items()},
-                    **({"setup": self.setup_step} if self.setup_step else {})}
+            chats = {}
+            for chat in self._sessions():
+                filed = chat.uid is not None and self.live.get(chat.uid) is not chat and not chat.running
+                chats[self._address(chat)] = {**(chat.summary() if filed else chat.snapshot(self._address(chat))), **self.chat_state(chat)}
+            legacy = self.wire.legacy()
+            return {"version": self.chats_version, "chats": chats, "live": {uid: self._address(chat) for uid, chat in self.live.items()},
+                    **({"legacy": legacy} if legacy else {}), **({"setup": self.setup_step} if self.setup_step else {})}
+
+    def chat_snapshot(self, address):
+        """The session `address` names, whole, with its state: what a page asks of a filed session the chats snapshot tells by its summary."""
+        with self._chat_lock:
+            chat = self._session(address)
+            return {**chat.snapshot(self._address(chat)), **self.chat_state(chat), "version": self.chats_version}
 
     def chat_state(self, chat, above=()):
         """{state[, asked]}: the server's state of the chat -- the first that holds of blocked (what a held turn or a blocking alert asks of the user, or
-        a subagent the chat runs is blocked on: `asked` says what, naming the subagent's item), working, agents (the turn ended, background subagents
+        a subagent the chat runs is blocked on: `asked` says what, naming the subagent's item -- or, off-context, its session), working, agents (the turn ended, background subagents
         run), failed, stopped (the last message of the log) and waiting; never unread, which is the tab's. Called under the chats lock; `above` are the
         chats whose subagents are being looked into."""
         asked = chat.asked
         for child in itertools.chain(chat.turn.children if chat.running else (), chat.background):
-            uid = child.id.rpartition(":")[0]
-            sub = self.chats.get(uid)
+            sub = child.chat
             if asked is None and child.outcome is None and sub is not None and sub is not chat and sub not in above:
                 inner = self.chat_state(sub, (*above, chat))
                 if inner["state"] == "blocked":
-                    asked = f"@{uid} {inner['asked']}".rstrip()
+                    asked = f"{'@' + sub.uid if sub.uid else sub.address} {inner['asked']}".rstrip()
         if asked is not None:
             return {"state": "blocked", "asked": asked, **({"services": True} if asked == self.services_asked else {})}
         last = chat.log[-1]["role"] if chat.log else None
         return {"state": "working" if chat.running else "agents" if chat.agents() else "failed" if last == "error" else "stopped" if last == "stopped" else "waiting"}
 
     def _chat(self, uid):
-        chat = self.chats.get(uid)
+        """The live session of the item `uid`, an empty one where it has none; under the chats lock."""
+        chat = self.live.get(uid)
         if chat is None:
-            chat = self.chats[uid] = Chat(uid)
+            chat = self.live[uid] = Chat(uid)
             chat.asked = self.services_asked  # a chat opened under the blocking alert stands under it too
         return chat
+
+    def _sessions(self):
+        """Every session the server holds: the numbered ones and the empty live ones; under the chats lock."""
+        return [*self.chats.values(), *(chat for chat in self.live.values() if chat.number is None)]
+
+    def _address(self, chat):
+        """The address of the session, an item's empty live one going by the address its first message gives it."""
+        return chat.address if chat.number is not None else f"{chat.uid}/{self.counters.get(chat.uid, 0) + 1}"
+
+    def _session(self, address):
+        """The session `address` names -- an item's empty live one by the address it is to take; one the server does not hold is a 404."""
+        chat = self.chats.get(address)
+        if chat is None:
+            chat = self.live.get(address.rpartition("/")[0])
+            if chat is None or chat.number is not None or self._address(chat) != address:
+                raise ApiError(404, f"no session {address}")
+        return chat
+
+    def _numbered(self, chat):
+        """The session under its number, taken with its first message: the next of its item, or off-context the next of the project, never one
+        given before; under the chats lock."""
+        if chat.number is None:
+            if chat.agent:
+                self.off_count = chat.number = self.off_count + 1
+            else:
+                self.counters[chat.uid] = chat.number = self.counters.get(chat.uid, 0) + 1
+            self.chats[chat.address] = chat
+        return chat
+
+    def _begun(self, uid, origin):
+        """A new session of the item `uid` begun by the turn `origin` addresses, beside its live one and its others; under the chats lock."""
+        chat = Chat(uid, origin=origin)
+        chat.asked = self.services_asked
+        return self._numbered(chat)
+
+    def _off(self, name, origin, source):
+        """A new off-context session of the agent `name`, begun by `origin` and started from the session `source`; under the chats lock."""
+        chat = Chat(None, name, origin, source.address if source is not None and source.number is not None else None)
+        chat.anchor = (source.uid or source.anchor) if source is not None else None
+        chat.asked = self.services_asked
+        return self._numbered(chat)
+
+    def _filed(self, chat):
+        """Begin a new session of the item behind its live one `chat`: one holding messages is filed -- it stays among the sessions -- and an
+        empty one takes its place with its setup but for the recommendation behaviour, which ends with the conversation; an empty live one
+        is reused. -> the item's live session; under the chats lock."""
+        if not chat.log:
+            chat.setup.pop(recommend.BEHAVIOUR_KEY, None)
+            return chat
+        fresh = self.live[chat.uid] = Chat(chat.uid)
+        fresh.setup = {key: value for key, value in chat.setup.items() if key != recommend.BEHAVIOUR_KEY}
+        fresh.asked = self.services_asked
+        return fresh
+
+    def _resume(self, chat, address):
+        """Make the filed session `address` of the item the live one in place of `chat`, which stays filed where it holds messages; a session
+        running a turn is joined as it is. -> the session made live; under the chats lock."""
+        target = self.chats.get(address) if isinstance(address, str) else None
+        if target is None or target.uid != chat.uid:
+            raise ApiError(404, f"no session {address} of {chat.uid}")
+        if not target.setup:
+            target.setup = dict(chat.setup)
+        self.live[chat.uid] = target
+        return target
+
+    def _erase(self, chat):
+        """Drop the session with its wire log, the agent calls awaiting its queue told so; the live session of an item leaves an empty one in
+        its place. -> that empty session, None for any other; under the chats lock."""
+        self._taken(chat, chat.queue, error="the session was erased")
+        if chat.number is not None:
+            self.wire.drop(chat.address, then=lambda: self.chats.pop(chat.address, None))
+        if chat.uid is None or self.live.get(chat.uid) is not chat:
+            return None
+        fresh = self.live[chat.uid] = Chat(chat.uid)
+        fresh.asked = self.services_asked
+        return fresh
+
+    @staticmethod
+    def _taken(chat, entries, turn=None, error=None):
+        """Tell the agent calls awaiting the queued messages `entries` of `chat` the `turn` that took them, or the `error` that withdrew them."""
+        for entry in entries:
+            box = chat.takers.pop(id(entry), None)
+            if box is not None:
+                box.update(turn=turn, error=error)
+                box["event"].set()
 
     def _bump(self, settled=True):
         """Announce a change of the chats; a settled one -- anything but the steps of a running turn -- is also written out, debounced."""
@@ -1342,15 +1498,44 @@ class AssassinApp:
 
     def _changed(self, chat):
         self._bump()
-        return {**chat.snapshot(), **self.chat_state(chat), "version": self.chats_version}
+        return {**chat.snapshot(self._address(chat)), **self.chat_state(chat), "version": self.chats_version}
 
     def _read_chats(self):
-        """The stored chats of the items still in the tree -- an item whose file is unreadable right now keeps its chat; the store of the
-        syngate-named era is read while the AI Assassin one is absent."""
+        """(the sessions by address with the live session of every item, the last session number of every item, the last off-context one) of the
+        store: the sessions of the items still in the tree -- an item whose file is unreadable right now keeps its own -- and the off-context
+        ones, a store of the earlier per-item shape migrated; the store of the syngate-named era is read while the AI Assassin one is absent."""
         items, errors = syngatelib.load_tree(self.syngate_dir)
         known = set(items) | {error.split(":", 1)[0] for error in errors}
         stored = synthetic.read_json(self.chats_file if self.chats_file.exists() else self.root / LEGACY_CHATS_FILE)
-        return {uid: Chat.restore(uid, record) for uid, record in stored.items() if uid in known and isinstance(record, dict)}
+        if not (isinstance(stored.get("sessions"), dict) and isinstance(stored.get("live"), dict)):
+            stored = migrated(stored)
+        chats, live = {}, {}
+        for address, record in stored["sessions"].items():
+            chat = Chat.restore(record) if isinstance(record, dict) else None
+            if chat is not None and chat.address == address and (chat.agent or chat.uid in known):
+                chats[address] = chat
+        for uid, address in stored["live"].items():
+            if uid in known and address in chats and chats[address].uid == uid:
+                live[uid] = chats[address]
+        for uid, setup in (stored["empty"].items() if isinstance(stored.get("empty"), dict) else ()):
+            if uid in known and uid not in live and isinstance(setup, dict):
+                live[uid] = Chat(uid)
+                live[uid].setup = {key: value for key, value in setup.items() if key in SETUP_KEYS}
+        given = stored["counters"] if isinstance(stored.get("counters"), dict) else {}
+        counters = {uid: number for uid, number in given.items() if uid in known and type(number) is int}
+        for chat in chats.values():
+            if chat.uid:
+                counters[chat.uid] = max(counters.get(chat.uid, 0), chat.number)
+        off = max([stored["off_context"] if type(stored.get("off_context")) is int else 0, *(chat.number for chat in chats.values() if chat.agent)])
+        return Sessions(chats, live), counters, off
+
+    def _store(self):
+        """The chats as `CHATS_FILE` keeps them: the sessions by address, the live session of every item -- the setup of an empty one -- and
+        the session numbers given; under the chats lock."""
+        return {"sessions": {address: chat.record() for address, chat in self.chats.items()},
+                "live": {uid: chat.address for uid, chat in self.live.items() if chat.number is not None},
+                "empty": {uid: dict(chat.setup) for uid, chat in self.live.items() if chat.number is None and chat.setup},
+                "counters": dict(self.counters), "off_context": self.off_count}
 
     def save_chats(self, force=False):
         """Write the chats pending a write -- or, `force`d, whatever is pending -- to `CHATS_FILE`, whole, at once."""
@@ -1362,35 +1547,42 @@ class AssassinApp:
                 pending.cancel()
             draft = self.chats_file.with_suffix(".json.tmp")
             try:
-                draft.write_text(json.dumps({uid: chat.record() for uid, chat in self.chats.items()}, ensure_ascii=False, indent=1), encoding="utf-8")
+                draft.write_text(json.dumps(self._store(), ensure_ascii=False, indent=1), encoding="utf-8")
                 os.replace(draft, self.chats_file)
             except OSError as err:
                 print(f"assassin: chats not saved to {self.chats_file}: {err}", file=sys.stderr)
 
-    def update_chat(self, uid, data):
-        """Change the item's chat in place: its setup, one message's cuts -- the spans of its text folded out of the exchange; a change of
+    def update_chat(self, name, data):
+        """Change a session in place -- `name` its address, or the UID of an item for its live session: its setup, one message's cuts -- the spans of its text folded out of the exchange; a change of
         them ends the connector session, so the next turn carries the kept text -- the removal of a failed or stopped turn's message,
-        `reset` -- the session dropped, the log kept -- `erase` of the live conversation, `begin` of a new one -- the live one filed --
-        or `resume` of the filed one at that index, `unqueue` of the queued message at that index; everything but the setup and the
-        queue is refused while a turn runs."""
+        `reset` -- the connector session dropped, the log kept -- `erase` of the session, dropped with its wire log -- an item's live one
+        leaving an empty one --, `begin` of a new session of the item -- the live one filed behind it -- or `resume` of the item's filed
+        session at that address, which becomes the live one, `unqueue` of the queued message at that index; everything but the setup and
+        the queue is refused while a turn of the session runs, and `begin` and `resume` are the live session's alone."""
         table, defaults = (self.mode_table(), self.chat_defaults()) if any(key in data for key in (*SETUP_KEYS, "begin")) else ({}, {})
         with self._chat_lock:
-            chat = self._chat(uid)
+            chat = self._session(name) if "/" in name else self._chat(name)
             patch = data.get("message") if isinstance(data.get("message"), dict) else {}
             if chat.running and (data.get("erase") or data.get("reset") or data.get("begin") or "resume" in data or "cuts" in patch or patch.get("remove")):
-                raise ApiError(409, f"a turn of {uid} is running; change the exchange once it ends")
+                raise ApiError(409, f"a turn of {name} is running; change the exchange once it ends")
+            if (data.get("begin") or "resume" in data) and (chat.uid is None or self.live.get(chat.uid) is not chat):
+                raise ApiError(400, "begin and resume change the live session of an item: address it by the item's UID")
             if "unqueue" in data:
                 index = _number(data["unqueue"], "unqueue", int)
                 if not 0 <= index < len(chat.queue):
-                    raise ApiError(404, f"no queued message {index} of {uid} — it went to the AI already")
+                    raise ApiError(404, f"no queued message {index} of {name} — it went to the AI already")
+                self._taken(chat, [chat.queue[index]], error="the queued message was withdrawn")
                 del chat.queue[index]
             if data.get("erase"):
-                chat.erase()
+                erased, chat = chat, self._erase(chat)
+                if chat is None:  # a filed or an off-context session: nothing stands in its place
+                    self._bump()
+                    return {"ok": True, "erased": erased.address, "version": self.chats_version}
             if data.get("begin"):
-                chat.file()
+                chat = self._filed(chat)
                 self._advanced_off(chat, table)
             if "resume" in data:
-                chat.resume(_number(data["resume"], "resume", int))
+                chat = self._resume(chat, data["resume"])
             if data.get("reset"):
                 chat.session = None
             if (not chat.log or data.get("new")) and not chat.running:
@@ -1441,24 +1633,30 @@ class AssassinApp:
         if isinstance(chat.setup.get("modes"), list):
             chat.setup["modes"] = [mode for mode in chat.setup["modes"] if not table.get(mode)]
 
-    def start_turn(self, data, parent=None):
-        """Start one turn of the item's chat -- the typed text joins the log, marked as an `agent` message when a parent turn sent it,
+    def start_turn(self, data, parent=None, chat=None, waiting=None):
+        """Start one turn of a session -- the one `session` addresses, else the live session of the item `uid`, or the `chat` the harness
+        itself starts it in; a `name` begins an off-context session of that agent from the session instead (`start_agent`) -- the typed text joins the log, marked as an `agent` message when a parent turn sent it,
         a `statement` is the content itself and is not repeated as the first message of a conversation, `fresh` filing the live one
         first, and is announced into a conversation holding messages; a `retry` resends it without logging it again -- as a job the page
-        polls through `turn_snapshot`, delegated by the `parent` turn from its start; -> `{"turn": "<UID>:<n>", "chat": …}`, the chat
+        polls through `turn_snapshot`, delegated by the `parent` turn from its start; -> `{"turn": "<session>:<n>", "chat": …}`, the chat
         stamped with the chats `version`.
         A turn of a conversation whose anchored statement changed since its previous turn is headed by the `STATEMENT_NOTE` message.
         While a turn of the chat runs, a plain message marked `queue` joins the chat's queue instead -- the running turn hands it to the
         model at its next round, or the next turn starts with it once the running one ends -- and one marked `interrupt` joins it and
-        stops the running turn, so the next turn carries it on in the same session; -> `{"queued": n, "chat": …}`. `queued` texts start
-        a turn as messages of their own, sent together.
+        stops the running turn, so the next turn carries it on in the same session; -> `{"queued": n, "chat": …}`. The `waiting` entries
+        of the chat's queue still in it start a turn as messages of their own, sent together, and leave the queue as they join the log, so
+        every read of the chats shows them in one or the other; under a blocking alert they stay queued.
         The messages join the log first, before the turn is prepared: a failure preparing it is logged as an error under them and refused
         with the `chat`, so nothing the user sent is lost and a retry sends it again."""
         uid, text = str(data.get("uid") or ""), str(data.get("text") or "")
+        if chat is None and data.get("name"):
+            return self.start_agent(str(data["name"]), data)
         with self._chat_lock:
             if self.engine["restarting"]:
                 raise ApiError(503, RESTARTING)
-            chat = self._chat(uid)
+            if chat is None:
+                chat = self._session(str(data["session"])) if data.get("session") else self._chat(uid)
+            uid = chat.uid or self._address(chat)
             plain = not (data.get("statement") or data.get("retry") or data.get("fresh") or data.get("agent"))
             if chat.running and plain and (data.get("queue") or data.get("interrupt")) and text.strip():
                 chat.queue.append({"text": text})
@@ -1468,16 +1666,24 @@ class AssassinApp:
             elif chat.running:
                 raise ApiError(409, f"a turn of {uid} is running ({chat.turn.id})")
             elif chat.asked is not None and plain and text.strip():  # under a blocking alert: kept queued, sent once every role answers
-                chat.queue.append({"text": text})
+                if waiting is None:
+                    chat.queue.append({"text": text})
                 chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
                 running, queued = None, {"queued": len(chat.queue), "chat": self._changed(chat)}
             else:
                 queued = None
-                if data.get("fresh"):
-                    chat.file()
+                if waiting is not None:  # a message withdrawn meanwhile is back in the reply line and goes no more
+                    waiting = [m for m in waiting if any(m is q for q in chat.queue)]
+                    if not waiting:
+                        return {"withdrawn": True}
+                    chat.queue = [q for q in chat.queue if not any(q is m for m in waiting)]
+                    text = "\n\n".join(m["text"] for m in waiting)
+                if data.get("fresh") and chat.uid is not None and self.live.get(chat.uid) is chat:
+                    chat = self._filed(chat)
+                self._numbered(chat)  # the session takes its number with its first message
                 new, at = not chat.log, len(chat.log)  # the log ahead of this turn's messages
-                if isinstance(data.get("queued"), list):
-                    chat.log += [{"role": "user", "text": str(message)} for message in data["queued"]]
+                if waiting is not None:
+                    chat.log += [{"role": "user", "text": str(m["text"])} for m in waiting]
                 elif not data.get("statement") and not data.get("retry"):
                     chat.log.append({"role": "user", "text": text, **({"agent": data["agent"]} if data.get("agent") else {})})
                 self._bump()
@@ -1505,19 +1711,23 @@ class AssassinApp:
 
     def _begin_turn(self, chat, data, text, parent, new, at):
         """Prepare and start the turn of `chat` whose messages its log holds from index `at` on -- `new` where nothing was logged ahead of
-        them -- the notices heading them inserted at `at`; -> `{"turn": "<UID>:<n>", "chat": …}`."""
+        them -- the notices heading them inserted at `at`; an off-context session's turn runs above its agent's prompt, on the model the agent
+        is routed to; -> `{"turn": "<session>:<n>", "chat": …}`."""
         uid = chat.uid
         table, defaults = self.mode_table(), self.chat_defaults()  # read outside the lock: a connector may answer slowly
         item = self._load().get(uid)
         current = item.description.strip() if item else None
+        route = self.agent_of(chat.agent)[1] if chat.agent else None
         with self._chat_lock:
             if chat.running:  # another start won the race meanwhile
-                raise ApiError(409, f"a turn of {uid} is running ({chat.turn.id})")
+                raise ApiError(409, f"a turn of {uid or chat.address} is running ({chat.turn.id})")
             if data.get("fresh"):
                 self._advanced_off(chat, table)
             if chat.started is None:
                 chat.started = time.time()
             chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
+            if route:
+                chat.setup.update(connector=route["connection"], model=route["model"], effort=route["effort"])
             if chat.session and chat.session_connector not in (None, chat.setup.get("connector")):
                 chat.session = chat.session_connector = None  # handover: the new connector knows nothing of the old one's session, so the kept messages head its own
             problems = []
@@ -1551,6 +1761,7 @@ class AssassinApp:
             elif data.get("statement") and not data.get("retry"):
                 text = current or text
             chat.log[at:at] = heads
+            stated = chat.statement
             if current is not None:
                 chat.statement = current
             turn = chat.next_turn(chat.setup.get("connector"), self._notify, parent)
@@ -1562,13 +1773,14 @@ class AssassinApp:
             sent = pruning.carry(sent, pruning.take_stubs(chat.prune))
             reports, chat.reports = chat.reports, []
             origin, asked = matching.turn_origin(data, parent), str(data.get("text") or "")
-            exchange = {"uid": uid, "text": sent, "session": chat.session, "history": history, "keep": chat.keep, "retry": bool(data.get("retry")), **chat.setup}
+            exchange = {"uid": uid or chat.anchor, "text": sent, "session": chat.session, "history": history, "keep": chat.keep, "retry": bool(data.get("retry")),
+                        **chat.setup, **({"agent_name": chat.agent} if chat.agent else {})}
             started = self._changed(chat)
 
         sender = str(data.get("agent")) if data.get("agent") else "user"
 
         def run():
-            with wirelog.bind(self.wire, lambda: chat.uid if self.chats.get(chat.uid) is chat else None, lambda: turn.id):  # follows a rename, ends with a drop
+            with wirelog.bind(self.wire, lambda: chat.address if self.chats.get(chat.address) is chat else None, lambda: turn.id):  # follows a rename, ends with a drop
                 bound()
 
         def bound():
@@ -1579,11 +1791,17 @@ class AssassinApp:
             if replayed:
                 wirelog.record("decision", "orchestrator", "orchestrator", {"pruning": replayed[0], "turn": replayed[1]})
             try:
-                if matching.matched(origin):
+                if matching.matched(origin) and chat.agent is None:
                     name = self._match(uid, asked, kept)
                     wirelog.record("decision", "orchestrator", "orchestrator", {"match": name})
-                outcome = (self.run_agent(name, {"uid": uid, "text": asked, "modes": self._cover(turn, name, list(exchange.get("modes") or ()))}, turn)
-                           if name else self.chat(exchange, turn))
+                if name:  # the matched message begins a session of the agent: this one keeps the link line and runs no turn
+                    covered = self._cover(turn, name, list(exchange.get("modes") or ()))
+                    outcome = {"ok": True, "matched": name, "link": self._hand_over(chat, name, asked, covered, heads, stated, reports)}
+                    wirelog.record("decision", "orchestrator", "orchestrator", {"agent": name, "session": outcome["link"]})
+                else:
+                    if chat.agent and data.get("cover"):  # started by the page: the session it was started from covers the agent's lists
+                        exchange["modes"] = self._cover(turn, chat.agent, list(exchange.get("modes") or ()), self.chats.get(chat.source))
+                    outcome = self.chat(exchange, turn)
             except ApiError as err:
                 outcome = {"error": str(err), "status": err.status, **err.extra}
             except Exception as err:
@@ -1591,64 +1809,130 @@ class AssassinApp:
                 wirelog.failure("orchestrator interrupted", outcome["error"])
             if outcome.get("status") == 409 and turn.stopped:
                 wirelog.failure("orchestrator restart" if getattr(turn, "restart", False) else "orchestrator stop", outcome["error"])
-            wirelog.record("reply", "orchestrator", sender, {key: outcome[key] for key in ("reply", "error", "status", "applied") if key in outcome})
+            wirelog.record("reply", "orchestrator", sender, {key: outcome[key] for key in ("reply", "error", "status", "applied", "matched", "link") if key in outcome})
             with self._chat_lock:
                 try:
-                    if chat.turn is turn:
-                        if outcome.get("session") and not name:  # a matched agent's session is its own, never the chat's
+                    if chat.turn is turn and "link" in outcome:
+                        chat.turns -= 1  # handed over, the session ran no turn: the number is its next turn's
+                        self._bump()
+                    elif chat.turn is turn:
+                        if outcome.get("session"):
                             chat.session, chat.session_connector = outcome["session"], turn.connector
                         role = "ai" if "error" not in outcome else "stopped" if turn.stopped else "error"
-                        if name and role == "ai":  # the matched exchange heads the next message the chat's session reads
-                            chat.reports = [*reports, *chat.reports, matching.matched_report(name, asked, told(outcome))]
                         chat.log.append({"role": role, "text": outcome.get("error", outcome.get("reply")), **({"matched": name} if name else {}),
                                          **({"applied": outcome["applied"]} if outcome.get("applied") else {}),
                                          **({"turn": int(turn.id.rpartition(":")[2]), "time": time.time(), "steps": list(turn.steps)} if turn.steps else {})})
-                        self._mirror(turn, chat.uid)
-                        if role == "ai" and not name:  # an off-context agent's turn is never pruned
+                        if role == "ai" and not chat.agent:  # an off-context agent's turn is never pruned
                             self._prune_turn(chat, turn, outcome)
                         self._bump()
                 finally:
                     turn.finish(outcome)
                     if chat.turn is turn:
-                        waiting, chat.queue = chat.queue, []
+                        waiting = list(chat.queue)  # left queued until the next turn logs them, so every read shows them somewhere
             if waiting:  # what the user queued and the turn did not take goes now, as the next turn of the same session
-                try:
-                    self.start_turn({**chat.setup, "uid": chat.uid, "text": "\n\n".join(m["text"] for m in waiting), "queued": [m["text"] for m in waiting]})
-                except ApiError as err:
-                    self._queued_refused(chat, [m["text"] for m in waiting], err)
+                self._resend(chat, waiting)
 
         turn.thread = threading.Thread(target=run, daemon=True)
         turn.thread.start()
         return {"turn": turn.id, "chat": started}
 
-    def _mirror(self, turn, anchor):
-        """The report of every subagent the connector ran on an item -- not the anchor, not a delegated child -- as an agent message of
-        that item's chat, its transcript as the message's steps."""
-        delegated = {child.id.rpartition(":")[0] for child in turn.children}
-        reported = [step for step in agent_steps(turn.steps, delegated) if step.get("uid") not in (None, anchor) and step.get("report") is not None]
-        items = self._load() if reported else {}
-        for step in reported:
-            if step["uid"] in items:
-                self._chat(step["uid"]).log.append({"role": "ai", "agent": turn.id, "prompt": step.get("prompt") or "", "text": step["report"],
-                                                    "steps": list(step.get("steps") or ())})
+    def _resend(self, chat, waiting):
+        """Send the messages `waiting` still in the session's queue as its next turn, messages of their own sent together, the agent calls
+        awaiting them told the turn that took them; a refusal takes them out of the queue and keeps them in the log under its error."""
+        texts = [m["text"] for m in waiting]
+        try:
+            started = self.start_turn({**chat.setup, "text": "\n\n".join(texts)}, chat=chat, waiting=waiting)
+            if started.get("withdrawn"):
+                return
+            taker = chat.turn if chat.turn is not None and chat.turn.id == started.get("turn") else None
+            self._taken(chat, waiting, taker, error=None if taker else "the message was queued again, under a blocking alert")
+        except ApiError as err:
+            with self._chat_lock:
+                texts = [m["text"] for m in waiting if any(m is q for q in chat.queue)] if "chat" not in err.extra else texts
+                chat.queue = [q for q in chat.queue if not any(q is m for m in waiting)]
+            self._taken(chat, waiting, error=str(err))
+            self._queued_refused(chat, texts, err)
+
+    def start_agent(self, name, data):
+        """Begin an off-context session of the agent `name` from the session `data` addresses -- `session`, else the live one of the item `uid`
+        -- as the page's commit action does: `text` is its first message and its first turn starts at once, the session it is started from
+        keeping the link line and covering the agent's lists. -> `{"turn": …, "chat": the off-context session, "session": its address,
+        "from": the session it was started from}`."""
+        agent, _ = self.agent_of(name)
+        text, uid = str(data.get("text") or ""), str(data.get("uid") or "")
+        if synthetic.is_verdict(agent):
+            raise ApiError(400, f"the agent {name} is a verdict agent: the harness runs it, never a chat")
+        if not text.strip():
+            raise ApiError(400, f"the request for the agent {name} is its first message: the text is empty")
+        if not data.get("session") and uid not in self._load():
+            raise ApiError(404, f"unknown UID '{uid}'")
+        with self._chat_lock:
+            if self.engine["restarting"]:
+                raise ApiError(503, RESTARTING)
+            source = self._numbered(self._session(str(data["session"])) if data.get("session") else self._chat(uid))
+            source.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
+            if source.started is None:
+                source.started = time.time()
+            off = self._off(name, "user", source)
+            source.log.append(link_line(off))
+            modes = list(source.setup.get("modes") or ())
+            self._bump()
+        started = self.start_turn({"text": text, "modes": modes, "cover": True}, chat=off)
+        with self._chat_lock:
+            return {**started, "session": off.address, "from": {**source.snapshot(), **self.chat_state(source)}}
+
+    def _hand_over(self, chat, name, text, modes, heads, stated, reports):
+        """Hand the message `text` the session `chat` logged for its turn to the off-context agent `name` (ORCHESTRATOR-MATCH): it leaves the
+        log with the notices `heads` heading it -- the statement `stated` and the unreported `reports` standing again for the session's next
+        turn -- and is the first message of a new session of the agent, whose first turn starts at once under the permissions `modes`; `chat`
+        keeps the link line naming the agent and that session. -> its address."""
+        with self._chat_lock:
+            off = self._off(name, "user", chat)
+            at = next((index for index in reversed(range(len(chat.log))) if chat.log[index]["role"] == "user" and chat.log[index]["text"] == text), None)
+            if at is not None:
+                del chat.log[at]
+            chat.log[:] = [m for m in chat.log if not any(m is head for head in heads)]
+            chat.statement, chat.reports = stated, [*reports, *chat.reports]
+            chat.log.append(link_line(off))
+            self._bump()
+        self.start_turn({"text": text, "modes": modes}, chat=off)
+        return off.address
 
     def _rename(self, items, anchor, call, turn):
-        """Apply a rename call, refused while the item's chat runs a turn other than `turn`; the item's chat and its latest turn follow
-        it to the new UID. -> the line reporting it."""
-        uid = synthetic.call_target(anchor, call)
+        """Apply a rename call, refused while a session of the item runs a turn other than `turn`; the item's sessions follow it to the new
+        UID, their addresses and latest turns renamed with it and with them what names them: the origin of a session one of their turns
+        began, the source and anchor of an off-context one. -> the line reporting it."""
+        uid, new = synthetic.call_target(anchor, call), call["new_uid"]
         with self._chat_lock:
-            chat = self.chats.get(uid)
-            if chat and chat.running and chat.turn is not turn:
-                raise ApiError(409, f"a turn of {uid} is running ({chat.turn.id})")
+            busy = next((chat for chat in self.chats.values() if chat.uid == uid and chat.running and chat.turn is not turn), None)
+            if busy:
+                raise ApiError(409, f"a turn of {uid} is running ({busy.turn.id})")
             line = _call(lambda: synthetic.apply_call(items, anchor, call, syngate_dir=self.syngate_dir))
-            def follow():  # in this order the chat is found under one UID or the other at every moment: a running turn's entry is never lost
-                self.chats[call["new_uid"]] = chat
-                chat.uid = call["new_uid"]
-                self.chats.pop(uid)
-                if chat.turn:
-                    chat.turn.id = f"{chat.uid}:{chat.turn.id.rpartition(':')[2]}"
-            self.wire.rename(uid, call["new_uid"], then=follow if chat else None)  # the wire log moves with its chat, a running turn's entries after it
-            if chat:
+            moved = [chat for chat in self._sessions() if chat.uid == uid]
+
+            def follow():  # in this order a session is found under one address or the other at every moment: a running turn's entry is never lost
+                for chat in moved:
+                    old = chat.address
+                    if chat.number is not None:
+                        self.chats[f"{new}/{chat.number}"] = chat
+                    chat.uid = new
+                    if chat.number is not None:
+                        self.chats.pop(old)
+                    if chat.turn:
+                        chat.turn.id = f"{chat.address}:{chat.turn.id.rpartition(':')[2]}"
+                for held in (self.live, self.counters):
+                    if uid in held:
+                        held[new] = held.pop(uid)
+                for chat in self._sessions():
+                    if chat.origin.startswith(f"{uid}/"):
+                        chat.origin = f"{new}/{chat.origin.partition('/')[2]}"
+                    if chat.source and chat.source.startswith(f"{uid}/"):
+                        chat.source = f"{new}/{chat.source.partition('/')[2]}"
+                    if chat.anchor == uid:
+                        chat.anchor = new
+
+            self.wire.rename(uid, new, then=follow)  # the wire logs move with their sessions, a running turn's entries after them
+            if moved:
                 self._bump()
             return line
 
@@ -1740,23 +2024,19 @@ class AssassinApp:
         """Every role answers again: the chats a blocking alert stood over without a turn are unblocked, each sending the messages queued
         under the alert by themselves, as one turn."""
         with self._chat_lock:
-            freed = [chat for chat in self.chats.values() if not chat.running and chat.asked is not None]
+            freed = [chat for chat in self._sessions() if not chat.running and chat.asked is not None]
             sends = []
             for chat in freed:
                 chat.asked = None
                 if chat.queue:
-                    sends.append((chat, [m["text"] for m in chat.queue]))
-                    chat.queue = []
+                    sends.append((chat, list(chat.queue)))  # left queued until the turn logs them
             if freed:
                 self._bump()
-        for chat, texts in sends:
-            try:
-                self.start_turn({**chat.setup, "uid": chat.uid, "text": "\n\n".join(texts), "queued": texts})
-            except ApiError as err:
-                self._queued_refused(chat, texts, err)
+        for chat, waiting in sends:
+            self._resend(chat, waiting)
 
     def _turn(self, key):
-        """The turn `<UID>:<n>` addresses: the latest of its item's chat, readable until the next one starts."""
+        """The turn `<session>:<n>` addresses: the latest of its session, readable until the next one starts."""
         chat = self.chats.get(key.rpartition(":")[0])
         turn = chat.turn if chat else None
         if turn is None or turn.id != key:
@@ -1778,6 +2058,7 @@ class AssassinApp:
             with self._chat_lock:
                 chat = self.chats.get(key.rpartition(":")[0])
                 if chat and chat.queue:
+                    self._taken(chat, chat.queue, error="the turn of the session was stopped")
                     unqueued, chat.queue = [m["text"] for m in chat.queue], []
                     self._bump()
         with turn.cond:
@@ -1800,7 +2081,7 @@ class AssassinApp:
     def chat(self, data, turn=None):
         """One exchange anchored at `uid`: the item's seed context plus the user's text go to the chosen connector.
         A plain answer comes back as the reply; an answer of tool calls is applied to the tree -- its test calls joined
-        into one awaited run through the page's runner after the rest, its agent calls then run as parallel turns of their items' chats
+        into one awaited run through the page's runner after the rest, its agent calls then run in parallel, each a session of its own
         -- and the results of every call, the changing ones included, go back into the same session for the next answer, until a text answer ends the turn.
         A refused call ends its batch and goes back the same way, with the results of the calls applied before it, for the next
         answer to correct it or to explain. The reply is the AI's own text alone: what was applied, ran or was reported is in the steps,
@@ -1844,6 +2125,7 @@ class AssassinApp:
                 waiting = chat.queue if chat and chat.turn is turn else []
                 if waiting:
                     chat.queue = []
+                    self._taken(chat, waiting, turn)
             for message in waiting:
                 wirelog.record("message", "user", "orchestrator", {"text": message["text"], "queued": True})
                 turn.add_step({"kind": "user", "text": message["text"], "at": turn.elapsed()})
@@ -1999,7 +2281,8 @@ class AssassinApp:
                 if synthetic.is_log(call):
                     label = loglib.label(call)
                     try:
-                        results.append(self._log(uid, call))
+                        asking = turn.chat if turn is not None and turn.chat is not None else self.live.get(uid)
+                        results.append(self._log(self._address(asking) if asking is not None else None, call))
                     except ApiError as err:
                         refusal, refused = denied(label, err), call
                         break
@@ -2096,13 +2379,11 @@ class AssassinApp:
             if delegations and refusal is None:
                 batch_step(results, payload, inputs, final=False)
                 reported = len(results)
-                delegated = self._delegate(items, uid, data, delegations, turn, results, change)
+                delegated = self._delegate(items, uid, data, delegations, turn, results, change, inputs)
                 shown += results[reported:]
-                by_line = lambda line: next((call for call in delegations if line.startswith(f"- agent {named(call)}:") or line == f"agent {named(call)}"), None)
-                inputs += [by_line(line) for line in results[reported:]]
                 if delegated:
-                    err, line = delegated
-                    refusal, refused = denied(line, err), by_line(line)
+                    err, line, refused = delegated
+                    refusal = denied(line, err)
             if halted():
                 raise stopped(results, payload, shown, inputs)
             if refusal:
@@ -2165,8 +2446,9 @@ class AssassinApp:
         except (services.service_error, ValueError, synthetic.connection_error, synthetic.query_error):
             return None
 
-    def _cover(self, turn, name, modes):
-        """The `modes` of the starting chat once it covers the lists of the off-context agent `name`: every tool and skill its lists name offered by the
+    def _cover(self, turn, name, modes, chat=None):
+        """The `modes` of the starting chat -- that of `turn`, or the `chat` named where the turn at hand is the agent's own -- once it covers the
+        lists of the off-context agent `name`: every tool and skill its lists name offered by the
         library at hand, and every permission its tools need (`AGENT_TOOL_MODES`) on and available to the agent's route -- a permission the chat has
         off asked in the chat of the starting `turn` as the recommendation to switch it on, a granted one on for the chat from then on. An agent that
         names a verdict schema needs nothing. A tool, skill or permission the chat lacks, or one denied, is an `ApiError` forbidding the whole run."""
@@ -2181,7 +2463,7 @@ class AssassinApp:
                 raise ApiError(403, f"the agent {name} is forbidden here: its tools need {mode}, which this chat's connection does not offer")
             if mode in covered:
                 continue
-            granted = self._permit(turn, None, mode, {"tool": "agent"}, covered, shown, reason=f"the agent {name} needs it")
+            granted = self._permit(turn, None, mode, {"tool": "agent"}, covered, shown, reason=f"the agent {name} needs it", chat=chat)
             if granted is not True:
                 raise ApiError(403, f"the agent {name} is forbidden here: {granted or f'its tools need {mode}, which is off for this chat'}")
         if turn is not None:
@@ -2327,15 +2609,15 @@ class AssassinApp:
         except filelib.refused as err:
             raise ApiError(403, str(err)) from None
 
-    def _log(self, uid, call):
-        """Answer a log call of an answer from the record of every chat -- `uid` the chat the turn runs in -- the turns, the parts of a turn or the
-        search the call asks for, the text the user folded out and the results a security finding dropped left out of them. -> the line telling
-        them; a refusal is an `ApiError`."""
+    def _log(self, own, call):
+        """Answer a log call of an answer from the record of every chat session -- `own` the address of the session the turn runs in -- the turns,
+        the parts of a turn or the search the call asks for, the text the user folded out and the results a security finding dropped left out of
+        them. -> the line telling them; a refusal is an `ApiError`."""
         with self._chat_lock:
-            chats = {key: chat.turn_entries() for key, chat in self.chats.items()}
+            chats = {self._address(chat): {"uid": chat.uid, "turns": chat.turn_entries() if chat.number is not None else []} for chat in self._sessions()}
             folded = [text for chat in self.chats.values() for text in chat.folded_texts()]
         try:
-            text = loglib.read(chats, folded, call, uid)
+            text = loglib.read(chats, folded, call, own)
         except loglib.refused as err:
             raise ApiError(400, str(err)) from None
         return f"- {loglib.label(call)}:\n{text}"
@@ -2398,12 +2680,12 @@ class AssassinApp:
                 self._bump()
         return line, recommend.applied_line(rec), switch
 
-    def _permit(self, turn, agent, mode, call, modes, shown, reason=None):
+    def _permit(self, turn, agent, mode, call, modes, shown, reason=None, chat=None):
         """Settle the permission `mode` that alone refuses the `call` of `turn`: the call held, the external text the session took scanned first,
         then the recommendation to switch `mode` on applied at once or asked through the chat's behaviour -- a denied one kept against asking it
         again in the conversation. Granted, the mode joins the turn's `modes` and the chat's setup, an applied one leaving its line in `shown`.
         -> True for the call to be applied, the scan's refusal, or None for the call's own refusal: no turn to hold, an off-context agent, a denial."""
-        chat = self.chats.get(turn.id.rpartition(":")[0]) if turn is not None and agent is None else None
+        chat = chat or (self.chats.get(turn.id.rpartition(":")[0]) if turn is not None and agent is None else None)  # a `chat` given is the one asked and granted
         rec = recommend.permission_recommendation(mode, reason or f"the {call['tool']} call of this turn needs it")
         if chat is None or recommend.is_denied(chat.denied, rec):
             wirelog.record("decision", "orchestrator", "orchestrator", {"permission": mode, "granted": False, "denied before": chat is not None})
@@ -2535,148 +2817,194 @@ class AssassinApp:
             if turn:
                 turn.add_step(step)
 
-    def _delegate(self, items, anchor, data, calls, turn, results, change=None):
-        """Every agent call of a batch as a turn of its item's chat with the call's prompt -- the standing instruction to carry out the
-        item's statement without one, a prompt past `DELEGATION_PROMPT_LIMIT` refused -- in the setup of `data` the call may override,
-        all running in parallel and awaited -- a stop of the parent `turn` starts none more and stops the running ones. Each child's
-        report -- its closing text and cumulative change (`delegation_report`), the latter joining the parent's `change` --
-        joins `results` and its transcript the parent's steps as an agent step; a call marked `background` is answered at once
-        instead and not awaited -- see `_watch`; a child switches a harness mode -- `tree`, `websurf` -- on only when the parent has it;
-        -> (error, line) of the call refused, which starts none after it."""
-        started, refusal = [], None
+    def _delegate(self, items, anchor, data, calls, turn, results, change=None, inputs=None):
+        """Every agent call of a batch (SYNTHETIC-TOOL-AGENT), each on a session of its own: one naming an item begins a new session of it
+        (`_delegated`), one naming an agent of the library an off-context session of that agent (`_named`), and one naming by `session` a
+        session the calling session began tells its status or sends it the prompt as its next message (`_addressed`). The sessions run in
+        parallel and are awaited -- a stop of the parent `turn` starts none more and stops the running ones -- each answered with its
+        delegation report naming the session, its cumulative change joining the parent's `change`, and told in the parent's steps by an
+        agent step naming the session, never by its steps; a call marked `background` is answered at once instead and not awaited -- see
+        `_watch`. Every line joining `results` joins its call to `inputs`. -> (error, line, call) of the call refused, which starts none
+        after it."""
+        awaited, refusal = [], None
+        own = turn.chat if turn is not None else None
         withheld = [mode for mode in HARNESS_MODES if mode not in (data.get("modes") or ())]
-        offs = []
+
+        def answer(line, call):
+            results.append(line)
+            if inputs is not None:
+                inputs.append(call)
+
         for call in calls:
-            if call.get("name"):
-                try:
-                    if turn and turn.stopped:
-                        raise ApiError(409, "turn stopped")
-                    off = self._off_context(anchor, call, data, turn, results)
-                except ApiError as err:
-                    refusal = (err, f"agent {call['name']}")
-                    break
-                if off:
-                    offs.append(off)
-                continue
-            child = synthetic.call_target(anchor, call)
-            setup = {**{key: data[key] for key in SETUP_KEYS if key in data}, **{key: call[key] for key in ("model", "effort", "modes") if key in call},
-                     **({"connector": call["connection"]} if isinstance(call.get("connection"), str) else {})}
-            own = setup["modes"] if "modes" in setup else self.chats[child].setup.get("modes") if child in self.chats else ()
-            if "tree" in withheld or set(own or ()) & set(withheld):
-                setup["modes"] = [mode for mode in own or () if mode not in withheld]
-            prompt = call.get("prompt") if isinstance(call.get("prompt"), str) and call["prompt"].strip() else synthetic.DELEGATION_TEXT.format(uid=child)
+            prompt = call["prompt"] if isinstance(call.get("prompt"), str) and call["prompt"].strip() else None
+            label = f"agent {call['session'] if call.get('session') else call['name'] if call.get('name') else synthetic.call_target(anchor, call)}"
             try:
                 if turn and turn.stopped:
                     raise ApiError(409, "turn stopped")
-                if len(prompt) > DELEGATION_PROMPT_LIMIT and "prompt" in call:
-                    raise ApiError(400, DELEGATION_RESTATED)
-                if child == anchor:
-                    raise ApiError(409, "the anchored item runs this turn — delegate to another item or do the work in this turn")
-                if child not in items:
-                    raise ApiError(404, f"unknown UID '{child}'")
-                if "connection" in call:  # the subagent's setup is a pair of the models listing
-                    self._recommend({"connection": setup["connector"], "model": str(setup.get("model") or ""), "effort": call.get("effort"), "reason": "subagent setup"}, None, None)
-                key = self.start_turn({**setup, "uid": child, "text": prompt, "agent": turn.id if turn else anchor}, parent=turn)["turn"]
+                if call.get("session"):
+                    chat, taker, text, status = self._addressed(own, call, prompt, turn)
+                elif call.get("name"):
+                    chat, taker, text, status = self._named(own, anchor, call, prompt, data, turn)
+                else:
+                    chat, taker, text, status = self._delegated(items, own, anchor, call, prompt, data, turn, withheld)
             except ApiError as err:
-                refusal = (err, f"agent {child}")
+                refusal = (err, label, call)
                 break
-            step, shift, run = {"kind": "agent", "uid": child, "prompt": prompt, "report": None, "steps": [], "at": 0}, turn.elapsed() if turn else 0, self._turn(key)
-            if call.get("background"):
-                step["report"] = f"started in the background (turn {key})"
-                results.append(f"- agent {child}: {step['report']}")
-                self._watch(self._chat(anchor), run)
+            who, shift = chat.uid or chat.agent, turn.elapsed() if turn else 0
+            step = {"kind": "agent", "uid": chat.uid, **({"name": chat.agent} if chat.agent else {}), "session": chat.address, "prompt": text, "report": None, "at": 0}
+            if status is not None:  # a status, told at once
+                step["report"] = status
+                answer(f"- agent {who} (session {chat.address}): {status}", call)
+            elif call.get("background"):
+                step["report"] = f"started in the background (session {chat.address})"
+                answer(f"- agent {who}: {step['report']}", call)
+                with self._chat_lock:
+                    parent = own or self._chat(anchor)
+                self._watch(parent, chat, taker)
             else:
-                started.append((run, step, shift))
+                awaited.append((chat, taker, step, shift, call))
             if turn:
                 turn.add_step(step, shift)
-                turn.children.append(run)
-                if turn.stopped:
-                    self.stop_turn(key)
-        for child, step, shift in started:
-            outcome = child.snapshot(wait=None)
-            step.update(report=outcome.get("reply", outcome.get("error")), steps=outcome.get("steps", []))
-            if turn:
-                turn.add_step(step, shift)
-            if change is not None:
-                change.merge(outcome.get("changed"))
-            results.append(f"- agent {step['uid']}: {delegation_report(outcome)}")
-        for thread, box, step, shift in offs:
-            while thread.is_alive():
-                thread.join(0.2)
-                if turn and turn.stopped:
-                    box["turn"].stopped = True
-            outcome = box["outcome"]
-            step.update(report=outcome.get("reply", outcome.get("error")), steps=list(box["turn"].steps))
+                if isinstance(taker, Turn):
+                    turn.children.append(taker)
+                    if turn.stopped:
+                        self.stop_turn(taker.id)
+        for chat, taker, step, shift, call in awaited:
+            try:
+                run = self._taker(taker, turn)
+                if turn and run not in turn.children:
+                    turn.children.append(run)
+                    if turn.stopped:
+                        self.stop_turn(run.id)
+                outcome = run.snapshot(wait=None)
+            except ApiError as err:
+                outcome = {"error": str(err)}
+            step["report"] = outcome.get("reply", outcome.get("error"))
             if turn:
                 turn.add_step(step, shift)
             if change is not None:
                 change.merge(outcome.get("changed"))
-            results.append(f"- agent {step['name']}: {told(outcome)}")
+            answer(f"- agent {chat.uid or chat.agent} (session {chat.address}): {delegation_report(outcome)}", call)
         return refusal
 
-    def _off_context(self, anchor, call, data, turn, results):
-        """Start the off-context agent a named agent call names, its prompt the request, as an exchange of the anchored chat above the agent's
-        prompt alone on its route, with the permissions of `data` -- on a thread, under a turn of its own the parent's stop stops.
-        -> (thread, box of its turn and outcome, its agent step, shift) to await; None for a `background` call, answered at once in
-        `results`, its report joining the anchored chat when it ends."""
+    def _delegated(self, items, own, anchor, call, prompt, data, turn, withheld):
+        """Begin the new session of its item an agent call naming one delegates to (AI_CHAT-SESSION-DELEGATED), begun by the calling `turn`
+        of the session `own`, and start its first turn with the call's `prompt` -- the standing instruction to carry out the item's
+        statement without one, a prompt past `DELEGATION_PROMPT_LIMIT` refused -- in the setup of `data` the call may override, a harness mode
+        -- `tree`, `websurf` -- on only when the parent has it; the item's live session and its others are untouched, and only the calling
+        session's own item is refused. -> (session, its first turn, its first message, None)."""
+        child = synthetic.call_target(anchor, call)
+        setup = {**{key: data[key] for key in SETUP_KEYS if key in data}, **{key: call[key] for key in ("model", "effort", "modes") if key in call},
+                 **({"connector": call["connection"]} if isinstance(call.get("connection"), str) else {})}
+        modes = setup.get("modes") or ()
+        if "tree" in withheld or set(modes) & set(withheld):
+            setup["modes"] = [mode for mode in modes if mode not in withheld]
+        if prompt is not None and len(prompt) > DELEGATION_PROMPT_LIMIT:
+            raise ApiError(400, DELEGATION_RESTATED)
+        if child == (own.uid if own is not None else anchor):
+            raise ApiError(409, "the anchored item runs this turn — delegate to another item or do the work in this turn")
+        if child not in items:
+            raise ApiError(404, f"unknown UID '{child}'")
+        if "connection" in call:  # the subagent's setup is a pair of the models listing
+            self._recommend({"connection": setup["connector"], "model": str(setup.get("model") or ""), "effort": call.get("effort"), "reason": "subagent setup"}, None, None)
+        text = prompt or synthetic.DELEGATION_TEXT.format(uid=child)
+        with self._chat_lock:
+            chat = self._begun(child, turn.id if turn else "user")
+        try:
+            key = self.start_turn({**setup, "text": text, "agent": turn.id if turn else anchor}, parent=turn, chat=chat)["turn"]
+        except ApiError:
+            with self._chat_lock:
+                if not chat.log:  # refused ahead of its first message: no session was begun
+                    self.chats.pop(chat.address, None)
+            raise
+        return chat, self._turn(key), text, None
+
+    def _named(self, own, anchor, call, prompt, data, turn):
+        """Begin the off-context session a named agent call runs (SYNTHETIC-TOOL-AGENT-NAMED), started from the calling session `own`, which
+        covers the agent's lists before any turn of the agent starts, and start its first turn with the call's `prompt`, the request.
+        -> (session, its first turn, the request, None)."""
         name = str(call["name"])
-        prompt = call.get("prompt") if isinstance(call.get("prompt"), str) else ""
-        if not prompt.strip():
+        if prompt is None:
             raise ApiError(400, f"a named agent call carries the request for the agent {name} as its prompt")
-        agent, route = self.agent_of(name)
+        agent, _ = self.agent_of(name)
         if synthetic.is_verdict(agent):
             raise ApiError(400, f"the agent {name} is a verdict agent: the harness runs it, never an agent call")
         covered = self._cover(turn, name, list(data.get("modes") or ()))  # before any turn of the agent starts: a denial forbids the whole run
-        child, box = Turn(f"{anchor}:{name}", route["connection"], self._notify, parent=turn), {}
-        box["turn"] = child
-        exchange = {"uid": anchor, "text": prompt, "modes": covered}
-
-        def run():
-            try:
-                box["outcome"] = self.run_agent(name, exchange, child)
-            except ApiError as err:
-                box["outcome"] = {"error": str(err), "status": err.status}
-            except Exception as err:
-                box["outcome"] = {"error": INTERRUPTED.format(error=f"{type(err).__name__}: {err}"), "status": 500}
-                wirelog.failure(f"agent {name}", box["outcome"]["error"])
-
-        thread = threading.Thread(target=wirelog.carry(run), daemon=True)  # its exchanges join the starting turn's by its address
-        thread.start()
-        step, shift = {"kind": "agent", "uid": None, "name": name, "prompt": prompt, "report": None, "steps": [], "at": 0}, turn.elapsed() if turn else 0
-        if turn:
-            turn.add_step(step, shift)
-        if not call.get("background"):
-            return thread, box, step, shift
-        step["report"] = "started in the background"
-        results.append(f"- agent {name}: {step['report']}")
-        parent = self._chat(anchor)
-
-        def report():
-            thread.join()
-            outcome = box["outcome"]
-            with self._chat_lock:
-                parent.log.append({"role": "ai", "agent_report": name, "text": outcome.get("reply", outcome.get("error")), "steps": list(child.steps)})
-                parent.reports.append(f"Report of the background agent {name}:\n{told(outcome)}\n\n")
-                self._bump()
-
-        threading.Thread(target=report, daemon=True).start()
-        return None
-
-    def _watch(self, parent, child):
-        """Let the `parent` chat go on without the running `child` turn: when the child ends, its report joins the parent's log as an
-        agent report message -- its transcript as the message's steps -- and waits in the chat's unreported reports to head the next
-        message sent to the model."""
         with self._chat_lock:
-            parent.background.append(child)
-            self._bump(settled=False)
+            chat = self._off(name, turn.id if turn else "user", own or self._chat(anchor))
+        key = self.start_turn({"text": prompt, "modes": covered, "agent": turn.id if turn else anchor}, parent=turn, chat=chat)["turn"]
+        return chat, self._turn(key), prompt, None
+
+    def _addressed(self, own, call, prompt, turn):
+        """What an agent call naming a session by its address gets of it -- a session the calling session `own` began, any other refused:
+        with a `prompt`, the prompt sent as its next message (SYNTHETIC-TOOL-AGENT-MESSAGE) -- its next turn where none runs, else a message
+        queued into the running one, whose box tells the turn that takes it; without one, its status (SYNTHETIC-TOOL-AGENT-STATUS), or the
+        turn it runs where the call asks to `wait` for it. -> (session, the turn or box to await or None, the message, the status or None)."""
+        address = str(call["session"]).strip().removeprefix("@")
+        with self._chat_lock:
+            chat = self.chats.get(address)
+            if chat is None or own is None or chat is own or chat.origin.rpartition(":")[0] != own.address:
+                raise ApiError(403, f"{address} is no session this session began")
+            if prompt is None:
+                if call.get("wait") and chat.running:
+                    return chat, chat.turn, "", None
+                return chat, None, "", self._status(chat)
+            if chat.uid is not None and len(prompt) > DELEGATION_PROMPT_LIMIT:
+                raise ApiError(400, DELEGATION_RESTATED)
+            if chat.running:
+                entry = {"text": prompt, "agent": turn.id if turn else own.address}
+                box = chat.takers[id(entry)] = {"event": threading.Event(), "turn": None, "error": None, "entry": entry}
+                chat.queue.append(entry)
+                self._bump()
+                return chat, box, prompt, None
+        key = self.start_turn({"text": prompt, "agent": turn.id if turn else own.address}, parent=turn, chat=chat)["turn"]
+        return chat, self._turn(key), prompt, None
+
+    def _status(self, chat):
+        """The status of a session as an agent call reads it: its state, its turn count and the reply of its last ended turn; under the chats lock."""
+        state = self.chat_state(chat)
+        last = next((m for m in reversed(chat.log) if m["role"] in ("ai", "error", "stopped") and not m.get("agent_report")), None)
+        told_state = state["state"] + (f" — {state['asked']}" if state.get("asked") else "")
+        return f"{told_state}, {loglib.plural(chat.turns, 'turn')}" + (f"\nlast reply: {last['text']}" if last else "")
+
+    @staticmethod
+    def _taker(taker, turn=None):
+        """The turn an agent call awaits: `taker` itself, or the turn that takes the queued message its box stands for -- awaited, a stop of
+        the awaiting `turn` ending the wait; a message withdrawn meanwhile is an `ApiError`."""
+        if isinstance(taker, Turn):
+            return taker
+        while not taker["event"].wait(0.2):
+            if turn is not None and turn.stopped:
+                raise ApiError(409, "turn stopped")
+        if taker["turn"] is None:
+            raise ApiError(409, taker["error"] or "the message was not taken")
+        return taker["turn"]
+
+    def _watch(self, parent, chat, taker):
+        """Let the `parent` session go on without the turn of the session `chat` a background agent call awaits -- `taker`, that turn or the
+        box of the message queued for it: when the turn ends, its report joins the parent's log as an agent report message linking the
+        session, without its transcript, and waits in the parent's unreported reports to head the next message sent to the model."""
+        if isinstance(taker, Turn):
+            with self._chat_lock:
+                parent.background.append(taker)
+                self._bump(settled=False)
 
         def report():
-            outcome = child.snapshot(wait=None)
-            uid, text = child.id.rpartition(":")[0], outcome.get("reply", outcome.get("error"))
+            try:
+                child = self._taker(taker)
+                if not isinstance(taker, Turn):
+                    with self._chat_lock:
+                        parent.background.append(child)
+                        self._bump(settled=False)
+                outcome = child.snapshot(wait=None)
+            except ApiError as err:
+                child, outcome = None, {"error": str(err)}
+            who = f"@{chat.uid}" if chat.uid else chat.agent
             with self._chat_lock:
-                parent.background.remove(child)
-                parent.log.append({"role": "ai", "agent_report": uid, "text": text, "steps": list(child.steps)})
-                parent.reports.append(f"Report of the background subagent @{uid}:\n{delegation_report(outcome)}\n\n")
+                if child in parent.background:
+                    parent.background.remove(child)
+                parent.log.append({"role": "ai", "agent_report": chat.uid or chat.agent, "session": chat.address, "text": outcome.get("reply", outcome.get("error"))})
+                parent.reports.append(f"Report of the background subagent {who} (session {chat.address}):\n{delegation_report(outcome)}\n\n")
                 self._bump()
 
         threading.Thread(target=report, daemon=True).start()
@@ -2782,7 +3110,7 @@ class AssassinApp:
 
     def _setup(self, uid):
         """The setup of a turn the harness starts in `uid`'s chat: the chat's own, else the first connector's default one."""
-        chat, connectors = self.chats.get(uid), self.sync_connections()
+        chat, connectors = self.live.get(uid), self.sync_connections()
         if chat and chat.setup.get("connector") in connectors:
             return dict(chat.setup)
         return self.chat_defaults()
@@ -2799,8 +3127,9 @@ class AssassinApp:
     # -- wire log -------------------------------------------------------------
 
     def wire_entries(self, uid, after=0, wait=0):
-        """{entries, last}: the wire log entries of the chat `uid` numbered past `after`, in order, blob payloads as references -- awaited up to
-        `wait` seconds while there are none yet -- and the number of its last entry, 0 for a chat without a log."""
+        """{entries, last}: the wire log entries of the session `uid` addresses -- an item's legacy log as `<UID>/legacy` -- numbered past `after`,
+        in order, blob payloads as references -- awaited up to `wait` seconds while there are none yet -- and the number of its last entry, 0
+        for a session without a log."""
         found = []
 
         def fresh():
@@ -3057,6 +3386,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 since = query.get("since")
                 self._json(200, self.app.chats_snapshot(_number(since[0], "since", int) if since else None,
                                                         min(_number((query.get("wait") or ["0"])[0], "wait"), 30)))
+            elif (match := re.fullmatch(rf"/api/chat/({ADDRESS})", path)):
+                self._json(200, self.app.chat_snapshot(match.group(1)))
             elif path == "/api/services":
                 self._json(200, self.app.services_state())
             elif (match := re.fullmatch(WIRE_BLOB_ROUTE, path)) or path.startswith("/api/wire/blob/"):
@@ -3104,7 +3435,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 self._json(200, self.app.start_run(payload))
             elif path == "/api/chat":
                 self._json(200, self.app.chat(payload))
-            elif (match := re.fullmatch(r"/api/chat/([A-Za-z0-9_\-]+)", path)):
+            elif (match := re.fullmatch(CHAT_ROUTE, path)):
                 self._json(200, self.app.update_chat(match.group(1), payload))
             elif path == "/api/turn":
                 self._json(200, self.app.start_turn(payload))

@@ -191,8 +191,8 @@ def test_the_delegation_skill_is_a_default_skill_handing_a_change_to_the_best_fi
     shipped = synthetic.PROMPTS[synthetic.DEFAULT_PROMPT]
     assert skill.text in shipped and synthetic.LIBRARY["agent"].kind == "tool" and synthetic.LIBRARY["agent"].text in shipped
     for phrase in ("change of the project", "fits it best", "the anchored item, the items of its seed context and those the exchange names by `@UID`",
-                   "asking for no change stays in the anchored chat", "already states", "becomes a new item first", "`add`", "UID semantic",
-                   '{"tool": "agent"', "own chat and context", "Only when the fit is the anchored item itself",
+                   "asking for no change stays in this session", "already states", "becomes a new item first", "`add`", "UID semantic",
+                   '{"tool": "agent"', "a new session of that item, in its own context", "Only when the fit is the anchored item itself",
                    "with children", "`query`", "separable", "stays with you", "evidence to review", "[turn closed by the harness",
                    "Never send the same prompt again"):
         assert phrase in skill.text
@@ -534,13 +534,13 @@ def test_the_results_of_every_call_go_back_into_the_session_until_a_text_answer_
                                                                   {"kind": "text", "text": "Done."}))}
     result = ask(scripted)
     assert [session for _, session in scripted.prompts] == [None, "session-1", "session-2", None, "session-3"]
-    assert scripted.prompts[3][0] == "Check it." and scripted.prompts[4][0] == synthetic.RESULTS_PREAMBLE + "- agent LEAF-002: Checked."
+    assert scripted.prompts[3][0] == "Check it." and scripted.prompts[4][0] == synthetic.RESULTS_PREAMBLE + "- agent LEAF-002 (session LEAF-002/1): Checked."
     assert scripted.prompts[0][0] == "Add a second leaf."
     for prompt, children in ((scripted.prompts[1][0], ["LEAF-001"]), (scripted.prompts[2][0], ["LEAF-001", "LEAF-002"])):
         assert prompt.startswith(synthetic.RESULTS_PREAMBLE) and json.loads(prompt.split("- ROOT: ", 1)[1])["children"] == children
     assert scripted.prompts[2][0].split("\n")[1] == "- added LEAF-002 under ROOT"
     assert result["session"] == "session-5" and result["calls"] == [query, add, query, agent]
-    assert (result["applied"], result["reply"]) == (["- added LEAF-002 under ROOT", "- agent LEAF-002: Checked."], "Done.")  # what was read stays out of the reply
+    assert (result["applied"], result["reply"]) == (["- added LEAF-002 under ROOT", "- agent LEAF-002 (session LEAF-002/1): Checked."], "Done.")  # what was read stays out of the reply
 
     app.connectors = {"scripted": (changing := ScriptedConnection(calls(dict(add, uid="LEAF-003")), {"kind": "text", "text": "Added."}))}
     result = ask(changing)  # an answer of changing calls alone does not end the turn: its results go back too
@@ -683,22 +683,22 @@ def test_a_stop_closes_the_turns_gate_so_no_call_run_or_delegation_is_applied_pa
     connection.release.set()
     outcome = app.turn_snapshot(turn, wait=5)
     assert connection.halted is True and (outcome["status"], outcome["error"]) == (409, "turn stopped")
-    assert "LEAF-002" not in app._load() and app.jobs.current is None and "LEAF-001" not in app.chats
-    assert len(connection.prompts) == 1 and app.chats_snapshot()["chats"]["ROOT"]["log"][-1] == {"role": "stopped", "text": "turn stopped"}
+    assert "LEAF-002" not in app._load() and app.jobs.current is None and "LEAF-001/1" not in app.chats
+    assert len(connection.prompts) == 1 and app.chats_snapshot()["chats"]["ROOT/1"]["log"][-1] == {"role": "stopped", "text": "turn stopped"}
 
     connection = HaltedConnection("Hold", {"kind": "calls", "calls": [{"tool": "agent", "uid": "LEAF-001", "prompt": "Hold"}]}, {"kind": "text", "text": "Never."})
     app.connectors = {"scripted": connection}
     parent = app.start_turn({**setup, "uid": "ROOT", "text": "Delegate."})["turn"]
-    assert _awaited(lambda: "LEAF-001" in app.chats and app.chats["LEAF-001"].running)
+    assert _awaited(lambda: "LEAF-001/1" in app.chats and app.chats["LEAF-001/1"].running)
     app.stop_turn(parent)
-    assert app.chats["LEAF-001"].turn.stopped
+    assert app.chats["LEAF-001/1"].turn.stopped
     connection.release.set()
     stopped = app.turn_snapshot(parent, wait=5)
-    assert (stopped["status"], stopped["applied"], stopped["error"]) == (409, ["- agent LEAF-001: turn stopped"], "turn stopped")
+    assert (stopped["status"], stopped["applied"], stopped["error"]) == (409, ["- agent LEAF-001 (session LEAF-001/1): turn stopped"], "turn stopped")
 
 
 @pytest.mark.syngate("SYNTHETIC-TOOL-AGENT")
-def test_the_agent_calls_of_a_batch_run_as_parallel_turns_of_their_items_chats_and_report_back_as_the_next_prompt(tmp_path, syngate_tree):
+def test_the_agent_calls_of_a_batch_run_in_parallel_each_a_new_session_of_its_item_and_report_back_as_the_next_prompt_naming_it(tmp_path, syngate_tree):
     syngate_dir, make_item = syngate_tree
     make_item(syngate_dir, "ROOT", "Root.\n", parents=())
     make_item(syngate_dir, "LEAF-001", "It shall leaf.\n", parents=("ROOT",), tests=None)
@@ -713,34 +713,38 @@ def test_the_agent_calls_of_a_batch_run_as_parallel_turns_of_their_items_chats_a
     started = app.start_turn({**setup, "uid": "ROOT", "text": "Split the work."})
     outcome = app.turn_snapshot(started["turn"], wait=10)
     chats = app.chats_snapshot()["chats"]
-    assert started["turn"] == "ROOT:1" and outcome["applied"] == ["- agent LEAF-001: did: Do the leaf", "- agent LEAF-002: did: Do the other"]
-    assert outcome["reply"] == "All done."
-    assert connection.prompts[1][0] == synthetic.RESULTS_PREAMBLE + "- agent LEAF-001: did: Do the leaf\n- agent LEAF-002: did: Do the other"
+    reports = ["- agent LEAF-001 (session LEAF-001/1): did: Do the leaf", "- agent LEAF-002 (session LEAF-002/1): did: Do the other"]
+    assert started["turn"] == "ROOT/1:1" and outcome["applied"] == reports and outcome["reply"] == "All done."
+    assert connection.prompts[1][0] == synthetic.RESULTS_PREAMBLE + "\n".join(reports)
     for child, prompt, model in (("LEAF-001", "Do the leaf", "model-b"), ("LEAF-002", "Do the other", "model-a")):
-        assert chats[child]["log"][0] == {"role": "user", "text": prompt, "agent": "ROOT:1"}
-        assert (chats[child]["log"][1]["text"], chats[child]["model"], chats[child]["session"]) == (f"did: {prompt}", model, f"session-{model}")
+        whole = app.chat_snapshot(f"{child}/1")  # a session of its own, begun by the calling turn, and not the item's live one
+        assert chats[f"{child}/1"]["filed"] and chats[f"{child}/1"]["origin"] == whole["origin"] == "ROOT/1:1" and child not in app.chats
+        assert whole["log"][0] == {"role": "user", "text": prompt, "agent": "ROOT/1:1"}
+        assert (whole["log"][1]["text"], whole["model"], whole["session"]) == (f"did: {prompt}", model, f"session-{model}")
     agents = [step for step in outcome["steps"] if step["kind"] == "agent"]
-    assert _without_at(agents) == [{"kind": "agent", "uid": child, "prompt": prompt, "report": f"did: {prompt}", "steps": [{"kind": "reasoning", "text": f"On it: {prompt}"}]}
+    assert _without_at(agents) == [{"kind": "agent", "uid": child, "session": f"{child}/1", "prompt": prompt, "report": f"did: {prompt}"}  # the link, never the steps
                                    for child, prompt in (("LEAF-001", "Do the leaf"), ("LEAF-002", "Do the other"))]
 
-    held = app.start_turn({**setup, "uid": "LEAF-001", "text": "Hold"})["turn"]
+    held = app.start_turn({**setup, "uid": "LEAF-001", "text": "Hold"})["turn"]  # the item's live session runs a turn: a busy item refuses nothing
     connection.prompts.clear()
-    connection.answers = [calls(dict(other, prompt="Hold"), leaf, {"tool": "agent", "uid": "@", "prompt": "Me"}), {"kind": "text", "text": "Noted."}]
+    connection.answers = [calls(dict(other, prompt="Hold"), dict(leaf, prompt="Hold"), {"tool": "agent", "uid": "@", "prompt": "Me"}), {"kind": "text", "text": "Noted."}]
     threading.Timer(0.3, connection.release.set).start()
     result = app.chat({**setup, "uid": "ROOT", "text": "Again."})
-    busy = f"- agent LEAF-002: Held.\n- agent LEAF-001 refused: a turn of LEAF-001 is running ({held})"
+    busy = ("- agent LEAF-002 (session LEAF-002/2): Held.\n- agent LEAF-001 (session LEAF-001/3): Held.\n"
+            "- agent ROOT refused: the anchored item runs this turn — delegate to another item or do the work in this turn")
     assert ("\n".join(result["applied"]), result["reply"]) == (busy, "Noted.") and connection.prompts[1][0] == synthetic.RESULTS_PREAMBLE + busy  # the refusal ends the batch and comes back
-    assert app.turn_snapshot(held, wait=5)["reply"] == "Held."
+    assert held == "LEAF-001/2:1" and app.turn_snapshot(held, wait=5)["reply"] == "Held."
+    assert [m["text"] for m in app.chats["LEAF-001"].log] == ["Hold", "Held."] and app.chats["LEAF-001"] is app.chats["LEAF-001/2"]  # the live session went on untouched
 
     connection.release.clear()
     app.connectors["scripted"].answers = [calls(dict(other, prompt="Hold"))]
     parent = app.start_turn({**setup, "uid": "ROOT", "text": "Once more."})["turn"]
-    assert _awaited(lambda: app.chats["LEAF-002"].running)
+    assert _awaited(lambda: "LEAF-002/3" in app.chats and app.chats["LEAF-002/3"].running)
     app.stop_turn(parent)
-    assert _awaited(lambda: app.chats["LEAF-002"].turn.stopped)
+    assert _awaited(lambda: app.chats["LEAF-002/3"].turn.stopped)
     connection.release.set()
     stopped = app.turn_snapshot(parent, wait=5)
-    assert (stopped["status"], stopped["applied"], stopped["error"]) == (409, ["- agent LEAF-002: turn stopped"], "turn stopped")
+    assert (stopped["status"], stopped["applied"], stopped["error"]) == (409, ["- agent LEAF-002 (session LEAF-002/3): turn stopped"], "turn stopped")
 
     connection.prompts.clear()
     connection.answers = [calls({"tool": "agent", "uid": "@", "prompt": "Me"}), {"kind": "text", "text": "Alone then."}]
@@ -768,16 +772,16 @@ def test_a_background_agent_call_is_answered_at_once_the_parent_turn_ends_while_
                                                                       {"kind": "text", "text": "Next answered."}))}
     started = app.start_turn({**setup, "uid": "ROOT", "text": "Start it."})
     outcome = app.turn_snapshot(started["turn"], wait=5)
-    line = "- agent LEAF-001: started in the background (turn LEAF-001:1)"
+    line = "- agent LEAF-001: started in the background (session LEAF-001/1)"
     assert (outcome["applied"], outcome["reply"]) == ([line], "Carry on.") and connection.prompts[1][0] == synthetic.RESULTS_PREAMBLE + line
-    assert app.chats["LEAF-001"].running and not app.chats["LEAF-001"].turn.stopped and not app.chats["ROOT"].running
-    assert app.chats_snapshot()["chats"]["ROOT"]["agents"] == [{"uid": "LEAF-001", "turn": "LEAF-001:1"}]
+    assert app.chats["LEAF-001/1"].running and not app.chats["LEAF-001/1"].turn.stopped and not app.chats["ROOT"].running
+    assert app.chats_snapshot()["chats"]["ROOT/1"]["agents"] == [{"uid": "LEAF-001", "session": "LEAF-001/1", "turn": "LEAF-001/1:1"}]
 
     connection.release.set()
     assert _awaited(lambda: app.chats["ROOT"].reports)
-    kept = app.chats_snapshot()["chats"]["ROOT"]
-    assert "agents" not in kept and kept["log"][-1] == {"role": "ai", "agent_report": "LEAF-001", "text": "Held.", "steps": []}
-    report = "Report of the background subagent @LEAF-001:\nHeld.\n\n"
+    kept = app.chats_snapshot()["chats"]["ROOT/1"]
+    assert "agents" not in kept and kept["log"][-1] == {"role": "ai", "agent_report": "LEAF-001", "session": "LEAF-001/1", "text": "Held."}  # the report linking the session, no transcript
+    report = "Report of the background subagent @LEAF-001 (session LEAF-001/1):\nHeld.\n\n"
     assert app.chats["ROOT"].reports == [report]
 
     app.save_chats()
@@ -1162,7 +1166,7 @@ class Briefed(ScriptedConnection):
 
 
 @pytest.mark.syngate("SYNTHETIC-TOOL-AGENT-STATEMENT")
-def test_an_agent_call_without_a_prompt_starts_the_items_chat_on_its_statement_and_a_prompt_past_the_bound_is_refused(tmp_path, syngate_tree):
+def test_an_agent_call_without_a_prompt_starts_the_items_session_on_its_statement_and_a_prompt_past_the_bound_is_refused(tmp_path, syngate_tree):
     syngate_dir, make_item = syngate_tree
     make_item(syngate_dir, "ROOT", "Root.\n", parents=())
     make_item(syngate_dir, "LEAF-001", "Tagged release\nThe release shall carry a tag.\n", parents=("ROOT",), tests=None)
@@ -1175,8 +1179,8 @@ def test_an_agent_call_without_a_prompt_starts_the_items_chat_on_its_statement_a
     app.connectors = {"scripted": (connection := Briefed(calls(bare), {"kind": "text", "text": "Handed on."}))}
     outcome = app.chat({**setup, "text": "Release it."})
     assert connection.briefs == [synthetic.DELEGATION_TEXT.format(uid="LEAF-001")] and "@LEAF-001" in connection.briefs[0]
-    assert (outcome["applied"], outcome["reply"]) == (["- agent LEAF-001: Leaf delivered."], "Handed on.")
-    assert app.chats_snapshot()["chats"]["LEAF-001"]["log"][0]["text"] == connection.briefs[0]
+    assert (outcome["applied"], outcome["reply"]) == (["- agent LEAF-001 (session LEAF-001/1): Leaf delivered."], "Handed on.")
+    assert app.chat_snapshot("LEAF-001/1")["log"][0]["text"] == connection.briefs[0]
     app.connectors = {"scripted": (connection := Briefed(calls(short), {"kind": "text", "text": "Handed on."}))}
     app.chat({**setup, "text": "Release it."})
     assert connection.briefs == ["Use the tag v2."]  # a short prompt goes as it is

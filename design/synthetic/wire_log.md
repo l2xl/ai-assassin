@@ -1,6 +1,6 @@
 # Wire log
 
-The wire log is the harness's raw record of what crossed every API boundary of an item's chat: what the
+The wire log is the harness's raw record of what crossed every API boundary of a chat session: what the
 Orchestrator sent to a model service or an AI connection, what came back as it came, and what failed.
 It is a journal for the user and for whoever debugs the harness. Nothing in the harness reads it back
 to decide anything, and no AI tool reads it. It sits beside the conversation log and never replaces it.
@@ -48,9 +48,9 @@ Three layers record, each the part of an exchange only it can see:
    records the wire itself: HTTP bodies and streamed lines, or the CLI's argv, input and output.
 
 One recorder, `wirelog`, serves all three. A layer never takes a log argument. The Orchestrator
-binds the recorder to the turn (chat UID and turn address) for the thread running it. Every thread it
-starts for that turn (a background prune verdict, an off-context agent, a delegated child that runs
-in another chat and binds its own) carries the binding over explicitly. A layer that finds no binding
+binds the recorder to the turn (session address and turn address) for the thread running it. Every
+thread it starts for that turn (a background prune verdict) carries the binding over explicitly; a
+delegated or an off-context session is a session of its own and binds its own. A layer that finds no binding
 records nothing: server-level probes at start-up and the alert's rechecks belong to no chat and stay
 out of the log. They are told on the server's error output, as now.
 
@@ -66,16 +66,16 @@ the duplication costs a reference.
 An entry is one JSON object on one line:
 
 ```json
-{"n": 214, "at": 1764331201.482, "turn": "SYNTHETIC-WIRE:7", "kind": "request",
+{"n": 214, "at": 1764331201.482, "turn": "SYNTHETIC-WIRE/2:7", "kind": "request",
  "origin": "connection mixroute", "target": "POST https://…/v1/chat/completions",
  "answers": null, "stage": null, "payload": {"blob": "3f9c…", "size": 182334, "type": "json"}}
 ```
 
-- `n`: the entry's number in its chat, 1 up. It counts on across turns, conversations and server
+- `n`: the entry's number in its session, 1 up. It counts on across turns and server
   runs, so `after=n` reads are exact. A restart takes the next number from the file's last line.
 - `at`: wall-clock seconds, the time the entry was made.
-- `turn`: the turn address `<UID>:<n>` it belongs to. An off-context agent's exchanges carry the
-  address of the chat turn that started it, and the agent's name sits in `origin`.
+- `turn`: the turn address `<session>:<n>` it belongs to. A verdict agent's exchanges carry the
+  address of the turn it serves, and the agent's name sits in `origin`.
 - `kind`, one of:
   - `message`: the user's or a parent turn's message that started the turn, or a queued message
     delivered between rounds.
@@ -116,7 +116,9 @@ holds what was sent.
 
 ```
 <root>/assassin_wire/
-    <UID>.jsonl          one chat's entries, appended, one line each
+    <UID>/<s>.jsonl      one session's entries, appended, one line each
+    <agent>/<s>.jsonl    an off-context session's
+    <UID>.jsonl          an item's legacy log of the earlier per-item layout, read as `<UID>/legacy`, never appended to
     blobs/<sha256>       one payload past the limit, written once
 ```
 
@@ -127,9 +129,9 @@ holds what was sent.
   lock, so a crash of the server loses no recorded entry. A torn last line is skipped on reading and
   the next number continues after the last whole one. There is no fsync per entry: a crash of the
   machine may lose the tail the OS still held.
-- One file per chat, not per conversation. Filing, resuming and erasing conversations do not touch
-  it, since entries carry their turn address. A rename of the item moves the file with its chat. The
-  file is deleted only when the chat is dropped with its item.
+- One file per session. Filing and resuming sessions do not touch it. A rename of the item moves
+  the files of its sessions with it. A file is deleted only when its session is dropped — with its
+  item, or erased by the user.
 - Blobs hold payloads past 4 KiB, named by the sha256 of their bytes and shared across chats. A blob
   already present is not written again. That is what keeps a seed context, resent with every round of
   every turn of a session and recorded at both the Orchestrator and the connection layer, at its size
@@ -179,7 +181,7 @@ append. A slow disk is the only cost a turn can feel.
 
 Two routes, under the session token like every route, on a loopback host only:
 
-- `GET /api/wire/<UID>?after=<n>&wait=<s>` returns `{"entries": [...], "last": <n>}`: the chat's
+- `GET /api/wire/<session>?after=<n>&wait=<s>` returns `{"entries": [...], "last": <n>}`: the session's
   entries numbered past `after` (0 by default), in order, with blob payloads as references. With
   none yet and `wait` given (at most 30 s), the request waits for the next entry. A chat without a
   log answers `entries: []`, `last: 0`. A page follows a running turn with one long poll per chat,
@@ -187,7 +189,7 @@ Two routes, under the session token like every route, on a loopback host only:
 - `GET /api/wire/blob/<sha256>` returns the blob's bytes, served as text or JSON by its type. An
   unknown or malformed digest is 404.
 
-The routes read only. Nothing clears or edits the log through the API. The raw log tab of the page
+The routes read only. Nothing clears or edits the log through the API. The log tab of the page
 is their reader: it unfolds an entry to its payload and fetches a blob when it is unfolded.
 
 ## Out of scope

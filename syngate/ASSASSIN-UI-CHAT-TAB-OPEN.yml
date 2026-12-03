@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-CHAT-TAB]
+order: 20
+test: ~
+---
+Context-bound chat tab
+opens on demand: by `⧉ Open in tab` of the chat's setup menu for the shown session, by the tab mark of an entry of the item's session list, and by the link of a delegated session.

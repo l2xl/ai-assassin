@@ -4,6 +4,6 @@ order: 36
 review: 684d5e6f570bcd15416e13afd8266cd595f5866cc5aca070de96ccd2de383b86
 ---
 Subagent
-is every LLM session the harness runs, DAG-bound or off-context, each started through the harness and shown in the chat it was started from.
+is every chat session the harness runs, context-bound or off-context, each started through the harness as a session of its own.
 
 [design/synthetic/subagents.md](design/synthetic/subagents.md)

@@ -2,10 +2,10 @@
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
-"""The AI's log tool over the record of every item's chat, the filed conversations included: the turns of the chats a UID or glob names
-one line each, the parts of a turn -- its user messages, its steps, its reply -- one line each or one in full, and the search of the parts
-holding every word asked within a time range, with the text the user folded out and the results a security finding dropped taken out of
-everything it returns or finds -- nothing of it changes a chat."""
+"""The AI's log tool over the record of every chat session -- an item's live one, its filed ones, the delegated and the off-context ones:
+the turns of the sessions an address, a UID or a glob names one line each, the parts of a turn -- its user messages, its steps, its reply --
+one line each or one in full, and the search of the parts holding every word asked within a time range, with the text the user folded out
+and the results a security finding dropped taken out of everything it returns or finds -- nothing of it changes a chat."""
 
 import fnmatch
 import json
@@ -71,12 +71,12 @@ def first_line(text):
 
 
 def step_head(step):
-    """What a step is, as the head of its line: its kind and the name of its tool, agent or calls."""
+    """What a step is, as the head of its line: its kind and the name of its tool, its agent -- with the session it ran in -- or its calls."""
     kind = step.get("kind") or "step"
     if kind == "tool":
         return f"tool {step.get('name')}"
     if kind == "agent":
-        return "agent" + (f" @{step['uid']}" if step.get("uid") else f" {step['name']}" if step.get("name") else "")
+        return "agent" + (f" @{step['uid']}" if step.get("uid") else f" {step['name']}" if step.get("name") else "") + (f" ({step['session']})" if step.get("session") else "")
     if kind == "calls":
         return f"calls {', '.join(step.get('tools') or ())}".strip()
     return kind
@@ -156,18 +156,41 @@ def moment(value, name, end=False, now=None):
 
 
 def address(entry, part=None):
-    return f"@{entry['uid']} turn {entry['turn']}" + (f" {part}" if part else "")
+    """A turn as the tool names it: `@UID/s turn N` in a session of an item, `agent/s turn N` off-context, then the part of it."""
+    return f"{'@' if entry.get('uid') else ''}{entry['session']} turn {entry['turn']}" + (f" {part}" if part else "")
 
 
-def chosen(chats, uid, own, every):
-    """The UIDs of the chats a call's `uid` names -- an item's UID, `@` for the asking chat `own` or a glob of UIDs -- in order; without one,
-    every chat for `every`, else the asking one."""
+def ordered(addresses):
+    """The session addresses by item or agent, then by number."""
+    return sorted(addresses, key=lambda address: (address.rpartition("/")[0], int(number) if (number := address.rpartition("/")[2]).isdigit() else 0))
+
+
+def sessions_of(chats, uid):
+    """The addresses of the sessions of the item `uid`, in order."""
+    return ordered(address for address, chat in chats.items() if chat["uid"] == uid)
+
+
+def chosen(chats, call, own, every):
+    """The addresses of the sessions a call names, in order: the one its `session` addresses, else every session of the items its `uid` names
+    -- an item's UID, `@` for the item of the asking session `own` or a glob of UIDs; without either, every session for `every`, else the asking one."""
+    session, uid = call.get("session"), call.get("uid")
+    if session is not None:
+        named = session.strip().removeprefix("@") if isinstance(session, str) else ""
+        if uid is not None:
+            raise refused("name the sessions by session or by uid, not by both")
+        if named not in chats:
+            known = ", ".join(sessions_of(chats, named.rpartition("/")[0])) or "none"
+            raise refused(f"no session {named or session} is recorded; the sessions of {named.rpartition('/')[0] or 'that item'}: {known}")
+        return [named]
     if uid is None:
-        return sorted(chats) if every else [own]
+        return ordered(chats) if every else [own]
     named = uid.strip().removeprefix("@") if isinstance(uid, str) else ""
     if not named and uid != "@":
-        raise refused("uid must be an item's UID, @ for this chat or a glob of UIDs such as AREA-*")
-    return [own] if not named else sorted(key for key in chats if fnmatch.fnmatchcase(key, named))
+        raise refused("uid must be an item's UID, @ for this chat's item or a glob of UIDs such as AREA-*")
+    if not named:
+        item = chats[own]["uid"] if own in chats else None
+        return sessions_of(chats, item) if item else [own]
+    return ordered(address for address, chat in chats.items() if chat["uid"] and fnmatch.fnmatchcase(chat["uid"], named))
 
 
 def within(entries, since, until):
@@ -185,7 +208,7 @@ def turns(entries):
     """The turns as their count over one line each: address, time, steps, the first lines of the user's message and of the reply."""
     lines = [head(entry, plural(len(entry["steps"]), "step"), *(f"{part}: {told}" for part, text in (("user", "\n".join(entry["user"])), ("reply", entry["reply"]))
                                                                if (told := first_line(text)))) for entry in entries[:LIST_LIMIT]]
-    cut = f"\n… cut at {LIST_LIMIT} turns: narrow it with uid, since or until" if len(entries) > LIST_LIMIT else ""
+    cut = f"\n… cut at {LIST_LIMIT} turns: narrow it with session, uid, since or until" if len(entries) > LIST_LIMIT else ""
     return plural(len(entries), "turn") + ("\n" if lines else "") + "\n".join(lines) + cut
 
 
@@ -205,7 +228,7 @@ def part_text(entry, step):
     if step in PARTS:
         text = "\n\n".join(text for text in entry["user"] if text.strip()) if step == "user" else entry["reply"]
         if not text.strip():
-            raise refused(f"turn {entry['turn']} of @{entry['uid']} holds no {'user message' if step == 'user' else 'reply'}")
+            raise refused(f"{address(entry)} holds no {'user message' if step == 'user' else 'reply'}")
         return step, text
     index, steps = whole(step, "step", 1), entry["steps"]
     if not 1 <= index <= len(steps):
@@ -252,7 +275,7 @@ def search(entries, words):
                  ("reply", "reply", entry["reply"])]
         found += [(entry, " · ".join(bit for bit in (address(entry, name), when(entry.get("time")), "" if what == name else what, snippet(text, words)) if bit))
                   for name, what, text in parts if all(word in text.lower() for word in words)]
-    cut = f"\n… cut at {SEARCH_LIMIT} matches: narrow the search with uid, since, until or one more word" if len(found) > SEARCH_LIMIT else ""
+    cut = f"\n… cut at {SEARCH_LIMIT} matches: narrow the search with session, uid, since, until or one more word" if len(found) > SEARCH_LIMIT else ""
     count = f"{plural(len(found), 'match', 'matches')} in {plural(len({id(entry) for entry, _ in found}), 'turn')}"
     return count + ("\n" if found else "") + "\n".join(line for _, line in found[:SEARCH_LIMIT]) + cut
 
@@ -262,28 +285,30 @@ def scrubbed(entry, pattern):
 
 
 def read(chats, folded, call, own, now=None):
-    """The text a log call asks for out of the record of the `chats` -- UID -> its turns, each {uid, turn, time, user, steps, reply} -- the
-    `folded` texts being the user's cuts and `own` the asking chat: with `search` the parts holding every word in the chats `uid` names, every
-    one without it; with `turn` one turn of one chat, the asking one without `uid`, its parts listed or the one `step` names in full; else the
-    turns of the chats `uid` names, the asking one without it -- each within `since` and `until`. A turn or part that is missing, a glob in
-    place of the one chat a turn is read in and anything malformed raise `refused`."""
+    """The text a log call asks for out of the record of the `chats` -- session address -> {uid: its item, None off-context, turns: its turns,
+    each {uid, session, turn, time, user, steps, reply}} -- the `folded` texts being the user's cuts and `own` the address of the asking
+    session: with `search` the parts holding every word in the sessions `session` or `uid` names, every one without them; with `turn` one turn
+    of one session, the asking one without `session`, its parts listed or the one `step` names in full; else the turns of the sessions
+    `session` or `uid` names, the asking one without them -- each within `since` and `until`. A turn or part that is missing, a `uid` in place
+    of the one session a turn is read in and anything malformed raise `refused`."""
     since, until = moment(call.get("since"), "since", now=now), moment(call.get("until"), "until", end=True, now=now)
     number, pattern = whole(call.get("turn"), "turn", 1), fold_pattern(folded)
-    named = chosen(chats, call.get("uid"), own, "search" in call)
+    named = chosen(chats, call, own, "search" in call)
+    turns_of = lambda address: chats[address]["turns"] if address in chats else ()
     if "search" in call:
         words = words_of(call["search"])
-        entries = [entry for uid in named for entry in chats.get(uid, ()) if number is None or entry["turn"] == number]
+        entries = [entry for address in named for entry in turns_of(address) if number is None or entry["turn"] == number]
         return search([scrubbed(entry, pattern) for entry in within(entries, since, until)], words)
     if number is None:
         if call.get("step") is not None:
             raise refused("name the turn of the step with turn")
-        return turns([scrubbed(entry, pattern) for entry in within([entry for uid in named for entry in chats.get(uid, ())], since, until)])
-    if len(named) != 1:
-        raise refused(f"a turn is read in one chat: name one item's UID in uid, the glob names {plural(len(named), 'chat')}")
-    entry = next((entry for entry in chats.get(named[0], ()) if entry["turn"] == number), None)
+        return turns([scrubbed(entry, pattern) for entry in within([entry for address in named for entry in turns_of(address)], since, until)])
+    if call.get("uid") is not None:
+        raise refused(f"a turn is read in one session: name it with session, the sessions of {call['uid']}: {', '.join(named) or 'none'}")
+    entry = next((entry for entry in turns_of(named[0]) if entry["turn"] == number), None)
     if entry is None:
-        known = ", ".join(str(entry["turn"]) for entry in chats.get(named[0], ())) or "none"
-        raise refused(f"no turn {number} of @{named[0]} is recorded; its turns: {known}")
+        known = ", ".join(str(entry["turn"]) for entry in turns_of(named[0])) or "none"
+        raise refused(f"no turn {number} of {named[0]} is recorded; its turns: {known}")
     entry = scrubbed(entry, pattern)
     if call.get("step") is None:
         return listing(entry)
@@ -293,5 +318,5 @@ def read(chats, folded, call, own, now=None):
 def label(call):
     """The call as its result and its refusal name it: `log`, then the fields it gives in the order they narrow."""
     told = [f"{key} {json.dumps(call[key], ensure_ascii=False) if key == 'search' else call[key]}" for key in ("search", "since", "until") if call.get(key) is not None]
-    where = [str(call["uid"])] if call.get("uid") is not None else []
+    where = [str(call[key]) for key in ("session", "uid") if call.get(key) is not None]
     return " ".join(["log", *where, *(f"{key} {call[key]}" for key in ("turn", "step") if call.get(key) is not None), *told])

@@ -12,7 +12,7 @@ import pytest
 
 import assassin_ui
 import synthetic
-from test_assassin_ui import app, call, chrome, enter_reply, item_page, send, server  # noqa: F401 -- the server fixtures of the page tests
+from test_assassin_ui import app, call, chrome, enter_reply, item_page, live_chat, send, server  # noqa: F401 -- the server fixtures of the page tests
 from test_assassin_ui_api import Scripted, calls, turn
 from test_setup_tool import Listed
 
@@ -40,7 +40,7 @@ def read_turn(base, app, connection):
 
 
 def logged(base, app):
-    return call(base, app, "/api/chats")[1]["chats"]["LEAF-001"]["log"]
+    return live_chat(base, app, "LEAF-001")["log"]
 
 
 def calls_step(message):

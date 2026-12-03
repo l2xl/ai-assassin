@@ -32,10 +32,10 @@ def test_a_claude_call_is_recorded_with_its_argv_prompt_stdin_raw_output_lines_e
     stub.write_text(STUB)
     connector = synthetic.claude_code_connector(cli=(sys.executable, str(stub)), cwd=tmp_path, transcripts_dir=tmp_path)
     log = wirelog.store(tmp_path / "wire", limit=1 << 20)
-    with wirelog.bind(log, "ITEM", "ITEM:1"):
+    with wirelog.bind(log, "ITEM/1", "ITEM/1:1"):
         answer, session = connector.dispatch("The seed.\n", "Hello", model="sonnet")
     assert (answer, session) == ("thinking aloud", "s-1")  # the exchange itself is unchanged by its recording
-    entries = log.entries("ITEM")
+    entries = log.entries("ITEM/1")
     assert [entry["kind"] for entry in entries][0] == "request" and entries[-1]["kind"] == "response"
     request = entries[0]
     assert (request["origin"], request["target"]) == ("connection claude_code", "cli claude")
@@ -52,12 +52,12 @@ def test_a_claude_call_is_recorded_with_its_argv_prompt_stdin_raw_output_lines_e
     assert response["stderr"] == [f"warning {n}" for n in range(10, 50)]  # the last 40 lines
     assert not [entry for entry in entries if entry["kind"] == "failure"]
 
-    with wirelog.bind(log, "ITEM", "ITEM:2"), pytest.raises(synthetic.connection_error):
+    with wirelog.bind(log, "ITEM/1", "ITEM/1:2"), pytest.raises(synthetic.connection_error):
         connector.dispatch("", "crash")
-    crashed = log.entries("ITEM", after=entries[-1]["n"])
+    crashed = log.entries("ITEM/1", after=entries[-1]["n"])
     assert [entry["kind"] for entry in crashed if entry["kind"] != "chunk"] == ["request", "response", "failure"]
     assert log.payload(crashed[-2])["exit"] == 3 and crashed[-1]["stage"] == "cli claude" and crashed[-1]["answers"] == crashed[0]["n"]
-    assert log.payload(crashed[-1])["received"]["stderr"][-1] == "warning 49" and all(entry["turn"] == "ITEM:2" for entry in crashed)
+    assert log.payload(crashed[-1])["received"]["stderr"][-1] == "warning 49" and all(entry["turn"] == "ITEM/1:2" for entry in crashed)
 
     assert connector.dispatch("", "unbound")[0] == "thinking aloud"  # no binding, nothing recorded
-    assert log.last("ITEM") == crashed[-1]["n"]
+    assert log.last("ITEM/1") == crashed[-1]["n"]

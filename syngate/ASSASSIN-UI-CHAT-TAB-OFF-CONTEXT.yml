@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-CHAT-TAB]
+order: 10
+test: {user: ~, link: ~}
+---
+Off-context chat tab
+is where an off-context session is shown, never an item's block: one the user starts from the page opens its tab at once, selected, and one a turn started opens by its link.

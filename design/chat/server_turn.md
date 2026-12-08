@@ -1,12 +1,12 @@
 # Turn
 
-A turn is a server-side job of a chat session, addressed as `<session>:<n>` — `<UID>/<s>:<n>` in a session of an item — (`POST /api/turn` starts
-it and refuses a second turn of the same session, `GET /api/turn/<session>:<n>?wait=<s>` awaits it,
-`POST /api/chat` is the same exchange awaited in one request). It lasts until the connector's
+A turn is a server-side job of a chat session, addressed as `<session>:<n>` — `<UID>/<s>:<n>` in a session of an item — (the `send` command of the
+`synthetic` socket starts it, a message sent while a turn of the same session runs being queued, and its
+end reaches the page as the session's `chat` event). It lasts until the connector's
 process exits — by then every subagent and workflow launched in the turn has reported and the model
 has answered again, the output of its last answer being the turn's answer — and its reply lands in the chat the server holds, so every page showing the item
-picks it up, a reloaded one included; while any turn runs a page keeps one long poll out for the
-next change of the chats (`GET /api/chats?since=<version>&wait=<s>`), one connection however many
+picks it up, a reloaded one included; a page follows the chats over the socket of the `synthetic` component
+([ui_api.md](../ui/ui_api.md)) — the `chat` events of every session, the `step` events of every running turn —, one socket however many
 chats are open. A turn is a tree of steps closed by an answer, never the answer alone:
 
 - **Steps.** `message` (an intermediate answer of the model), `reasoning` (its exposed thinking), `tool` (name, input, result, duration),

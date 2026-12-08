@@ -2,7 +2,7 @@
 
 The connections are the `connections` section of the server settings, `assassin_settings.json`
 beside the tree, read anew at every use, so an edit takes effect
-with the next turn and the next poll of the page, without a restart. The section maps each
+with the next turn and the page's next tree event, without a restart. The section maps each
 connection's id — the name the page's chats record as their connector — to its setup:
 
 ```json

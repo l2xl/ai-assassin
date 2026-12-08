@@ -47,7 +47,7 @@ The terms every other chat design, the API and the tool prompts are read by.
 `ASSASSIN-UI/3:2` is the second turn of the third session of `@ASSASSIN-UI`; `explore/7:1` the
 first turn of the project's seventh off-context session, a run of the `explore` agent. An agent
 name is lowercase and a UID starts with a capital, so the two never collide. The address is the one
-name of a session and of a turn everywhere: the chats and turn API, the wire log, the log tool,
+name of a session and of a turn everywhere: the synthetic API, the wire log, the log tool,
 the agent tool, a step linking another session, the page's tabs.
 
 ## The sessions of an item
@@ -110,20 +110,23 @@ are asked.
 
 ## The chats API
 
-- `GET /api/chats[?since=<version>&wait=<s>]` → `{version, chats, live}`: `chats` maps every
+The page reads and drives the sessions through the `synthetic` component of the backend API, a
+command naming a session by `session`, its address, or by `uid`, the item whose live session it is:
+
+- `GET /api/synthetic/chats` → `{version, chats, live}`: `chats` maps every
   session's address to its snapshot — `address`, `uid` (the anchor, `null` off-context), `agent`
   (the agent's name, off-context only), `number`, `origin`, `from` (off-context), `log`, `turn`
   (the address of the running turn or `null`), `steps`, `queue`, `agents`, `state`, the setup —
   and `live` maps every item having sessions to the address of its live one. A filed session with
   no running turn travels as its summary alone (`filed: true`, `started`, `title`, `messages`,
-  `origin`, `state`) until a page asks for it whole with `GET /api/chat/<address>`.
-- `POST /api/turn` starts a turn: `uid` addresses the item's live session, `session` any session
-  by its address; `fresh` begins a new session of the item first. → `{turn: "<session>:<n>", chat}`.
-- `GET /api/turn/<session>:<n>?wait=<s>` awaits a turn; `POST /api/turn/<session>:<n>/stop` stops it.
-- `POST /api/chat/<UID>` changes the item's live session, `POST /api/chat/<address>` the session
-  addressed: the setup, the cuts, `reset`, `erase`, `unqueue`, the prune switch; `begin` files the
-  live session behind a new empty one and `resume` — the address of a filed session of the item —
-  makes that one live.
+  `origin`, `state`) until a page asks for it whole with `GET /api/synthetic/chat/<address>`. Every
+  change after the snapshot reaches the page as a `chat` event of its subscription, never by a poll.
+- `send` starts a turn: `uid` addresses the item's live session, `session` any session by its
+  address; `fresh` begins a new session of the item first; while a turn of the session runs the
+  message is queued. → `{session, turn: "<session>:<n>"}`. `stop` stops a turn by its `turn`.
+- `setup`, `cuts`, `remove`, `reset`, `erase`, `withdraw` and `prune` change the session named;
+  `begin` files the item's live session behind a new empty one and `resume` — the address of a
+  filed session of the item — makes that one live.
 - A step linking a session carries its address as `session`: an `agent` step, a link line of the
   log (`role: "link"`).
 

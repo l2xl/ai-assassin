@@ -44,14 +44,14 @@ connector reads the session's transcript files for the subagents' own turns and 
 the `agent` steps. The delegation skill asks the model to open every subagent prompt with its
 target item (`@UID` on the first line), and the harness mirrors such a subagent's report and
 transcript into that item's chat as an agent message once the turn ends — every `agent`
-step naming a known item other than the turn's anchor and its explicitly delegated children. Disk changes are the connector's
-own record: snapshots of the project files before and after the turn yield the `diff` step, the
-`Edit` / `Write` events its order.
+step naming a known item other than the turn's anchor and its explicitly delegated children. The connector takes no
+record of the project's files: its own edit tools are denied, so the files a turn changes are those
+its patch calls name, and what its shell or a workflow writes is left to the project's git.
 
 ## Workflows
 
 **Workflows are monolithic.** A `Workflow` tool call is one `workflow` step holding its input and
-result; the disk diff covers what it wrote; nothing is mirrored to children.
+result; nothing is mirrored to children.
 
 ## Interruption
 
@@ -63,3 +63,15 @@ aborts the API stream at once, records `[Request interrupted by user]` in the se
 with an error `result`. A process that has not ended within a grace period
 (`claude_code_connector.grace` seconds) is killed with its whole process group, so the shell
 commands and subagents it started die with it.
+
+## Mid-round input
+
+The same open stdin takes the user's messages while the round works (`claude_code_connector.deliver`):
+a message sent during the round is written as one more stream-json user message, and the CLI,
+run with `--replay-user-messages`, echoes every user message as it takes it. The CLI folds a message
+taken while it works into the running turn — after the next tool result, as *The user sent a new
+message while you were working* — so one `result` answers both; a message written as the model was
+already closing its answer starts a turn of its own with its own `result`. Either way the stdin is
+closed only at a result once every message written was echoed back, at once once the round is
+being stopped, and no message is written once the model called the answer tool: what comes later
+waits in the chat's queue for the next round.

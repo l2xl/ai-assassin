@@ -4,8 +4,9 @@ The chat run log — the log tab, as the page captions it — shows the wire log
 the page: every entry the harness recorded at the API boundaries of the session, in the order of
 the log. It is a tab of the bottom tab panel, next to the test run consoles, and a reader only. The
 page never edits or clears the log, and nothing the tab shows goes back to the AI. Its only source
-is the read API of the wire log design: the entries route of a session, read from a number on and
-long-polled for the next entry, and the blob route for a payload too large to travel inline.
+is the read API of the wire log design: the entries read of a session from a number on, its next
+entries told by the `wire` events of the session's subscription, and the blob read for a payload
+too large to travel inline.
 
 ## The tab
 
@@ -103,11 +104,11 @@ requests and responses stand behind their round and show in the other two views 
 
 ## Live follow
 
-- **Reading.** An opened tab first reads its session's entries from the start. It then keeps one
-  long poll on the entries route, from the last number it holds and with the route's longest wait,
-  and appends whatever the poll returns before polling again. The poll goes on while the tab is
+- **Reading.** An opened tab first reads its session's entries from the start. It then follows the
+  `wire` events of its session's subscription on the `synthetic` socket from the version it read,
+  appending the entries each carries past the last number it holds. It follows them while the tab is
   open, whether a turn runs or not, so a late failure (a prune verdict, a background agent)
-  appears without a reload. A tab that is closed, or whose session was removed, stops its poll.
+  appears without a reload. A tab that is closed, or whose session was removed, ends its subscription.
 - **Order.** Entries stand in the order of their numbers, never sorted by time or grouped by
   layer. A turn address that differs from the entry before it opens a separator line naming the
   turn, so the turns of a session read apart.

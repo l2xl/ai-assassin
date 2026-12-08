@@ -25,7 +25,7 @@ Entering the line — by click or by focus — opens the chat: the log and the c
 a message sent from there starts the exchange without touching the item. When the item's chat
 holds messages and is shown nowhere in this tab, entering the line is the choice of a new
 conversation: the log shown is empty (the tab's view is `fresh`), and the previous conversation
-is filed behind `▾` with its session only by the first send (`/api/turn` with `fresh`), the
+is filed behind `▾` with its session only by the first send (the `synthetic` socket's `send` with `fresh`), the
 setup kept — leaving with `▴ done` before anything is sent leaves the conversations as they
 were. A chat whose turn is running is joined instead, and a chat shown in another block of the
 item is simply shown here too. An empty send

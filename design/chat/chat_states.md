@@ -1,6 +1,6 @@
 # Chat states
 
-The server tells every state but *unread* — `state` stands beside every chat of `GET /api/chats`, and `asked` while it is
+The server tells every state but *unread* — `state` stands beside every chat of the `synthetic` chats snapshot and of its `chat` events, and `asked` while it is
 blocked; the held turns and services alerts that block a chat are the orchestrator's, designed and not yet raised, so a
 chat is blocked today only where something sets its `asked`. A chat is in exactly one state, the first of this list that holds; the mark is the same wherever
 the chat is named — the outline row, a hidden chat's `▾`, the indicator of a subagent in the chat

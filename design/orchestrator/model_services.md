@@ -68,7 +68,8 @@ no role fails. While the alert stands, the failed roles are probed again every m
 raised by a passing failure (a CLI exiting once, a model server restarting) clears by itself; the
 retry is the user's way not to wait for it. The server's log names every alert it raises and clears.
 
-**Diagnosis.** `GET /api/services` and the `assassin-status` command read the same picture: the
+**Diagnosis.** `GET /api/synthetic/services` and the `assassin-status` command read the same picture: the
 alert, each failing role with the locators tried and their failures, the locator in use of each
 role, and every chat that is not idle with what it is asked, its queued messages and its running or
-held turn. `assassin-status --retry` retries the alert from the terminal.
+held turn. `assassin-status --retry` retries the alert from the terminal, through the `services-retry` command of the
+`synthetic` socket, and reports the outcome its `services` event tells.

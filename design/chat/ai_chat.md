@@ -17,7 +17,7 @@ border, `.block-ai`).
 
   | Before the edit | The editor shows | Ctrl/⌘+Enter | `▴ done` / Esc |
   |---|---|---|---|
-  | no chat shown — none yet, or a hidden one | a new, empty conversation | the saved statement as the first message of a new conversation (`/api/turn` with `statement`, `fresh` when a live one holds messages): the old one is filed behind `▾`, nothing asked, nothing erased | saves the item and closes editor and chat; no conversation is begun, filed or sent |
+  | no chat shown — none yet, or a hidden one | a new, empty conversation | the saved statement as the first message of a new conversation (`send` with `statement`, `fresh` when a live one holds messages): the old one is filed behind `▾`, nothing asked, nothing erased | saves the item and closes editor and chat; no conversation is begun, filed or sent |
   | the chat shown in the block | that conversation | the saved statement announced into it | saves the item and closes editor and chat; the history stays, the change is announced with the next turn |
 
   The send goes whether the statement changed or not. While a turn of the live session runs the

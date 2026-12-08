@@ -179,17 +179,18 @@ append. A slow disk is the only cost a turn can feel.
 
 ## Read API
 
-Two routes, under the session token like every route, on a loopback host only:
+Two snapshot reads of the `synthetic` component, under the session token like every route, on a
+loopback host only:
 
-- `GET /api/wire/<session>?after=<n>&wait=<s>` returns `{"entries": [...], "last": <n>}`: the session's
-  entries numbered past `after` (0 by default), in order, with blob payloads as references. With
-  none yet and `wait` given (at most 30 s), the request waits for the next entry. A chat without a
-  log answers `entries: []`, `last: 0`. A page follows a running turn with one long poll per chat,
-  as it follows the chats.
-- `GET /api/wire/blob/<sha256>` returns the blob's bytes, served as text or JSON by its type. An
-  unknown or malformed digest is 404.
+- `GET /api/synthetic/wire/<session>?after=<n>` returns `{"entries": [...], "last": <n>}`: the
+  session's entries numbered past `after` (0 by default), in order, with blob payloads as references,
+  at once. A chat without a log answers `entries: []`, `last: 0`. A read never waits for the next
+  entry: a subscription of the session on the component's socket hears every new one as a `wire`
+  event, carrying the entries as the read gives them.
+- `GET /api/synthetic/wire/blob/<sha256>` returns the blob as `{"blob", "json"}` where its bytes
+  parse as JSON, else as `{"blob", "text"}`. An unknown or malformed digest is 404.
 
-The routes read only. Nothing clears or edits the log through the API. The log tab of the page
+The reads only read. Nothing clears or edits the log through the API. The log tab of the page
 is their reader: it unfolds an entry to its payload and fetches a blob when it is unfolded.
 
 ## Out of scope

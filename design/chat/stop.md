@@ -12,7 +12,7 @@ any other page showing the item, re-attaches to it and shows its progress and re
 The outline mirrors the state: the row of an item that has a chat carries a chat state mark; a hidden chat's `▾` carries the same mark.
 
 **Stop is an emergency halt.** The chat's hide mark is a `■ stop` button while the turn runs
-(`POST /api/turn/<session>:<n>/stop`); the user means "nothing more happens, from now", so the server
+(`stop` on the `synthetic` socket); the user means "nothing more happens, from now", so the server
 acts in this order, the instant the request lands: the turn is marked stopped, which closes its
 gate — no tree call, test run or delegation of the turn is applied past that mark, a batch
 half-applied stays half-applied; the turns it delegated are stopped the same way; the test run it

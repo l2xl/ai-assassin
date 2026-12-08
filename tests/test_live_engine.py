@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import urllib.request
 from urllib.parse import parse_qs, urlsplit
 
@@ -26,6 +27,7 @@ from test_assassin_ui import app, call, chrome, enter_reply, page, server  # noq
 from test_assassin_ui_api import SETUP, Scripted, held
 from test_synthetic import EchoAnswer
 from test_synthetic_library import NativeEcho
+from wsclient import Socket
 
 FRESH = "---\nkind: skill\ndescription: Fresh\ndefault: true\n---\n# Fresh\n%s\n"
 STAMP = '---\nkind: tool\ndescription: Stamp\ncalls:\n  stamp:\n    required: [serial]\n---\n# Stamp\n`{"tool": "stamp"}` stamps a serial.\n'
@@ -160,9 +162,36 @@ def test_an_engine_update_that_does_not_compile_keeps_the_running_engine_and_nam
     assert refused.value.status == 409  # a server started with --no-reload never restarts itself
 
 
-def request(base, token, path, payload=None):
-    sent = urllib.request.Request(base + path, data=json.dumps(payload).encode() if payload is not None else None,
-                                  method="POST" if payload is not None else "GET", headers={"X-Assassin-Token": token})
+RESUME = "The engine restarted and interrupted this turn; continue it."
+
+
+@pytest.mark.syngate("ASSASSIN-UI-ENGINE-RESUME")
+def test_a_turn_the_restart_stopped_is_continued_by_the_restarted_engine_and_a_turn_the_user_stopped_stays_stopped(engine):
+    app, folder = engine
+    gate = threading.Event()
+    app.connectors = {"echo": Scripted(held(gate), held(gate))}
+    by_restart = app.start_turn({**SETUP, "uid": "LEAF-001", "text": "Hold on."})["turn"]
+    by_user = app.start_turn({**SETUP, "uid": "ROOT", "text": "Hold too."})["turn"]
+    app.stop_turn(by_user)  # the user's stop: no mark of the restart
+    assert app.request_restart(stop=True)["requested"] is True and app._turn(by_restart).stopped
+    gate.set()
+    assert all(app.turn_snapshot(turn, wait=10)["running"] is False for turn in (by_restart, by_user))
+    assert app.check_engine() and len(app.restarts) == 1  # the chats are written out before the re-execution
+
+    fresh = assassin_ui.AssassinApp(root=app.root, syngate_dir=app.syngate_dir, cli_prefix=app.cli_prefix)  # the restarted process reading them
+    echo = Scripted()
+    fresh.connectors = {"echo": echo}
+    resumed = fresh.resume_interrupted()
+    assert resumed == ["LEAF-001/1:2"]  # the session of the interrupted turn alone, as its next turn
+    assert fresh.turn_snapshot(resumed[0], wait=10)["running"] is False
+    assert [m["role"] for m in fresh.chats["LEAF-001/1"].log] == ["user", "stopped", "user", "ai"]
+    assert fresh.chats["LEAF-001/1"].log[2]["text"] == RESUME and RESUME in echo.heard[0]["text"]
+    assert [m["role"] for m in fresh.chats["ROOT/1"].log] == ["user", "stopped"]
+    assert fresh.resume_interrupted() == []  # the mark ends with the resumed turn: nothing is continued twice
+
+
+def request(base, token, path):
+    sent = urllib.request.Request(base + path, headers={"X-Assassin-Token": token})
     with urllib.request.urlopen(sent, timeout=30) as response:
         return json.loads(response.read())
 
@@ -186,14 +215,19 @@ def test_the_restarted_engine_serves_on_the_same_socket_with_the_same_token_and_
     try:
         url = served()
         base, token = f"http://{urlsplit(url).netloc}", parse_qs(urlsplit(url).query)["token"][0]
-        before = request(base, token, "/api/fingerprint")
+        before = request(base, token, "/api/frontend/status")
         assert before["engine"] == IDLE and before["page"] == assassin_ui.page_sha()
-        request(base, token, "/api/chat/ROOT", {"model": "kept"})
-        assert request(base, token, "/api/engine", {})["requested"] is True
+        tab = (base, types.SimpleNamespace(token=token))  # what an open tab holds: the URL and its token
+        chats, frontend = Socket(tab, "synthetic"), Socket(tab, "frontend")
+        chats.hello()
+        assert chats.command("setup", uid="ROOT", model="kept")["ok"]
+        assert frontend.hello()["result"]["boot"] == before["boot"]
+        assert frontend.command("reload")["result"]["requested"] is True
         assert served() == url  # the same port and token
-        after = request(base, token, "/api/fingerprint")
-        assert after["boot"] != before["boot"] and after["engine"] == IDLE and after["chats"] == 0
-        assert request(base, token, "/api/chats")["chats"]["ROOT/1"]["model"] == "kept" and proc.poll() is None
+        after = request(base, token, "/api/frontend/status")
+        assert after["boot"] != before["boot"] and after["engine"] == IDLE
+        assert Socket(tab, "frontend").hello()["result"]["boot"] == after["boot"]  # a socket opened again: the new boot read anew
+        assert request(base, token, "/api/synthetic/chats")["chats"]["ROOT/1"]["model"] == "kept" and proc.poll() is None
     finally:
         proc.kill()
         proc.wait()
@@ -204,9 +238,12 @@ def test_an_open_page_reads_the_chats_of_a_restarted_engine_anew(page, server):
     base, app = server
     for model in ("one", "two", "three"):
         call(base, app, "/api/chat/ROOT", {"model": model})
-    page.wait("liveOf('ROOT')?.model === 'three' && state.chatsVersion >= 3")
+    page.wait("liveOf('ROOT')?.model === 'three'")
+    page.eval("(() => { const fetched = window.fetch; window.chatReads = 0;"
+              " window.fetch = (path, ...rest) => { if (String(path).startsWith('/api/synthetic/chats')) window.chatReads++; return fetched(path, ...rest); }; })()")
     with app._chat_lock:  # what a restart leaves the page: another boot, its chats counted from zero
         app.boot, app.chats_version = "restarted", 0
         app.chats["ROOT"].setup["model"] = "fresh"
         app._bump(settled=False)
-    page.wait("state.boot === 'restarted' && state.chatsVersion === 1 && liveOf('ROOT').model === 'fresh'")
+    app.hub.publish("frontend", "boot", {"boot": app.boot})  # ... told by the frontend's boot event
+    page.wait("state.boot === 'restarted' && window.chatReads >= 1 && liveOf('ROOT').model === 'fresh'")  # the chats read anew

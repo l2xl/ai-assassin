@@ -7,13 +7,14 @@ alert, its retry and a role failing in a turn."""
 
 import io
 import json
+import os
 import threading
 
 import pytest
 
 from ai_scratcher import services
 from test_agents import Heard
-from test_assassin_ui import app  # noqa: F401 -- the app fixture of the page tests
+from test_assassin_ui import app, server  # noqa: F401 -- the app and server fixtures of the page tests
 
 SECTION = {"embed": {"connection": "emb", "model": "bge-m3"}, "rerank": {"connection": "rer", "model": "bge-reranker"},
            "agents": {"default": {"connection": "claude_code", "model": "haiku"}}}
@@ -334,3 +335,21 @@ def test_the_status_tool_finds_the_server_record_above_and_tells_a_gone_server(t
     (tmp_path / assassin_status.SERVER_FILE).write_text(json.dumps({"pid": 2 ** 22 + 12345, "port": 1, "token": "t"}))
     assert assassin_status.find_record(tmp_path / "sub")[0] == tmp_path / assassin_status.SERVER_FILE
     assert assassin_status.main(["--root", str(tmp_path / "sub")]) == 1 and "is gone" in capsys.readouterr().err
+
+
+def test_the_status_tool_reads_the_live_servers_services_and_retries_them_over_the_synthetic_socket(server, capsys):
+    from ai_scratcher import assassin_status
+    base, app = server
+    probe = Probe("embed")
+    _served(app, probe)
+    app.health.check()
+    (app.root / assassin_status.SERVER_FILE).write_text(json.dumps({"pid": os.getpid(), "port": int(base.rsplit(":", 1)[1]), "token": app.token}))
+    assert assassin_status.main(["--root", str(app.root), "--json"]) == 3  # the alert stands
+    told = json.loads(capsys.readouterr().out)
+    assert told["alert"] == ALERT and "version" not in told and told["server"]["pid"] == os.getpid()
+    probe.down.clear()
+    assert assassin_status.main(["--root", str(app.root), "--retry"]) == 0
+    printed = capsys.readouterr()
+    assert "retry: the alert cleared" in printed.err and "every role answers" in printed.out
+    (app.root / assassin_status.SERVER_FILE).write_text(json.dumps({"pid": os.getpid(), "port": int(base.rsplit(":", 1)[1]), "token": "forged"}))
+    assert assassin_status.main(["--root", str(app.root), "--retry"]) == 1 and "does not answer" in capsys.readouterr().err

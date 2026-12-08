@@ -10,10 +10,13 @@ items, and drives review/clear through the CLI as a streamed subprocess -- all
 gated by a per-session token and a loopback Host check."""
 
 import fcntl
+import hashlib
 import http.client
 import http.server
+import io
 import json
 import os
+import re
 import select
 import shutil
 import socket
@@ -23,12 +26,14 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 import assassin_ui
 import syngatelib
 import synthetic
+from wsclient import Socket
 
 # Stub CLI: echoes its argv tail and exits with the code named by an rc=N
 # argument (charset-valid as a UID pattern), standing in for `syngate.py review/clear` runs.
@@ -44,14 +49,36 @@ def app(tmp_path, syngate_tree):
     return assassin_ui.AssassinApp(root=tmp_path, syngate_dir=syngate_dir, cli_prefix=STUB)
 
 
+def watching(app):
+    """Start the watches `serve` runs -- those publishing the changes of the engine, the page and the tree to the page's sockets -- -> the
+    Event stopping them."""
+    stop = threading.Event()
+    for watch in (app.frontend.watch, app.syngate.watch):
+        threading.Thread(target=watch, args=(stop,), daemon=True).start()
+    return stop
+
+
 @pytest.fixture
 def server(app):
     httpd = assassin_ui.make_server(app, port=0)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
+    stop = watching(app)
     yield f"http://127.0.0.1:{httpd.server_address[1]}", app
+    stop.set()
     httpd.shutdown()
     thread.join()
+    hang_up(app, httpd)
+
+
+def hang_up(app, httpd):
+    """End the component sockets the test's page holds and close the listener, so a page left open in the shared Chrome holds no socket
+    of a server gone: Chrome counts the WebSockets of every tab together."""
+    with app.hub.lock:
+        sockets = [sock for component in app.hub.components.values() for sock in component.sockets]
+    for sock in sockets:
+        sock.link.close(1001)
+    httpd.server_close()
 
 
 class Cdp:
@@ -144,7 +171,76 @@ def page(server, chrome):
     return opened
 
 
+# The page's REST routes of before the backend API, by the AssassinApp operation each called: what `call` still maps a path of onto that
+# operation in process. A session's address, and a turn by it.
+ADDRESS = r"[A-Za-z0-9_\-]+/\d+"
+TURN = rf"/api/turn/({ADDRESS}:\d+)"
+
+
+def _number(value, name, cast=float):
+    try:
+        return cast(value)
+    except (TypeError, ValueError):
+        raise assassin_ui.ApiError(400, f"'{name}' must be a number") from None
+
+
+def _job(app, job_id):
+    job = app.jobs.get(job_id)
+    if job is None:
+        raise assassin_ui.ApiError(404, f"no such job {job_id}")
+    return job
+
+
+def _retired(app, path, payload):
+    """The operation the retired route `path` -- a GET, or a POST of `payload` -- called, as a thunk giving its answer; None for any other
+    path. The mapping of the path and its query args is the route's own, word for word."""
+    route, query = urlsplit(path).path, parse_qs(urlsplit(path).query)
+    arg = lambda name, default: (query.get(name) or [default])[0]
+    if payload is None:
+        if route == "/api/tree":
+            return app.build_model
+        if route == "/api/chats":
+            since = query.get("since")
+            return lambda: app.chats_snapshot(_number(since[0], "since", int) if since else None, min(_number(arg("wait", "0"), "wait"), 30))
+        if (match := re.fullmatch(rf"/api/chat/({ADDRESS})", route)):
+            return lambda: app.chat_snapshot(match.group(1))
+        if (match := re.fullmatch(TURN, route)):
+            return lambda: app.turn_snapshot(match.group(1), min(_number(arg("wait", "0"), "wait"), 30))
+        if (match := re.fullmatch(r"/api/job/(\d+)", route)):
+            return lambda: _job(app, int(match.group(1))).snapshot()
+        return None
+    if (match := re.fullmatch(r"/api/item/([A-Za-z0-9_\-]+)", route)):
+        return lambda: app.save_item(match.group(1), payload)
+    if (match := re.fullmatch(r"/api/move/([A-Za-z0-9_\-]+)", route)):
+        return lambda: app.move_item(match.group(1), payload)
+    if (match := re.fullmatch(r"/api/delete/([A-Za-z0-9_\-]+)", route)):
+        return lambda: app.delete_item(match.group(1))
+    simple = {"/api/new": app.create_item, "/api/run": app.start_run, "/api/chat": app.chat, "/api/turn": app.start_turn}
+    if route in simple:
+        return lambda: simple[route](payload)
+    if (match := re.fullmatch(rf"/api/chat/({ADDRESS}|[A-Za-z0-9_\-]+)", route)):
+        return lambda: app.update_chat(match.group(1), payload)
+    if (match := re.fullmatch(TURN + "/stop", route)):
+        return lambda: app.stop_turn(match.group(1), withdraw=not payload.get("send"))
+    return None
+
+
 def call(base, app, path, payload=None, token=True, raw=False):
+    """(status, JSON answer) of `path` on the `server` fixture's (base, app) -- a GET, or a POST of `payload` --, a refusal raised as the
+    urllib.error.HTTPError it was over HTTP. A route of the backend API (or any path no retired route names) goes over HTTP, `token` the
+    session token sent (True: the app's, False: none) and `raw` the body undecoded. A retired REST route of the page -- `/api/tree`,
+    `/api/chats`, `/api/chat/…`, `/api/turn…`, `/api/job/<id>`, `/api/run`, `/api/item/…`, `/api/new`, `/api/move/…`, `/api/delete/…` --
+    is no longer served: the functionality tests driving the service layer through it have it mapped onto the AssassinApp operation the
+    route called, in process, with the route's own refusals (an ApiError's status and fields, anything else a 500), so their routines
+    read as they did; the transport, the token and the fences are the backend API's, tested where it is exposed."""
+    if (operation := _retired(app, path, payload)) is not None:
+        try:
+            return 200, operation()
+        except assassin_ui.ApiError as exc:
+            status, body = exc.status, {"error": str(exc), **exc.extra}
+        except Exception as exc:
+            status, body = 500, {"error": f"{type(exc).__name__}: {exc}"}
+        raise urllib.error.HTTPError(base + path, status, body["error"], {}, io.BytesIO(json.dumps(body).encode()))
     request = urllib.request.Request(
         base + path,
         data=json.dumps(payload).encode() if payload is not None else None,
@@ -169,22 +265,43 @@ def filed_chats(base, app, uid):
     return sorted((chat for address, chat in listed["chats"].items() if chat["uid"] == uid and address != listed["live"].get(uid)), key=lambda chat: chat["number"])
 
 
+def console(server, job):
+    """(lines, return code) of the run `job` as the runtime socket streams it to the page: its snapshot, then its output until its end."""
+    sock = Socket(server, "runtime")
+    sock.hello()
+    assert sock.command("subscribe", job=job)["ok"]
+    event = sock.next_event(10)
+    lines, returncode = list(event["lines"]), event["returncode"]
+    while returncode is None:
+        event = sock.next_event(10)
+        if event["event"] == "output":
+            lines[event["offset"] - len(event["lines"]):] = event["lines"]
+        returncode = event.get("returncode")
+    sock.close()
+    return lines, returncode
+
+
 @pytest.mark.syngate("ASSASSIN-UI-SERVER")
 def test_requests_without_token_or_loopback_host_are_refused(server):
     base, app = server
     with pytest.raises(urllib.error.HTTPError) as missing:
-        call(base, app, "/api/tree", token=False)
+        call(base, app, "/api/syngate/tree", token=False)
     assert missing.value.code == 401
     with pytest.raises(urllib.error.HTTPError) as forged:
-        call(base, app, "/api/tree", token="forged")
+        call(base, app, "/api/syngate/tree", token="forged")
     assert forged.value.code == 401
     port = int(base.rsplit(":", 1)[1])
     conn = http.client.HTTPConnection("127.0.0.1", port)  # DNS-rebinding defense: loopback Host names only
-    conn.request("GET", "/api/tree", headers={"Host": "evil.example", "X-Assassin-Token": app.token})
+    conn.request("GET", "/api/syngate/tree", headers={"Host": "evil.example", "X-Assassin-Token": app.token})
     assert conn.getresponse().status == 403
     conn.close()
-    status, _ = call(base, app, f"/api/tree?token={app.token}", token=False)
-    assert status == 200  # EventSource cannot set headers; the query token is equivalent
+    assert call(base, app, "/api/syngate/tree")[0] == 200
+    status, _ = call(base, app, f"/?token={app.token}", token=False, raw=True)
+    assert status == 200  # the page's URL carries the token, equivalent to the header
+    assert Socket(server, "syngate", host="evil.example").status == 403  # a component socket stands behind the same fences
+    forged = Socket(server, "syngate")
+    assert forged.hello("forged") is None and forged.close_code == 1008
+    assert Socket(server, "syngate").hello()["ok"]
 
 
 def _hold(port):
@@ -434,15 +551,16 @@ def test_new_and_delete_manage_item_files(server, syngate_tree):
 @pytest.mark.syngate("ASSASSIN-UI-STATUS-POPUP-RUN", "stream")
 def test_review_runs_cli_and_streams_output_until_exit(server):
     base, app = server
-    status, job = call(base, app, "/api/run", {"action": "review", "uids": ["rc-3", "LEAF-001"]})
-    assert status == 200
-    status, body = call(base, app, f"/api/job/{job['job']}/events?token={app.token}", token=False, raw=True)
-    text = body.decode().replace("\r", "")
-    assert "stub: review rc-3 LEAF-001" in text
-    assert "event: done\ndata: 3\n" in text
-    status, snapshot = call(base, app, f"/api/job/{job['job']}")
-    assert snapshot["returncode"] == 3 and snapshot["running"] is False
-    assert "--build-dir" in snapshot["argv"]  # review forwards the build dir
+    sock = Socket(server, "syngate")
+    sock.hello()
+    started = sock.command("run", action="review", uids=["rc-3", "LEAF-001"])
+    assert started["ok"]
+    lines, returncode = console(server, started["result"]["job"])
+    assert any(line.startswith("stub: review rc-3 LEAF-001") for line in lines)
+    assert returncode == 3
+    status, snapshot = call(base, app, f"/api/runtime/job/{started['result']['job']}")
+    assert snapshot["returncode"] == 3 and snapshot["running"] is False and snapshot["lines"] == lines
+    assert "--build-dir" in snapshot["command"]  # review forwards the build dir
 
 
 @pytest.mark.syngate("ASSASSIN-UI-STATUS-POPUP-RUN", "single_flight")
@@ -468,11 +586,11 @@ def test_a_branch_run_addresses_every_leaf_below_it(server, syngate_tree):
     make_item(syngate_dir, "BRANCH-B", "Groups nothing yet.\n", parents=("ROOT",))
     make_item(syngate_dir, "LEAF-002", "It shall nest.\n", parents=("BRANCH-A",), tests=None)
     _, job = call(base, app, "/api/run", {"action": "test", "uids": ["ROOT"]})
-    _, body = call(base, app, f"/api/job/{job['job']}/events?token={app.token}", token=False, raw=True)
-    assert f"stub: test LEAF-002 LEAF-001 --build-dir {app.build_dir} --coverage-out {app.run_coverage}" in body.decode()
+    body = "\n".join(console(server, job["job"])[0])
+    assert f"stub: test LEAF-002 LEAF-001 --build-dir {app.build_dir} --coverage-out {app.run_coverage}" in body
     _, job = call(base, app, "/api/run", {"action": "review", "uids": ["BRANCH-A"]})
-    _, body = call(base, app, f"/api/job/{job['job']}/events?token={app.token}", token=False, raw=True)
-    assert "stub: review LEAF-002 BRANCH-A --build-dir" in body.decode()  # the branch stamps after its children
+    body = "\n".join(console(server, job["job"])[0])
+    assert "stub: review LEAF-002 BRANCH-A --build-dir" in body  # the branch stamps after its children
     with pytest.raises(urllib.error.HTTPError) as barren:
         call(base, app, "/api/run", {"action": "test", "uids": ["BRANCH-B"]})
     assert barren.value.code == 400
@@ -492,17 +610,24 @@ def test_linked_files_are_served_only_from_inside_the_project(server, tmp_path_f
     outside = tmp_path_factory.mktemp("outside") / "LEAK.md"
     outside.write_text("# Leak\n")
     (app.root / "docs" / "LINK.md").symlink_to(outside)
-    status, served = call(base, app, "/api/file?path=docs/GUIDE.md")
+    listed = ["tool.py", "data.json", "blob.bin", assassin_ui.SETTINGS_FILE, ".git/config", "docs/LINK.md", "docs/GONE.md"]
+    (app.syngate_dir / "LEAF-001.yml").write_text(f"---\nparents: [ROOT]\ntest: ~\nsources: [{', '.join(listed)}]\n---\n"
+                                                  "It shall leaf, see [the guide](docs/GUIDE.md) and [above](../GUIDE.md).\n")
+    read = lambda path: call(base, app, f"/api/syngate/file?uid=LEAF-001&path={path}")  # a file is read under the item linking or listing it
+    status, served = read("docs/GUIDE.md")
     assert status == 200 and served["text"] == "# Guide\n" and served["writable"] is True
     for path, text in (("tool.py", "print('hi')\n"), ("data.json", '{"a": 1}\n')):  # any text file, tracked or not, is served read-only
-        status, served_text = call(base, app, f"/api/file?path={path}")
+        status, served_text = read(path)
         assert status == 200 and served_text["text"] == text and served_text["writable"] is False
-    _, state = call(base, app, "/api/fingerprint?file=docs/GUIDE.md&file=docs/GONE.md")
-    assert state["files"] == {"docs/GUIDE.md": served["sha"], "docs/GONE.md": None}
-    for path, code in (("blob.bin", 415), (assassin_ui.SETTINGS_FILE, 403), (".git/config", 403), ("../GUIDE.md", 400), ("docs/../tool.py", 400),
-                       ("docs/LINK.md", 404), ("docs/GONE.md", 404)):  # binary; server's own files; git; traversal; symlink escape; missing
+    sock = Socket(server, "syngate")
+    sock.hello()
+    for path, sha in (("docs/GUIDE.md", served["sha"]), ("docs/GONE.md", None)):  # a file shown is followed by its sha
+        assert sock.command("subscribe", uid="LEAF-001", path=path)["ok"]
+        assert sock.next_event(5)["sha"] == sha
+    for path, code in (("blob.bin", 415), (assassin_ui.SETTINGS_FILE, 403), (".git/config", 403), ("../GUIDE.md", 400), ("docs/../tool.py", 403),
+                       ("docs/LINK.md", 404), ("docs/GONE.md", 404), ("README.md", 403)):  # binary; server's own files; git; traversal; symlink escape; missing; unlinked
         with pytest.raises(urllib.error.HTTPError) as denied:
-            call(base, app, f"/api/file?path={path}")
+            read(path)
         assert denied.value.code == code, path
 
 
@@ -512,16 +637,18 @@ def test_file_save_is_a_compare_and_swap_limited_to_markdown(server):
     guide = app.root / "GUIDE.md"
     guide.write_text("# Guide\n")
     (app.root / "notes.txt").write_text("plain\n")
-    status, saved = call(base, app, "/api/file", {"path": "GUIDE.md", "text": "# Guide\n\nTyped.\n", "base": "# Guide\n"})
-    assert status == 200 and saved["stored"] == {"file": "# Guide\n\nTyped.\n"} and guide.read_text() == "# Guide\n\nTyped.\n"
+    (app.syngate_dir / "LEAF-001.yml").write_text("---\nparents: [ROOT]\ntest: ~\nsources: [notes.txt]\n---\nIt shall leaf, see [the guide](GUIDE.md).\n")
+    sha = lambda text: hashlib.sha256(text.encode()).hexdigest()
+    sock = Socket(server, "syngate")
+    sock.hello()
+    saved = sock.command("save", uid="LEAF-001", path="GUIDE.md", text="# Guide\n\nTyped.\n", base=sha("# Guide\n"))  # with the sha it was loaded at
+    assert saved["result"] == {"uid": "LEAF-001", "path": "GUIDE.md", "sha": sha("# Guide\n\nTyped.\n")} and guide.read_text() == "# Guide\n\nTyped.\n"
     guide.write_text("# Guide\n\nSaid the agent.\n")
-    with pytest.raises(urllib.error.HTTPError) as clash:
-        call(base, app, "/api/file", {"path": "GUIDE.md", "text": "# Guide\n\nTyped more.\n", "base": "# Guide\n\nTyped.\n"})
-    assert clash.value.code == 409 and json.loads(clash.value.read())["current"] == {"file": "# Guide\n\nSaid the agent.\n"}
+    clash = sock.command("save", uid="LEAF-001", path="GUIDE.md", text="# Guide\n\nTyped more.\n", base=sha("# Guide\n\nTyped.\n"))
+    assert clash["status"] == 409 and clash["current"] == {"file": "# Guide\n\nSaid the agent.\n", "sha": sha("# Guide\n\nSaid the agent.\n")}
     assert guide.read_text() == "# Guide\n\nSaid the agent.\n"
-    with pytest.raises(urllib.error.HTTPError) as foreign:
-        call(base, app, "/api/file", {"path": "notes.txt", "text": "edited\n", "base": "plain\n"})
-    assert foreign.value.code == 403 and (app.root / "notes.txt").read_text() == "plain\n"
+    foreign = sock.command("save", uid="LEAF-001", path="notes.txt", text="edited\n", base=sha("plain\n"))
+    assert foreign["status"] == 403 and (app.root / "notes.txt").read_text() == "plain\n"
 
 
 @pytest.mark.syngate("ASSASSIN-UI-RENDER", "csp")
@@ -1104,7 +1231,7 @@ def set_text(page, target, text):
 
 
 @pytest.mark.syngate("AI_CHAT-MENTION-HINT", "page")
-def test_typing_at_in_a_reply_line_or_an_editor_hints_items_and_files_and_a_pick_writes_the_mention(server, chrome):
+def test_typing_at_in_a_reply_line_or_an_editor_hints_items_never_files_and_a_pick_writes_the_mention(server, chrome):
     base, app = server
     for name in ("guide.md", "docs/leaf-notes.md"):
         (app.root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1116,10 +1243,10 @@ def test_typing_at_in_a_reply_line_or_an_editor_hints_items_and_files_and_a_pick
     page.wait(f"document.activeElement === {reply}")
     assert page.eval(MENTION) == [False, []]
     type_keys(page, "@lea")
-    page.wait("document.querySelectorAll('#mention-hint .mention-entry').length === 2")  # the items at once, the files once the listing arrives
-    assert page.eval(MENTION) == [True, ["item:@LEAF-001*", "file:docs/leaf-notes.md"]]  # the item files under syngate/ are not offered
+    page.wait("document.querySelectorAll('#mention-hint .mention-entry').length === 1")
+    assert page.eval(MENTION) == [True, ["item:@LEAF-001*"]]  # the project files matching are never offered
     press(page, "ArrowDown", "ArrowDown", 40)
-    assert page.eval(MENTION)[1] == ["item:@LEAF-001", "file:docs/leaf-notes.md*"]
+    assert page.eval(MENTION)[1] == ["item:@LEAF-001*"]
     press(page, "ArrowUp", "ArrowUp", 38)
     assert page.eval(MENTION)[1][0] == "item:@LEAF-001*"
     assert page.eval("document.getElementById('mention-hint').style.length") == 2  # only the computed position is inline
@@ -1137,7 +1264,7 @@ def test_typing_at_in_a_reply_line_or_an_editor_hints_items_and_files_and_a_pick
     assert page.eval(MENTION) == [False, []]  # nothing matches
     set_text(page, reply, "")
     type_keys(page, "@lea")
-    page.wait("document.querySelectorAll('#mention-hint .mention-entry').length === 2")
+    page.wait("document.querySelectorAll('#mention-hint .mention-entry').length === 1")
     page.eval(f"{reply}.setSelectionRange(0, 0)")
     page.wait("!document.getElementById('mention-hint').matches(':popover-open')")  # the caret left the word
     set_text(page, reply, "")
@@ -1157,18 +1284,15 @@ def test_typing_at_in_a_reply_line_or_an_editor_hints_items_and_files_and_a_pick
     press(page, "Tab", "Tab", 9)
     assert page.eval(MENTION)[0] is False and page.eval(f"{editor}.value") == "It shall leaf. see @ROOT"
     type_keys(page, " @guide")
-    page.wait("document.querySelectorAll('#mention-hint .mention-entry').length === 1")
-    assert page.eval(MENTION) == [True, ["file:guide.md*"]]
-    press(page, "Enter", "Enter", 13)
-    assert page.eval(f"{editor}.value") == "It shall leaf. see @ROOT guide.md"  # a file is written as its project-relative path
+    assert page.eval(MENTION) == [False, []]  # a project file is never offered
     type_keys(page, " @oo")
     page.wait("document.getElementById('mention-hint').matches(':popover-open')")
     press(page, "Escape", "Escape", 27)
-    assert page.eval(MENTION)[0] is False and page.eval(f"[state.editing, {editor}.value]") == ["ROOT/LEAF-001", "It shall leaf. see @ROOT guide.md @oo"]  # Esc closed the hint only
+    assert page.eval(MENTION)[0] is False and page.eval(f"[state.editing, {editor}.value]") == ["ROOT/LEAF-001", "It shall leaf. see @ROOT @guide @oo"]  # Esc closed the hint only
     press(page, "Escape", "Escape", 27)
     assert page.eval("state.editing") is None
     page.wait("drafts.size === 0")
-    assert tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf. see @ROOT guide.md @oo"  # every pick reached the autosave
+    assert tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf. see @ROOT @guide @oo"  # every pick reached the autosave
 
 
 @pytest.mark.syngate("AI_CHAT-025")
@@ -1757,13 +1881,14 @@ def test_turns_are_addressed_by_session_and_number_and_a_session_runs_one_turn_a
 
 
 def linked_page(server, chrome):
-    """The page with LEAF-001 linking docs/GUIDE.md, which links NOTES.md next to it."""
+    """The page with LEAF-001 linking docs/GUIDE.md, which links NOTES.md next to it -- a file LEAF-001 lists in its sources, as a file
+    view serves only what its item links or lists."""
     base, app = server
     docs = app.root / "docs"
     docs.mkdir()
     (docs / "GUIDE.md").write_text("# Guide\n\nSee [the notes](NOTES.md).\n")
     (docs / "NOTES.md").write_text("# Notes\n")
-    (app.syngate_dir / "LEAF-001.yml").write_text("---\nparents: [ROOT]\ntest: ~\n---\nIt shall leaf, see [the guide](docs/GUIDE.md).\n")
+    (app.syngate_dir / "LEAF-001.yml").write_text("---\nparents: [ROOT]\ntest: ~\nsources: [docs/NOTES.md]\n---\nIt shall leaf, see [the guide](docs/GUIDE.md).\n")
     page = item_page(server, chrome)
     page.wait(f"{LEAF_BLOCK}.querySelector('a.filelink')")
     return page
@@ -2492,7 +2617,7 @@ def test_a_reloaded_page_re_attaches_to_the_running_run_and_its_run_tab_stops_it
         page.eval(f"{RUN_PANEL}.querySelector('.run-stop').click()")
         page.wait("state.job === null")
         assert page.eval(CONSOLE)[3:5] == [True, "■ stopped"]
-        snapshot = call(base, app, "/api/job/1")[1]
+        snapshot = call(base, app, "/api/runtime/job/1")[1]
         assert snapshot["running"] is False and snapshot["returncode"] != 0
     finally:
         app.jobs.cancel()
@@ -2563,7 +2688,7 @@ def test_the_close_mark_removes_an_ended_run_console_a_new_run_closing_none_and_
 def test_the_run_consoles_stay_across_a_page_reload_replayed_as_the_server_kept_them_the_selected_one_selected(page, server):
     base, app = server
     ran(page, 2)
-    assert call(base, app, "/api/job/1")[1]["lines"][0].startswith("stub: test LEAF-001")  # the server keeps an ended run once the next one started
+    assert call(base, app, "/api/runtime/job/1")[1]["lines"][0].startswith("stub: test LEAF-001")  # the server keeps an ended run once the next one started
     page.eval("document.querySelectorAll('#bottom-tabs [role=tab]')[0].click()")
     reload(page)
     page.wait("[...document.querySelectorAll('#bottom-tabs [role=tab][data-end=ok] .tab-label')].map((el) => el.textContent).join() === '1. Test,2. Test'")
@@ -2981,13 +3106,13 @@ def test_a_save_refused_for_a_disk_change_raises_the_conflict_bar_and_the_save_m
     page.eval("document.querySelector('#conflicts [data-keep]').click()")
     page.wait("drafts.size === 0 && document.getElementById('save-state').textContent.startsWith('✓ saved ')")
     assert tree_item(server, "LEAF-001")["description_raw"] == "It shall leaf, mine again.\n"  # mine: stored over the disk value
-    page.eval("window.served = window.fetch; window.fetch = (url, opts = {}) => opts.method === 'POST' && String(url).startsWith('/api/item/')"
-              " ? Promise.resolve(new Response('{\"error\": \"boom\"}', { status: 500, headers: { 'Content-Type': 'application/json' } })) : window.served(url, opts)")
+    page.eval("window.served = syngate.command; syngate.command = (op, args) => op === 'edit'"
+              " ? Promise.reject(Object.assign(new Error('boom'), { status: 500, body: { error: 'boom' } })) : window.served(op, args)")
     edit_leaf(page, "It shall leaf, blocked.")
     page.eval("flushAll()")
     assert page.eval(marks) == ["failed", "✗ not saved — click to retry", "✗ not saved — click to retry"] and page.eval(TOASTS) == ["toast :not saved: boom"]
     assert page.eval("document.querySelector('#doc .block.editing .save-mark').classList.contains('failed')")
-    page.eval("window.fetch = window.served")
+    page.eval("syngate.command = window.served")
     page.eval("document.querySelector('#doc .block.editing .save-mark').click()")
     page.wait("drafts.size === 0")
     assert tree_item(server, "LEAF-001")["description_raw"] == "It shall leaf, blocked.\n"  # the click retries
@@ -3125,8 +3250,29 @@ def test_a_message_sent_while_a_turn_runs_is_queued_reaches_the_ai_at_its_next_s
     assert [step["text"] for step in log[1]["steps"] if step["kind"] == "user"] == ["Mid"]
     assert connector.heard[2] == ("Later", "session-2") and app.chats["LEAF-001"].kept()[1] == {"role": "user", "text": "Mid"}
     assert gap == [([{"text": "Later"}], False)] and app.chats["LEAF-001"].queue == []
-    probe = "(() => { state.chats.set('probe', {address: 'probe', log: [], queue: [{text: 'x'}]}); const on = anyRunning(); state.chats.delete('probe'); return on; })()"
-    assert page.eval(probe) is True  # a queue without a turn keeps the page polling for the turn it starts
+
+
+@pytest.mark.syngate("AI_CHAT-SEND-NO-WAIT")
+def test_a_sent_message_shows_at_once_and_the_reply_line_takes_the_next_one_before_the_server_answered(server, chrome):
+    _, app = server
+    page = open_chat(server, chrome)
+    # the sends are held in the page, unsent and unanswered, until the test lets them go in their order
+    page.eval("(() => { const command = synthetic.command; window.held = []; window.letGo = () => window.held.splice(0).reduce((done, go) => done.then(go), Promise.resolve());"
+              " synthetic.command = (op, args) => (op !== 'send' ? command(op, args) : new Promise((resolve, reject) => window.held.push(() => command(op, args).then(resolve, reject)))); })()")
+    line, sending = f"{LEAF}.querySelector('.chat-input').value", f"[...{LEAF}.querySelectorAll('.chat-msg.user.sending')].map((el) => el.textContent)"
+    send(page, "LEAF-001", "First")
+    assert page.eval(line) == "" and page.eval(sending) == ["First"]  # the line empties and the message shows the moment it is sent
+    send(page, "LEAF-001", "Second")  # the line takes the next message while the first is still unanswered
+    assert page.eval(line) == "" and page.eval(sending) == ["First", "Second"] and page.eval("window.held.length") == 2
+    assert "LEAF-001" not in app.live or not app.live["LEAF-001"].log  # the server has heard nothing yet
+    page.eval("window.letGo()")
+    page.wait(f"{LEAF}.querySelectorAll('.chat-msg.ai:not(.interim)').length === 2 && !{LEAF}.querySelector('.chat-msg.user.sending') && !liveOf('LEAF-001').turn")
+    assert [(m["role"], m["text"]) for m in app.live["LEAF-001"].log if m["role"] == "user"] == [("user", "First"), ("user", "Second")]
+    assert page.eval(f"[...{LEAF}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)") == ["First", "Second"]
+    page.eval("synthetic.command = ((command) => (op, args) => (op !== 'send' ? command(op, args) : Promise.reject(Object.assign(new Error('the send was refused'), { status: 503 }))))(synthetic.command)")
+    send(page, "LEAF-001", "Third")
+    page.wait(f"{line} === 'Third' && !{LEAF}.querySelector('.chat-msg.user.sending')")  # a refused send puts the message back, told why
+    assert any("the send was refused" in toast for toast in page.eval(TOASTS))
 
 
 @pytest.mark.syngate("AI_CHAT-SEND-NOW")

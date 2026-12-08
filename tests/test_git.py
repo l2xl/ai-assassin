@@ -17,7 +17,7 @@ import syngate
 import syngatelib
 import synthetic
 from ai_scratcher import gitlib
-from test_assassin_ui import Page, call, chrome  # noqa: F401 -- the page fixtures
+from test_assassin_ui import Page, call, chrome, console, hang_up, watching  # noqa: F401 -- the page fixtures
 from test_assassin_ui_api import SETUP, Scripted, calls, refused, turn
 
 
@@ -48,15 +48,18 @@ def repo_server(repo):
     httpd = assassin_ui.make_server(app, port=0)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
+    stop = watching(app)
     yield f"http://127.0.0.1:{httpd.server_address[1]}", app
+    stop.set()
     httpd.shutdown()
     thread.join()
+    hang_up(app, httpd)
 
 
 def run_review(base, app, uid):
     """The console output of a review run of `uid`, awaited to its end."""
     _, job = call(base, app, "/api/run", {"action": "review", "uids": [uid]})
-    return call(base, app, f"/api/job/{job['job']}/events?token={app.token}", token=False, raw=True)[1].decode()
+    return "\n".join(console((base, app), job["job"])[0])
 
 
 @pytest.mark.syngate("SYNTHETIC-TOOL-GIT", "run")
@@ -213,8 +216,9 @@ def test_the_popup_offers_the_commit_with_ai_and_holds_the_review_while_its_foot
     actions = ("[...document.querySelectorAll('#tests-pop [data-run=\"review\"], #tests-pop [data-commit], #tests-pop .commit-first')]"
                ".map((el) => [el.textContent, el.disabled === true, el.title])")
     page.eval(f"select('LEAF-001', 'ROOT/LEAF-001'); {popup}")
-    assert page.eval(actions) == [["👀 Mark reviewed", True, "commit first: GUIDE.md"],
-                                  ["⎇ Commit with AI", False, "1 file uncommitted — the commit agent commits them in a session of its own, opened in a chat tab"], ["commit first: 1 file", False, "GUIDE.md"]]
+    held = "commit first: the review waits on uncommitted changes of its files"  # git reaches the page as flags, never as the files
+    assert page.eval(actions) == [["👀 Mark reviewed", True, held],
+                                  ["⎇ Commit with AI", False, "the project holds uncommitted changes — the commit agent commits them in a session of its own, opened in a chat tab"], ["commit first", False, held]]
     page.eval("document.querySelector('#tests-pop [data-commit]').click()")
     tab = "document.querySelector('#main-panel .chat-pane:not([hidden])')"
     page.wait(f"{tab}?.querySelector('.chat-msg.ai')")  # the commit agent's session, in a chat tab of its own, opened at once and selected
@@ -228,7 +232,7 @@ def test_the_popup_offers_the_commit_with_ai_and_holds_the_review_while_its_foot
     page.eval(f"{link}.click()")
     assert page.eval("state.tab") == "commit/1"  # the link line selects the tab
     git(app.root, "commit", "-qam", "Draft the guide")
-    page.wait("state.model.uncommitted.length === 0")  # the page follows the repository
+    page.wait("state.model.uncommitted === false")  # the page follows the repository
     page.eval(popup)
     assert page.eval(actions) == [["👀 Mark reviewed", False, ""]]
 

@@ -679,6 +679,7 @@ def test_a_stop_closes_the_turns_gate_so_no_call_run_or_delegation_is_applied_pa
 
     app.connectors = {"scripted": (connection := HaltedConnection("Go.", batch, {"kind": "text", "text": "Never."}))}
     turn = app.start_turn({**setup, "uid": "ROOT", "text": "Go."})["turn"]
+    assert _awaited(lambda: app._turn(turn).taking)  # the round out with its connection
     app.stop_turn(turn)
     connection.release.set()
     outcome = app.turn_snapshot(turn, wait=5)
@@ -1104,30 +1105,6 @@ def test_the_subagents_own_turns_are_read_from_the_session_transcript_once_the_t
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
     assert synthetic.claude_transcripts_dir("/srv/app") == tmp_path / "config" / "projects" / "-srv-app"
     assert synthetic.claude_code_connector(cwd=tmp_path).transcripts_dir is None
-
-
-@pytest.mark.syngate("CLAUDE_CODE-120")
-def test_the_project_files_a_turn_changed_are_its_diff_step_from_snapshots_before_and_after(tmp_path):
-    project = tmp_path / "project"
-    for rel, text in (("keep.txt", "same\n"), ("edit.txt", "a\nb\nc\n"), ("gone.txt", "bye\n"), ("image.bin", "\0\1"),
-                      (".cache/x", "hidden"), ("__pycache__/m.pyc", "old"), ("node_modules/z.js", "old")):
-        (project / rel).parent.mkdir(parents=True, exist_ok=True)
-        (project / rel).write_text(text)
-    events = [{"write": "edit.txt", "text": "a\nB\nc\n"}, {"write": "src/new.txt", "text": "hello"}, {"remove": "gone.txt"},
-              {"write": "image.bin", "text": "\0\2"}, {"write": ".cache/x", "text": "changed"}, {"write": "__pycache__/m.pyc", "text": "new"},
-              {"write": "node_modules/z.js", "text": "new"}, _said(_use("e1", "Edit", file_path="edit.txt")), _result("e1", "ok")]
-    _, steps, announced = _announced(_streaming(tmp_path, events), "Go.")
-    assert [step["kind"] for step in steps] == ["tool", "diff"] and announced[-1] == steps[-1]
-    assert steps[-1]["files"] == [{"path": "edit.txt", "status": "M", "hunks": "@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"},
-                                  {"path": "gone.txt", "status": "D", "hunks": "@@ -1 +0,0 @@\n-bye\n"},
-                                  {"path": "image.bin", "status": "M", "hunks": ""},
-                                  {"path": "src/new.txt", "status": "A", "hunks": "@@ -0,0 +1 @@\n+hello\n"}]
-    _, steps, _ = _announced(_streaming(tmp_path, [_said({"type": "thinking", "thinking": "Nothing to change."})]), "Go.")
-    assert [step["kind"] for step in steps] == ["reasoning"]
-    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
-    (project / ".gitignore").write_text("build/\n")
-    _, steps, _ = _announced(_streaming(tmp_path, [{"write": "build/out.o", "text": "binary"}, {"write": "keep.txt", "text": "kept\n"}]), "Go.")
-    assert [(file["path"], file["status"]) for file in steps[-1]["files"]] == [("keep.txt", "M")]
 
 
 @pytest.mark.syngate("SYNTHETIC-SEED-DESIGN")

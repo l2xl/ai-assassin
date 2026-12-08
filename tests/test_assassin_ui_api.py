@@ -21,7 +21,8 @@ import pytest
 import assassin_ui
 import syngatelib
 import synthetic
-from test_assassin_ui import app, call, server  # noqa: F401 -- the server fixtures of the page tests
+from test_assassin_ui import app, call, console, server  # noqa: F401 -- the server fixtures of the page tests
+from wsclient import Socket
 
 SETUP = {"connector": "echo", "model": "model-a", "effort": "low"}
 
@@ -153,8 +154,11 @@ def test_chats_are_kept_in_a_file_next_to_the_tree_across_server_runs_and_droppe
     assert sorted(reread.chats) == ["LEAF-001/1", "explore/3"] and reread.off_count == 3  # an item no longer in the tree; an off-context session is kept
 
     gate = threading.Event()
-    app.connectors = {"echo": Scripted(held(gate))}
+    app.connectors = {"echo": (slow := Scripted(held(gate)))}
     running = call(base, app, "/api/turn", {**SETUP, "uid": "ROOT", "text": "Slow"})[1]["turn"]
+    deadline = time.monotonic() + 5
+    while not slow.heard and time.monotonic() < deadline:  # the turn prepared, out with its connection
+        time.sleep(0.02)
     app.save_chats()
     root = kept("ROOT/1")
     assert isinstance(root.pop("started"), float)
@@ -334,10 +338,10 @@ def test_a_message_whose_turn_fails_to_be_prepared_stays_in_the_log_under_the_er
     def broken(chat):
         raise KeyError("message")
     monkeypatch.setattr(app, "_replay", broken)
-    status, body = refused(base, app, "/api/turn", {**SETUP, "uid": "LEAF-001", "text": "Second"})
+    body = turn(base, app, "LEAF-001", "Second")  # the send answered at once with the turn, which fails while it is prepared
     roles = lambda log: [(m["role"], m["text"]) for m in log]
-    assert status == 500 and "KeyError" in body["error"] and roles(body["chat"]["log"])[2:] == [("user", "Second"), ("error", body["error"])]
-    assert roles(call(base, app, "/api/chats")[1]["chats"]["LEAF-001/1"]["log"]) == roles(body["chat"]["log"]) and len(scripted.heard) == 1  # the AI not called
+    assert body["status"] == 500 and "KeyError" in body["error"]
+    assert roles(call(base, app, "/api/chats")[1]["chats"]["LEAF-001/1"]["log"])[2:] == [("user", "Second"), ("error", body["error"])] and len(scripted.heard) == 1  # the AI not called
     monkeypatch.undo()
     retried = turn(base, app, "LEAF-001", "Second", retry=True)
     assert retried["reply"] == "sent" and scripted.heard[1]["text"].rpartition("\n")[2] == "Second"
@@ -407,27 +411,27 @@ def test_a_cancelled_run_ends_with_its_whole_process_group_and_the_api_answers_b
     base, app = server
     app.cli_prefix = STUB_FAMILY
     job = call(base, app, "/api/run", {"action": "clear", "uids": ["LEAF-001"]})[1]["job"]
-    snapshot = lambda: call(base, app, f"/api/job/{job}")[1]
+    snapshot = lambda: call(base, app, f"/api/runtime/job/{job}")[1]
     deadline = time.monotonic() + 5
     while not snapshot()["lines"] and time.monotonic() < deadline:
         time.sleep(0.05)
     child = int(snapshot()["lines"][0].split()[1])
-    assert _alive(child) and refused(base, app, "/api/job/999/cancel", {})[0] == 404
-    assert call(base, app, f"/api/job/{job}/cancel", {})[1] == {"ok": True}
+    sock = Socket(server, "runtime")
+    sock.hello()
+    assert _alive(child) and sock.command("cancel", job=999)["status"] == 404
+    assert sock.command("cancel", job=job)["result"] == {"ok": True}
     deadline = time.monotonic() + 6
     while (snapshot()["running"] or _alive(child)) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert snapshot()["running"] is False and snapshot()["returncode"] != 0 and not _alive(child)
 
     with pytest.raises(urllib.error.HTTPError) as bad:
-        call(base, app, "/api/chats?since=x")
-    assert bad.value.code == 400 and json.loads(bad.value.read()) == {"error": "'since' must be a number"}
-    with pytest.raises(urllib.error.HTTPError) as bad:
-        call(base, app, "/api/turn/LEAF-001/1:1?wait=soon")
-    assert bad.value.code == 400 and json.loads(bad.value.read()) == {"error": "'wait' must be a number"}
+        call(base, app, f"/api/runtime/job/{job}?since_offset=x")
+    assert bad.value.code == 400 and json.loads(bad.value.read()) == {"error": "'since_offset' is a line offset, a whole number"}
+    assert sock.command("cancel", job="soon") == {"re": 3, "ok": False, "error": "'job' is the number of a job", "status": 400}
     monkeypatch.setattr(app, "build_model", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     with pytest.raises(urllib.error.HTTPError) as crashed:
-        call(base, app, "/api/tree")
+        call(base, app, "/api/syngate/tree")
     assert crashed.value.code == 500 and json.loads(crashed.value.read()) == {"error": "RuntimeError: boom"}
 
 
@@ -440,46 +444,18 @@ def test_a_review_run_stamps_only_the_items_whose_own_review_does_not_stand_and_
     syngatelib.write_item(standing)
     syngatelib.write_item(syngatelib.Item(uid="BRANCH-B", path=syngate_dir / "BRANCH-B.yml", description="Edited since\n\nIt shall move.\n", parents=["ROOT"], reviewed="b" * 64))
     job = call(base, app, "/api/run", {"action": "review", "uids": ["ROOT"]})[1]["job"]
-    body = call(base, app, f"/api/job/{job}/events?token={app.token}", token=False, raw=True)[1].decode()
+    body = "\n".join(console(server, job)[0])
     assert "stub: review BRANCH-B LEAF-001 ROOT --build-dir" in body  # BRANCH-A's stamp stands, BRANCH-B's no longer matches
     status, refusal = refused(base, app, "/api/run", {"action": "review", "uids": ["BRANCH-A"]})
     assert (status, refusal["error"]) == (400, "nothing under BRANCH-A needs review")
 
 
 @pytest.mark.syngate("AI_CHAT-MENTION-HINT", "api")
-def test_the_project_files_endpoint_lists_tracked_files_else_a_bounded_walk_inside_the_project_behind_the_token(server, tmp_path, tmp_path_factory, monkeypatch):
+def test_the_server_offers_no_listing_of_the_project_files(server, tmp_path):
     base, app = server
-    outside = tmp_path_factory.mktemp("outside") / "secret.txt"
-    outside.write_text("secret\n")
-    for name in ("README.md", "src/main.py", "src/deep/util.py", "node_modules/pkg/index.js", ".venv/lib/mod.py", ".git/config", "cmake-build-debug/out.o", "__pycache__/x.pyc"):
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text("x\n")
-    (tmp_path / "escape.txt").symlink_to(outside)
-    with pytest.raises(urllib.error.HTTPError) as missing:
-        call(base, app, "/api/files", token=False)
-    assert missing.value.code == 401
-
-    app.git = False
-    listed = call(base, app, "/api/files")[1]
-    assert listed["files"] == sorted(["README.md", "src/main.py", "src/deep/util.py"]) and listed["truncated"] is False  # the item files under syngate/ are not offered
-    monkeypatch.setattr(assassin_ui, "FILES_LIMIT", 2)
-    capped = call(base, app, "/api/files")[1]
-    assert len(capped["files"]) == 2 and capped["truncated"] is True
-    monkeypatch.undo()
-
-    if shutil.which("git") is None:
-        return
-    git = lambda *args: subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
-    git("init", "-q")
-    for name in ("README.md", "src/main.py", "escape.txt", "node_modules/pkg/index.js"):
-        git("add", "-f", name)
-    (tmp_path / "gone.txt").write_text("x\n")
-    git("add", "gone.txt")
-    (tmp_path / "gone.txt").unlink()
-    app.detect_git()
-    assert app.git is True
-    tracked = call(base, app, "/api/files")[1]["files"]
-    assert tracked == ["README.md", "node_modules/pkg/index.js", "src/main.py"]  # tracked files only: no untracked, deleted or outside-pointing ones
+    (tmp_path / "README.md").write_text("x\n")
+    status, refusal = refused(base, app, "/api/files", None)
+    assert status == 404 and not hasattr(app, "list_files")
 
 
 @pytest.mark.syngate("AI_CHAT-REPLY-TEXT")

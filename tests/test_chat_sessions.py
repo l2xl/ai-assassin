@@ -20,6 +20,7 @@ from test_agents import Heard, Routed, _calls, _library_agent, _routed
 from test_assassin_ui import app, call, server  # noqa: F401 -- the app and server fixtures of the page tests
 from test_assassin_ui_api import SETUP, Scripted, calls, refused, turn
 from test_matching import embed
+from wsclient import Socket
 
 
 class Keyed(Scripted):
@@ -63,23 +64,26 @@ def test_a_session_is_addressed_by_its_item_and_number_never_reused_and_a_turn_b
     assert turn(base, app, "LEAF-001", "First")["turn"] == "LEAF-001/1:1" and turn(base, app, "LEAF-001", "Second")["turn"] == "LEAF-001/1:2"
     assert turn(base, app, "ROOT", "Other")["turn"] == "ROOT/1:1"  # counted per item
     assert turn(base, app, "LEAF-001", "Anew", fresh=True)["turn"] == "LEAF-001/2:1"  # the turns of a session are numbered from 1
-    listed = call(base, app, "/api/chats")[1]
+    listed = call(base, app, "/api/synthetic/chats")[1]
     assert sorted(listed["chats"]) == ["LEAF-001/1", "LEAF-001/2", "ROOT/1"] and listed["live"] == {"LEAF-001": "LEAF-001/2", "ROOT": "ROOT/1"}
     assert sorted((c["address"], c["uid"], c["number"]) for c in listed["chats"].values()) == [("LEAF-001/1", "LEAF-001", 1), ("LEAF-001/2", "LEAF-001", 2), ("ROOT/1", "ROOT", 1)]
-    assert call(base, app, "/api/chat/LEAF-001", {"erase": True})[1]["address"] == "LEAF-001/3"  # the erased number is not given again
-    assert turn(base, app, "LEAF-001", "Third conversation")["turn"] == "LEAF-001/3:1" and "LEAF-001/2" not in call(base, app, "/api/chats")[1]["chats"]
+    sock = Socket(server, "synthetic")
+    sock.hello()
+    assert sock.command("erase", uid="LEAF-001")["result"] == {"erased": "LEAF-001/2", "session": "LEAF-001/3"}  # the erased number is not given again
+    assert turn(base, app, "LEAF-001", "Third conversation")["turn"] == "LEAF-001/3:1" and "LEAF-001/2" not in call(base, app, "/api/synthetic/chats")[1]["chats"]
 
-    started = call(base, app, "/api/turn", {**SETUP, "session": "LEAF-001/1", "text": "Further"})[1]  # any session by its address
-    assert started["turn"] == "LEAF-001/1:3" and started["chat"]["address"] == "LEAF-001/1"
+    started = sock.command("send", session="LEAF-001/1", text="Further", **SETUP)["result"]  # any session by its address
+    assert started == {"session": "LEAF-001/1", "turn": "LEAF-001/1:3"}
     assert call(base, app, "/api/turn/LEAF-001/1:3?wait=10")[1]["reply"] == "done"
-    whole = call(base, app, "/api/chat/LEAF-001/1")[1]
+    whole = call(base, app, "/api/synthetic/chat/LEAF-001/1")[1]
     assert [m["text"] for m in whole["log"] if m["role"] == "user"] == ["First", "Second", "Further"] and whole["address"] == "LEAF-001/1"
-    assert call(base, app, "/api/chat/LEAF-001/1", {"effort": "low"})[1]["address"] == "LEAF-001/1"  # changed by its address too
-    for path, payload in (("/api/chat/LEAF-001/9", None), ("/api/chat/LEAF-001/2", None), ("/api/turn/LEAF-001:1", None), ("/api/turn/LEAF-001/1:9", None),
-                          ("/api/turn", {**SETUP, "session": "LEAF-001/9", "text": "Nowhere"})):
+    assert sock.command("setup", session="LEAF-001/1", effort="low")["result"] == {"session": "LEAF-001/1"}  # changed by its address too
+    for path in ("/api/synthetic/chat/LEAF-001/9", "/api/synthetic/chat/LEAF-001/2", "/api/synthetic/chat/LEAF-001"):
         with pytest.raises(Exception) as missing:
-            call(base, app, path, payload)
+            call(base, app, path)
         assert missing.value.code == 404, path
+    for op, args in (("stop", {"turn": "LEAF-001:1"}), ("stop", {"turn": "LEAF-001/1:9"}), ("send", {**SETUP, "session": "LEAF-001/9", "text": "Nowhere"})):
+        assert sock.command(op, **args)["status"] == 404, args
 
 
 @pytest.mark.syngate("AI_CHAT-SESSION-PARALLEL")
@@ -99,8 +103,9 @@ def test_the_sessions_of_one_item_run_their_turns_at_the_same_time_each_with_its
     assert queued["queued"] == 1 and app.chats["LEAF-001/1"].queue == [{"text": "Then"}] and app.chats["LEAF-001/2"].queue == []  # nothing queued into another
     echo.gates["Slow two"].set()
     assert call(base, app, f"/api/turn/{two}?wait=10")[1]["reply"] == "reply to Slow two" and app.chats["LEAF-001/1"].running  # one ends, the other goes on
+    running = app._turn(one)  # held: the queued message's turn starts the moment this one ends, and only the latest turn is addressed
     echo.gates["Slow one"].set()
-    assert call(base, app, f"/api/turn/{one}?wait=10")[1]["reply"] == "reply to Slow one"
+    assert running.snapshot(10)["reply"] == "reply to Slow one"
     until(lambda: texts(app.chats["LEAF-001/1"])[-1] == "reply to Then")
     first, second = app.chats["LEAF-001/1"], app.chats["LEAF-001/2"]
     assert texts(first) == ["First", "reply to First", "Slow one", "reply to Slow one", "Then", "reply to Then"] and first.turns == 3

@@ -1,9 +1,9 @@
 # AI Assassin
 
 A general-purpose AI assistant, built around deep iterative analysis of the
-user–AI dialog and synthesis of its content into a **Synergy Context Gate (syngate)** — a DAG of
+user–AI dialog and synthesis of its content into a **Synergy Context/Test+Review Gate (syngate)** — a tree/DAG of
 statements about the project of chat subject that then constructs the optimal context for the AI model,
-per replica of the dialog.
+per replica of the dialog. At least leaf theses may be linked to automatic test cases and frozen by signed review marks, forming status gate (green/red, reviewed/violated). 
 
 AI Assassin is the synergy of four parts:
 

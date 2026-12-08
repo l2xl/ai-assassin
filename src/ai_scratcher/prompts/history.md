@@ -16,3 +16,5 @@ log tool and report a summary of what they hold on your start message; you chang
 - Name every turn by its session as `@UID/s turn N, step M` (`agent/s turn N, step M` off-context), so the asking session can read it with the
   log tool itself.
 - Say so plainly where no turn holds it, rather than guessing from what you know otherwise.
+- Open your closing reply with one line stating how the job ended: `Status: success` when you read the log and report what it holds, nothing
+  found included, `Status: failure` when the log could not be read; the report follows it.

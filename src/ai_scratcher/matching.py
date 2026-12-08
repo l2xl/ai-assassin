@@ -7,8 +7,16 @@ threshold, and the confirmation by the match agent among several. Nothing here r
 callables the caller injects."""
 
 import json
+import re
 
-from . import tiering
+from . import synthetic, tiering
+
+# How the job of a matched agent ended (ORCHESTRATOR-MATCH-STATUS): the first line of its closing reply, `Status: <word>`.
+SILENT, SUCCESS, FAILURE = "silent", "success", "failure"
+STATUS_RE = re.compile(r"\A[ \t]*Status:[ \t]*(silent|success|failure)\b[^\n]*(?:\n|\Z)", re.IGNORECASE)
+CLOSED_BY_HARNESS = synthetic.TURN_CLOSED.partition("{")[0]
+RETURN_HEAD = "Report of the matched agent {name} (session {session}), ended with status {status}:\n"
+MUST_REACT = "The agent's job failed and it cannot mend it: this session must react to the report -- mend it, delegate or tell the user what is left.\n"
 
 # The origins a turn comes from (design/orchestrator/orchestrator.md): only the first is matched.
 USER_MESSAGE = "message"
@@ -96,6 +104,25 @@ def matched_report(name, message, report):
 def matched(origin):
     """Whether a turn of `origin` is matched against the off-context agents: a user's message alone."""
     return origin == USER_MESSAGE
+
+
+def agent_status(reply, failed=False):
+    """(status, report) of the closing `reply` of a matched agent's session: the status its first line states with that line taken off, success
+    where it states none; failure whatever it states when the session ended in an error or a stop -- `failed` -- or the harness closed its turn."""
+    text = str(reply or "")
+    found = STATUS_RE.match(text)
+    report = (text[found.end():] if found else text).strip()
+    if failed or text.startswith(CLOSED_BY_HARNESS):
+        return FAILURE, report
+    return (found.group(1).lower() if found else SUCCESS), report
+
+
+def return_message(name, session, status, report):
+    """The harness message handing the report of the agent `name`'s `session` back to the session the message was typed in; None for a silent one.
+    A failure says the session must react to it."""
+    if status == SILENT:
+        return None
+    return RETURN_HEAD.format(name=name, session=session, status=status) + (MUST_REACT if status == FAILURE else "") + report + "\n"
 
 
 def match(match_agent, items, agents, message, history, embed, judge, origin=USER_MESSAGE, threshold=MATCH_THRESHOLD):

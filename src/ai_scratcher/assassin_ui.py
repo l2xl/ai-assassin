@@ -8,7 +8,7 @@
 tree under `syngate/`: the DAG with live status rollup, per-field item edits
 (autosave) and drag-and-drop placement through the canonical writer, the AI chat
 anchored at every item, and test / review / clear runs driven through `syngate.py`
-subprocesses with output streamed to the browser over SSE. Stamping stays in the
+subprocesses with output streamed to the browser over the runtime socket. Stamping stays in the
 syngate CLI code path, so the browser button and the terminal command are the same
 user action. A change of the engine's own Python sources re-executes the server in
 place once no turn or run is live, keeping its port, token and chats; a changed page
@@ -44,10 +44,14 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import yaml
+
 from . import api_connection
+from . import backend_api
 from . import cc_transcript
 from . import assassin_setup
 from . import filelib
+from . import frontend_api
 from . import loglib
 from . import gitlib
 from . import greplib
@@ -55,10 +59,13 @@ from . import matching
 from . import patchlib
 from . import pruning
 from . import recommend
+from . import runtime_api
 from . import security
 from . import services
 from . import syngatelib
+from . import syngate_web_api
 from . import synthetic
+from . import synthetic_api
 from . import tiering
 from . import tiling
 from . import websurf
@@ -77,21 +84,12 @@ DEFAULT_COVERAGE = ("pytest-coverage.jsonl", "syngate_coverage.jsonl", "build-ci
 RUN_COVERAGE = "syngate_coverage.jsonl"
 # The ended runs the runner keeps with their output, so a reloaded page opens their consoles again.
 JOB_HISTORY = 20
-# A session's address -- `<UID>/<s>`, `<agent>/<s>` off-context (AI_CHAT-SESSION-ADDRESS) -- and the routes naming sessions and turns by it:
-# a turn is `<session>:<n>`, the chat route takes an address or, for an item's live session, its bare UID.
-ADDRESS = r"[A-Za-z0-9_\-]+/\d+"
-TURN_ROUTE = rf"/api/turn/({ADDRESS}:\d+)"
-CHAT_ROUTE = rf"/api/chat/({ADDRESS}|[A-Za-z0-9_\-]+)"
-# The wire log's read routes (SYNTHETIC-WIRE-READ): a session's entries past a number -- an item's legacy log as `<UID>/legacy` --, a long
-# poll awaiting the next one at most WIRE_WAIT seconds, and a payload blob by its sha256.
-WIRE_ROUTE = r"/api/wire/([A-Za-z0-9_\-]+/(?:\d+|legacy))"
-WIRE_BLOB_ROUTE = r"/api/wire/blob/([0-9a-f]{64})"
-WIRE_WAIT = 30
+# The backend API's routes (ASSASSIN-BACKEND-API): a registered component's socket and its REST snapshots, the hub serving both.
+API_SOCKET_ROUTE = r"/api/([a-z][a-z_]*)/ws"
+API_ROUTE = r"/api/([a-z][a-z_]*)/(.+)"
 # Project files opened from a link: git-tracked files are readable, only markdown is written.
 FILE_LIMIT = 1 << 20
 # The project files the mention hint offers: at most this many, the walk without git skipping hidden folders and these.
-FILES_LIMIT = 5000
-WALK_SKIPPED = {"node_modules", "__pycache__", "venv", "env", "dist", "build", "target", "site-packages"}
 # The chats of the items, kept next to the tree across server runs; a settled change is written this many seconds after the first.
 CHATS_FILE = "assassin_chats.json"
 LEGACY_CHATS_FILE = "syngate_chats.json"
@@ -181,6 +179,7 @@ ENGINE_POLL = 1.0
 TOKEN_ENV = "ASSASSIN_TOKEN"
 LISTEN_ENV = "ASSASSIN_LISTEN_FD"
 RESTARTING = "the engine is restarting — send again in a moment"
+RESUME_TEXT = "The engine restarted and interrupted this turn; continue it."
 # Seconds a restart gives the held turns it stops to end, so they are written out as stopped.
 HELD_GRACE = 5.0
 # Run in a fresh interpreter before a restart: every engine source compiles and the server imports.
@@ -189,11 +188,8 @@ REVIEW_MESSAGE = ("Formulate the commit message of the review that stamped {stam
                   "these commits since the last review commit changed, newest first:\n{subjects}")
 
 
-class ApiError(Exception):
-    def __init__(self, status, message, **extra):
-        super().__init__(message)
-        self.status = status
-        self.extra = extra
+# The refusal of a request, a socket command or a tree call, defined with the backend API so its components raise it without importing this module.
+ApiError = backend_api.ApiError
 
 
 def git_label(call):
@@ -225,10 +221,11 @@ class Job:
     """One run of the runner; `then`, given the job once its process exited, yields the lines of what closes the run -- a review
     commit -- and the run stays live until it is done, the chat `turn` it awaits meanwhile stopped with the run."""
 
-    def __init__(self, job_id, argv, then=None):
+    def __init__(self, job_id, argv, then=None, observe=None):
         self.id = job_id
         self.argv = argv
         self.then = then
+        self.observe = observe  # `observe(kind, job, lines, offset)` is told of every line said and of the end, for the runtime API
         self.turn = None
         self.lines = []
         self.returncode = None
@@ -238,7 +235,10 @@ class Job:
     def say(self, line):
         with self.cond:
             self.lines.append(line)
+            offset = len(self.lines)
             self.cond.notify_all()
+        if self.observe:
+            self.observe("output", self, [line], offset)
 
     def snapshot(self):
         with self.cond:
@@ -366,6 +366,8 @@ class Turn:
         self.rounds, self.pruning = 0, None  # the rounds the turn sent to its connection, the thread of its prune agent
         self.held, self.offer, self.answer = None, None, None  # what the turn asks while it is held, the recommendation it offers, the user's answer
         self.batch = None  # the calls step of the batch in flight, which a recommendation asked meanwhile holds
+        self.taking = False  # whether a round of the turn's own is out with its connection, which may take a message while it works
+        self.feeding = threading.RLock()  # held over every message written into its round and the queueing of one refused, so they go in order
         self.cond = threading.Condition()
 
     def elapsed(self):
@@ -387,6 +389,7 @@ class Turn:
         with self.cond:
             self.outcome = outcome
             self.cond.notify_all()
+        self.changed()  # the turn's end is a change of its chat's state
 
     def snapshot(self, wait=0):
         with self.cond:
@@ -457,6 +460,7 @@ class Chat:
         self.scan = security.scan_mark()  # the external text the conversation took and has not had scanned; ends with the conversation
         self.prune = pruning.new_state()  # the prune verdicts and the switches set by hand of the live conversation; ends with it
         self.keep = {}  # what the session keeps of its start: the composed system prompt, the statements and the files measured; ends with the session
+        self.interrupted = False  # whether the engine's restart stopped the session's last turn: the restarted engine continues it, once
 
     def conversation(self):
         """The live conversation as it is kept with the chat log: its log, session and setup and, where they hold anything, its kept session start,
@@ -571,7 +575,8 @@ class Chat:
     def record(self):
         """The session as it is kept across server runs: what is settled, never the turn in flight."""
         return {"uid": self.uid, **({"agent": self.agent, "from": self.source, "anchor": self.anchor} if self.agent else {}), "number": self.number,
-                "origin": self.origin, "turns": self.turns, **self.conversation(), **({"reports": list(self.reports)} if self.reports else {})}
+                "origin": self.origin, "turns": self.turns, **self.conversation(), **({"reports": list(self.reports)} if self.reports else {}),
+                **({"interrupted": True} if self.interrupted else {})}
 
     @classmethod
     def restore(cls, record):
@@ -590,6 +595,7 @@ class Chat:
         chat.keep = live.get("keep") or {}
         chat.restore_state(live)
         chat.reports = [report for report in record.get("reports") or () if isinstance(report, str)]
+        chat.interrupted = record.get("interrupted") is True
         return chat
 
     def restore_state(self, stored):
@@ -698,13 +704,14 @@ class JobRunner:
         self._counter = 0
         self.current = None
         self.ended = collections.deque(maxlen=JOB_HISTORY)
+        self.observe = None  # handed to every job started
 
     def start(self, argv, cwd, then=None):
         with self._lock:
             if self.current and self.current.returncode is None:
                 raise ApiError(409, f"a run is already in progress (job {self.current.id})")
             self._counter += 1
-            job = Job(self._counter, argv, then)
+            job = Job(self._counter, argv, then, self.observe)
             try:
                 job.proc = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE,
                                             stderr=subprocess.STDOUT, text=True, bufsize=1, start_new_session=True)
@@ -728,6 +735,9 @@ class JobRunner:
         with job.cond:
             job.returncode = job.proc.returncode
             job.cond.notify_all()
+            offset = len(job.lines)
+        if job.observe:
+            job.observe("end", job, [], offset)
 
     def get(self, job_id):
         """The live job or one of the ended ones kept, by its id; None once it is no longer kept."""
@@ -785,6 +795,8 @@ class AssassinApp:
                                                              if getattr(connector, "settings_section", None) else {}))
                            for name, connector in synthetic.CONNECTORS.items()}
         self.websurf = websurf.bridge(self.token)
+        # The backend API's hub, which the components' REST snapshots, sockets and events go through (ASSASSIN-BACKEND-API).
+        self.hub = backend_api.hub(self)
         # The wire log of every chat, its credentials redacted -- the keys the connections' settings hold among them (SYNTHETIC-WIRE).
         self.wire = wirelog.store(self.root, secrets=self.wire_secrets)
         # The embedding and the reranker of the file measuring, set where a test or a caller brings its own; None serves them by the `orchestrator` settings.
@@ -810,6 +822,13 @@ class AssassinApp:
         # The step of the first setup under way, which every chat shows in place of its reply line's hint; None while none runs.
         self.setup_step = None
         self.detect_git()
+        # The backend API's frontend and runtime components (ASSASSIN-FRONTEND-API, ASSASSIN-RUNTIME-API); `frontend` publishes the changes of the engine and the page.
+        self.frontend = frontend_api.plug(self.hub, lambda: page_sha())
+        runtime_api.plug(self.hub)
+        # The backend API's syngate component (SYNGATE-WEB-API); its watch publishes every change of the tree, its files and the work tree.
+        self.syngate = syngate_web_api.plug(self.hub)
+        # The backend API's synthetic component (SYNTHETIC-API); every change of the chats goes out through it as its events (`_bump`).
+        self.synthetic_api = synthetic_api.plug(self.hub)
 
     def first_setup(self, run=None):
         """Run the first setup -- `run(root, say)`, `assassin_setup.run` by default -- on a thread of its own while the server settings hold no
@@ -906,6 +925,8 @@ class AssassinApp:
             for chat in self._sessions():
                 if chat.running and previous is not None and chat.asked == previous:
                     chat.asked = None
+            if previous is not None:
+                self._bump(settled=False)
         self.alert_cleared()
 
     def services_state(self):
@@ -1217,6 +1238,16 @@ class AssassinApp:
         items, _ = syngatelib.load_tree(self.syngate_dir)
         return items
 
+    def _known(self, uid):
+        """Whether `_load` would hold the item `uid` -- a file of that name parsing to a mapping -- reading no other item's file."""
+        for path in self.syngate_dir.rglob("*.yml"):
+            try:
+                if path.stem == uid and isinstance(syngatelib.parse_item(path.read_text(encoding="utf-8")), dict):
+                    return True
+            except (yaml.YAMLError, ValueError):
+                continue
+        return False
+
     # Every mutation from the page is the user's own act, so it passes `clear`:
     # the stamps it moves are dropped, where an AI-proxied call leaves them
     # standing over changed content and the review reads as violated.
@@ -1295,46 +1326,6 @@ class AssassinApp:
         text = self._text(path, rel)
         return {"path": rel, "text": text, "sha": hashlib.sha256(text.encode()).hexdigest(), "writable": writable}
 
-    def _walk(self):
-        """(the project-relative paths of a walk of the project, hidden and build folders skipped; whether it ended past `FILES_LIMIT`)."""
-        found = []
-        for folder, dirs, names in os.walk(self.root):
-            dirs[:] = sorted(d for d in dirs if not d.startswith((".", "cmake-build")) and d not in WALK_SKIPPED)
-            found += [(Path(folder) / name).relative_to(self.root).as_posix() for name in sorted(names)]
-            if len(found) > FILES_LIMIT:
-                return found, True
-        return found, False
-
-    def list_files(self):
-        """{files, truncated}: the project-relative files the mention hint offers -- the git-tracked ones while git is at hand, else a
-        bounded walk -- sorted, never one that resolves outside the project nor an item file under `syngate/`."""
-        root, items = self.root.resolve(), self.syngate_dir.resolve()
-        if self.git:
-            listed = gitlib.git(self.root, "ls-files", "-z")
-            names, cut = [name for name in listed.stdout.split("\0") if name] if listed.returncode == 0 else [], False
-        else:
-            names, cut = self._walk()
-        files = []
-        for rel in sorted(names):
-            path = root / rel
-            try:
-                inside = path.is_file() and path.resolve().is_relative_to(root)
-                item_file = path.suffix == ".yml" and path.resolve().is_relative_to(items)  # items are mentioned by `@UID`, their files are not offered
-            except OSError:
-                continue
-            if inside and not item_file:
-                files.append(rel)
-        return {"files": files[:FILES_LIMIT], "truncated": cut or len(files) > FILES_LIMIT}
-
-    def file_shas(self, rels):
-        shas = {}
-        for rel in rels:
-            try:
-                shas[rel] = self.read_file(rel)["sha"]
-            except ApiError:
-                shas[rel] = None
-        return shas
-
     def save_file(self, data):
         """Whole-file compare-and-swap against the text the page loaded, the
         file twin of `save_item`."""
@@ -1355,7 +1346,7 @@ class AssassinApp:
         """{version, chats, live}: every session as the server holds it, by its address, and the address of the live session of every item
         holding one -- a session filed behind its item's live one and running no turn as its summary alone, `chat_snapshot` giving it whole;
         `legacy` names the items holding a wire log of the earlier per-item layout. With `since`, awaited up to `wait` seconds for a change
-        past that version -- one long poll serves a page however many turns run."""
+        past that version, however many turns run."""
         with self._chat_lock:
             if since is not None:
                 self._chat_lock.wait_for(lambda: self.chats_version > since, timeout=wait)
@@ -1487,6 +1478,8 @@ class AssassinApp:
         """Announce a change of the chats; a settled one -- anything but the steps of a running turn -- is also written out, debounced."""
         self.chats_version += 1
         self._chat_lock.notify_all()
+        if getattr(self, "synthetic_api", None) is not None:
+            self.synthetic_api.changed()
         if settled and self._writer is None:
             self._writer = threading.Timer(WRITE_DELAY, self.save_chats)
             self._writer.daemon = True
@@ -1633,7 +1626,7 @@ class AssassinApp:
         if isinstance(chat.setup.get("modes"), list):
             chat.setup["modes"] = [mode for mode in chat.setup["modes"] if not table.get(mode)]
 
-    def start_turn(self, data, parent=None, chat=None, waiting=None):
+    def start_turn(self, data, parent=None, chat=None, waiting=None, offer=True):
         """Start one turn of a session -- the one `session` addresses, else the live session of the item `uid`, or the `chat` the harness
         itself starts it in; a `name` begins an off-context session of that agent from the session instead (`start_agent`) -- the typed text joins the log, marked as an `agent` message when a parent turn sent it,
         a `statement` is the content itself and is not repeated as the first message of a conversation, `fresh` filing the live one
@@ -1641,16 +1634,20 @@ class AssassinApp:
         polls through `turn_snapshot`, delegated by the `parent` turn from its start; -> `{"turn": "<session>:<n>", "chat": …}`, the chat
         stamped with the chats `version`.
         A turn of a conversation whose anchored statement changed since its previous turn is headed by the `STATEMENT_NOTE` message.
-        While a turn of the chat runs, a plain message marked `queue` joins the chat's queue instead -- the running turn hands it to the
-        model at its next round, or the next turn starts with it once the running one ends -- and one marked `interrupt` joins it and
+        While a turn of the chat runs, a plain message marked `queue` is first offered to its round in flight, written into it at once
+        where the connection takes input while it works (`_deliver`) -> `{"delivered": the turn, "chat": …}`; one the round does not take,
+        or sent behind messages already queued, joins the chat's queue instead -- the running turn writes it into its round the moment
+        that round takes input (`_feed`), else hands it to the model at its next round, or the next turn starts with it once the running
+        one ends -- and one marked `interrupt` joins it and
         stops the running turn, so the next turn carries it on in the same session; -> `{"queued": n, "chat": …}`. The `waiting` entries
         of the chat's queue still in it start a turn as messages of their own, sent together, and leave the queue as they join the log, so
         every read of the chats shows them in one or the other; under a blocking alert they stay queued.
-        The messages join the log first, before the turn is prepared: a failure preparing it is logged as an error under them and refused
-        with the `chat`, so nothing the user sent is lost and a retry sends it again."""
+        The messages join the log and the send is answered before the turn is prepared, on the turn's own thread: a failure preparing it
+        is logged as an error under them and ends the turn, so nothing the user sent is lost and a retry sends it again."""
         uid, text = str(data.get("uid") or ""), str(data.get("text") or "")
         if chat is None and data.get("name"):
             return self.start_agent(str(data["name"]), data)
+        offered = None
         with self._chat_lock:
             if self.engine["restarting"]:
                 raise ApiError(503, RESTARTING)
@@ -1659,10 +1656,13 @@ class AssassinApp:
             uid = chat.uid or self._address(chat)
             plain = not (data.get("statement") or data.get("retry") or data.get("fresh") or data.get("agent"))
             if chat.running and plain and (data.get("queue") or data.get("interrupt")) and text.strip():
-                chat.queue.append({"text": text})
                 chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
-                running = chat.turn.id
-                queued = {"queued": len(chat.queue), "chat": self._changed(chat)}
+                running, queued = chat.turn.id, None
+                if offer and not data.get("interrupt") and not chat.queue:  # offered to the round in flight, outside the lock
+                    offered = chat.turn
+                else:
+                    chat.queue.append({"text": text})
+                    queued = {"queued": len(chat.queue), "chat": self._changed(chat)}
             elif chat.running:
                 raise ApiError(409, f"a turn of {uid} is running ({chat.turn.id})")
             elif chat.asked is not None and plain and text.strip():  # under a blocking alert: kept queued, sent once every role answers
@@ -1683,21 +1683,56 @@ class AssassinApp:
                 self._numbered(chat)  # the session takes its number with its first message
                 new, at = not chat.log, len(chat.log)  # the log ahead of this turn's messages
                 if waiting is not None:
-                    chat.log += [{"role": "user", "text": str(m["text"])} for m in waiting]
+                    chat.log += [{"role": "user", "text": str(m["text"]), **({"agent": m["agent"]} if m.get("agent") else {})} for m in waiting]
                 elif not data.get("statement") and not data.get("retry"):
                     chat.log.append({"role": "user", "text": text, **({"agent": data["agent"]} if data.get("agent") else {})})
-                self._bump()
+                if chat.started is None:
+                    chat.started = time.time()
+                chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
+                turn = chat.next_turn(chat.setup.get("connector"), self._notify, parent)  # the number now, the preparation on its thread
+                started = self._changed(chat)
+        if offered is not None:
+            with offered.feeding:  # a round opening meanwhile writes the queue in after this one, never ahead of it
+                if self._deliver(chat, offered, text):
+                    with self._chat_lock:
+                        return {"delivered": offered.id, "chat": self._changed(chat)}
+                return self.start_turn(data, parent, chat, offer=False)  # queued behind the round, or a turn of its own where it ended meanwhile
         if queued:
             if data.get("interrupt") and running:
                 self.stop_turn(running, withdraw=False)
             return queued
-        try:
-            return self._begin_turn(chat, data, text, parent, new, at)
-        except Exception as err:
-            failed = err if isinstance(err, ApiError) else ApiError(500, INTERRUPTED.format(error=f"{type(err).__name__}: {err}"))
-            with self._chat_lock:
-                chat.log.append({"role": "error", "text": str(failed)})
-                raise ApiError(failed.status, str(failed), **{**failed.extra, "chat": self._changed(chat)}) from err
+        turn.thread = threading.Thread(target=self._run_turn, args=(chat, turn, data, text, parent, new, at), daemon=True)
+        turn.thread.start()
+        return {"turn": turn.id, "chat": started}
+
+    def _deliver(self, chat, turn, text, sender=None):
+        """Offer `text` -- the user's, or the agent call's of the turn `sender` -- to the round of `turn` in flight: one its connection takes
+        while it works (`deliver`) is written into it at once and recorded as a `user` step in place, the round ending only once the model
+        answered it too. -> whether the round took it."""
+        deliver = getattr(self.connectors.get(turn.connector), "deliver", None)
+        if deliver is None or not turn.taking or turn.thread is None:
+            return False
+        with turn.feeding, wirelog.bind(self.wire, lambda: chat.address if self.chats.get(chat.address) is chat else None, lambda: turn.id):
+            if not deliver(turn.thread.ident, text):
+                return False
+            turn.add_step({"kind": "user", "text": text, "at": turn.elapsed()})
+            wirelog.record("message", sender or "user", "orchestrator", {"text": text, "queued": True, "midround": True})
+        return True
+
+    def _feed(self, turn):
+        """Write the messages queued for `turn` while its round could not take them yet into that round the moment it takes input, in the
+        order sent, each as `_deliver` writes one and the agent call awaiting it told the turn took it; what the round refuses stays queued."""
+        chat = turn.chat
+        with turn.feeding:
+            while True:
+                with self._chat_lock:
+                    entry = chat.queue[0] if chat.turn is turn and chat.queue else None
+                if entry is None or not self._deliver(chat, turn, entry["text"], entry.get("agent")):
+                    return
+                with self._chat_lock:
+                    chat.queue = [q for q in chat.queue if q is not entry]  # one withdrawn meanwhile left already
+                    self._taken(chat, [entry], turn)
+                    self._bump()
 
     def _queued_refused(self, chat, texts, err):
         """Keep the queued `texts` whose turn `start_turn` refused: a refusal carrying the `chat` logged them and its error already, any other
@@ -1709,22 +1744,35 @@ class AssassinApp:
             chat.log.append({"role": "error", "text": f"the queued message was not sent: {err}"})
             self._bump()
 
-    def _begin_turn(self, chat, data, text, parent, new, at):
-        """Prepare and start the turn of `chat` whose messages its log holds from index `at` on -- `new` where nothing was logged ahead of
+    def _run_turn(self, chat, turn, data, text, parent, new, at):
+        """Prepare the `turn` of `chat` on its own thread, its send answered already, and run it; a failure preparing it is logged as an error
+        under its messages and ends the turn."""
+        try:
+            run = self._begin_turn(chat, turn, data, text, parent, new, at)
+        except Exception as err:
+            failed = err if isinstance(err, ApiError) else ApiError(500, INTERRUPTED.format(error=f"{type(err).__name__}: {err}"))
+            with self._chat_lock:
+                chat.log.append({"role": "error", "text": str(failed)})
+                turn.finish({"error": str(failed), "status": failed.status})
+                waiting = list(chat.queue) if chat.turn is turn else []
+                self._bump()
+            if waiting:  # what the user queued meanwhile goes as the next turn, as after any turn
+                self._resend(chat, waiting)
+            return
+        run()
+
+    def _begin_turn(self, chat, turn, data, text, parent, new, at):
+        """Prepare the `turn` of `chat` whose messages its log holds from index `at` on -- `new` where nothing was logged ahead of
         them -- the notices heading them inserted at `at`; an off-context session's turn runs above its agent's prompt, on the model the agent
-        is routed to; -> `{"turn": "<session>:<n>", "chat": …}`."""
+        is routed to; -> what runs it."""
         uid = chat.uid
         table, defaults = self.mode_table(), self.chat_defaults()  # read outside the lock: a connector may answer slowly
         item = self._load().get(uid)
         current = item.description.strip() if item else None
         route = self.agent_of(chat.agent)[1] if chat.agent else None
         with self._chat_lock:
-            if chat.running:  # another start won the race meanwhile
-                raise ApiError(409, f"a turn of {uid or chat.address} is running ({chat.turn.id})")
             if data.get("fresh"):
                 self._advanced_off(chat, table)
-            if chat.started is None:
-                chat.started = time.time()
             chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
             if route:
                 chat.setup.update(connector=route["connection"], model=route["model"], effort=route["effort"])
@@ -1764,7 +1812,7 @@ class AssassinApp:
             stated = chat.statement
             if current is not None:
                 chat.statement = current
-            turn = chat.next_turn(chat.setup.get("connector"), self._notify, parent)
+            turn.connector = chat.setup.get("connector")
             if replayed:
                 how = {"replayed": REPLAYED, "rewritten": REWRITTEN}.get(replayed[0], FORKED)
                 turn.add_step({"kind": "context", "text": how.format(turn=replayed[1]), "at": turn.elapsed()})
@@ -1775,7 +1823,7 @@ class AssassinApp:
             origin, asked = matching.turn_origin(data, parent), str(data.get("text") or "")
             exchange = {"uid": uid or chat.anchor, "text": sent, "session": chat.session, "history": history, "keep": chat.keep, "retry": bool(data.get("retry")),
                         **chat.setup, **({"agent_name": chat.agent} if chat.agent else {})}
-            started = self._changed(chat)
+            self._bump()
 
         sender = str(data.get("agent")) if data.get("agent") else "user"
 
@@ -1819,29 +1867,31 @@ class AssassinApp:
                         if outcome.get("session"):
                             chat.session, chat.session_connector = outcome["session"], turn.connector
                         role = "ai" if "error" not in outcome else "stopped" if turn.stopped else "error"
+                        chat.interrupted = role == "stopped" and getattr(turn, "restart", False)  # the restart's stop, never the user's
                         chat.log.append({"role": role, "text": outcome.get("error", outcome.get("reply")), **({"matched": name} if name else {}),
                                          **({"applied": outcome["applied"]} if outcome.get("applied") else {}),
                                          **({"turn": int(turn.id.rpartition(":")[2]), "time": time.time(), "steps": list(turn.steps)} if turn.steps else {})})
                         if role == "ai" and not chat.agent:  # an off-context agent's turn is never pruned
                             self._prune_turn(chat, turn, outcome)
+                        turn.finish(outcome)  # ended with its reply logged: the two are told as one change of the chat
                         self._bump()
                 finally:
-                    turn.finish(outcome)
+                    if turn.outcome is None:
+                        turn.finish(outcome)
                     if chat.turn is turn:
                         waiting = list(chat.queue)  # left queued until the next turn logs them, so every read shows them somewhere
             if waiting:  # what the user queued and the turn did not take goes now, as the next turn of the same session
                 self._resend(chat, waiting)
 
-        turn.thread = threading.Thread(target=run, daemon=True)
-        turn.thread.start()
-        return {"turn": turn.id, "chat": started}
+        return run
 
     def _resend(self, chat, waiting):
         """Send the messages `waiting` still in the session's queue as its next turn, messages of their own sent together, the agent calls
         awaiting them told the turn that took them; a refusal takes them out of the queue and keeps them in the log under its error."""
         texts = [m["text"] for m in waiting]
         try:
-            started = self.start_turn({**chat.setup, "text": "\n\n".join(texts)}, chat=chat, waiting=waiting)
+            sender = next((m["agent"] for m in waiting if m.get("agent")), None)  # harness text of an agent is never matched again
+            started = self.start_turn({**chat.setup, "text": "\n\n".join(texts), **({"agent": sender} if sender else {})}, chat=chat, waiting=waiting)
             if started.get("withdrawn"):
                 return
             taker = chat.turn if chat.turn is not None and chat.turn.id == started.get("turn") else None
@@ -1852,6 +1902,21 @@ class AssassinApp:
                 chat.queue = [q for q in chat.queue if not any(q is m for m in waiting)]
             self._taken(chat, waiting, error=str(err))
             self._queued_refused(chat, texts, err)
+
+    def resume_interrupted(self):
+        """Continue every session whose last turn the engine's restart stopped: `RESUME_TEXT` is sent into it as its next turn, once -- the mark
+        ends with the send. -> the ids of the turns started."""
+        with self._chat_lock:
+            marked = [chat for chat in self.chats.values() if chat.interrupted and not chat.running]
+            for chat in marked:
+                chat.interrupted = False
+        started = []
+        for chat in marked:
+            try:
+                started.append(self.start_turn({**chat.setup, "text": RESUME_TEXT}, chat=chat)["turn"])
+            except ApiError as err:
+                print(f"assassin: {chat.address} not resumed: {err}", file=sys.stderr)
+        return started
 
     def start_agent(self, name, data):
         """Begin an off-context session of the agent `name` from the session `data` addresses -- `session`, else the live one of the item `uid`
@@ -1864,7 +1929,7 @@ class AssassinApp:
             raise ApiError(400, f"the agent {name} is a verdict agent: the harness runs it, never a chat")
         if not text.strip():
             raise ApiError(400, f"the request for the agent {name} is its first message: the text is empty")
-        if not data.get("session") and uid not in self._load():
+        if not data.get("session") and not self._known(uid):  # the refusal is the answer: the one item's file read, never the whole tree
             raise ApiError(404, f"unknown UID '{uid}'")
         with self._chat_lock:
             if self.engine["restarting"]:
@@ -1895,8 +1960,33 @@ class AssassinApp:
             chat.statement, chat.reports = stated, [*reports, *chat.reports]
             chat.log.append(link_line(off))
             self._bump()
-        self.start_turn({"text": text, "modes": modes}, chat=off)
+        started = self.start_turn({"text": text, "modes": modes}, chat=off)
+        threading.Thread(target=self._return, args=(chat, off, name, started["turn"]), daemon=True).start()
         return off.address
+
+    def _return(self, chat, off, name, turn_id):
+        """Hand the report of the matched agent `name`'s session `off` back (ORCHESTRATOR-MATCH-RETURN) once its turn `turn_id` ended: by its status
+        nothing for a silent one, else a harness message to the session `chat` the message was typed in, which starts its next turn at once or
+        waits queued behind a turn it runs or an alert; the message is never matched to an agent."""
+        outcome = self.turn_snapshot(turn_id, wait=None)
+        status, report = matching.agent_status(outcome.get("reply", outcome.get("error")), failed="error" in outcome)
+        text = matching.return_message(name, off.address, status, report)
+        if text is None:
+            return
+        entry = {"text": text, "agent": name}
+        with self._chat_lock:
+            if self.chats.get(chat.address) is not chat:
+                return
+            if chat.running or chat.asked is not None:
+                chat.queue.append(entry)
+                self._bump()
+                return
+        try:
+            self.start_turn({**chat.setup, "text": text, "agent": name}, chat=chat)
+        except ApiError:
+            with self._chat_lock:
+                chat.queue.append(entry)
+                self._bump()
 
     def _rename(self, items, anchor, call, turn):
         """Apply a rename call, refused while a session of the item runs a turn other than `turn`; the item's sessions follow it to the new
@@ -2095,7 +2185,8 @@ class AssassinApp:
         as an image of the next prompt; its `fill` and `mouse` need the `websurf` mode, the harness's own Interactive WebSurf switch, and
         its `wait` is answered by the harness. Once the turn has surfed, every next prompt also carries the page events since the previous one,
         and the turn runs up to `surf_rounds` rounds in place of the read loop's `QUERY_ROUNDS`, told the rounds left once few remain.
-        The steps of every round and the lines of every applied batch are recorded in the `turn` as they happen."""
+        The steps of every round and the lines of every applied batch are recorded in the `turn` as they happen. What the user queued
+        meanwhile goes into a round the moment its connection takes input while it works (`_feed`), else with the next round's prompt."""
         uid, text, session, applied, calls = data.get("uid"), str(data.get("text") or ""), data.get("session"), [], []
         message, keep = text, data["keep"] if isinstance(data.get("keep"), dict) else {}  # the message the files are measured for, the session's kept start
         history = [message for message in (data.get("history") or ()) if isinstance(message, dict)]
@@ -2178,11 +2269,19 @@ class AssassinApp:
                            {"system": context, "text": text, "model": model, "effort": effort, "modes": sent_modes, "session": session,
                             **({"agent": data["agent_name"]} if agent is not None else {}), **({"history": history} if history and not session else {}),
                             **({"images": images} if images else {})})
+            if halted():  # stopped while it was prepared or its calls ran: no round goes out
+                raise stopped()
             try:
-                reply, session = synthetic.query(self.sync_connections(), self._load(), uid, text, connector, model,
-                                                 effort, agent=agent, modes=[mode for mode in modes if mode not in HARNESS_MODES], session=session,
-                                                 history=history, root=self.root, on_step=on_step, stopped=halted if turn else None, library=self.library,
-                                                 images=images, context=context)
+                if turn:
+                    turn.taking = True
+                try:
+                    reply, session = synthetic.query(self.sync_connections(), self._load(), uid, text, connector, model,
+                                                     effort, agent=agent, modes=[mode for mode in modes if mode not in HARNESS_MODES], session=session,
+                                                     history=history, root=self.root, on_step=on_step, stopped=halted if turn else None, library=self.library,
+                                                     images=images, context=context, on_open=(lambda: self._feed(turn)) if turn else None)
+                finally:
+                    if turn:
+                        turn.taking = False
                 wirelog.record("answer", f"connection {connector}", "orchestrator", {"reply": reply, "session": session})
                 images = []
                 if turn:
@@ -2938,9 +3037,18 @@ class AssassinApp:
     def _addressed(self, own, call, prompt, turn):
         """What an agent call naming a session by its address gets of it -- a session the calling session `own` began, any other refused:
         with a `prompt`, the prompt sent as its next message (SYNTHETIC-TOOL-AGENT-MESSAGE) -- its next turn where none runs, else a message
-        queued into the running one, whose box tells the turn that takes it; without one, its status (SYNTHETIC-TOOL-AGENT-STATUS), or the
-        turn it runs where the call asks to `wait` for it. -> (session, the turn or box to await or None, the message, the status or None)."""
-        address = str(call["session"]).strip().removeprefix("@")
+        offered to the running one's round in flight as `start_turn` offers the user's (`_deliver`), else queued into it, whose box tells the turn
+        that takes it; without one, its status (SYNTHETIC-TOOL-AGENT-STATUS), or the turn it runs where the call asks to `wait` for it.
+        -> (session, the turn or box to await or None, the message, the status or None)."""
+        address, sender = str(call["session"]).strip().removeprefix("@"), turn.id if turn else own.address if own else None
+
+        def queued():  # under the chats lock
+            entry = {"text": prompt, "agent": sender}
+            box = chat.takers[id(entry)] = {"event": threading.Event(), "turn": None, "error": None, "entry": entry}
+            chat.queue.append(entry)
+            self._bump()
+            return chat, box, prompt, None
+
         with self._chat_lock:
             chat = self.chats.get(address)
             if chat is None or own is None or chat is own or chat.origin.rpartition(":")[0] != own.address:
@@ -2951,13 +3059,17 @@ class AssassinApp:
                 return chat, None, "", self._status(chat)
             if chat.uid is not None and len(prompt) > DELEGATION_PROMPT_LIMIT:
                 raise ApiError(400, DELEGATION_RESTATED)
-            if chat.running:
-                entry = {"text": prompt, "agent": turn.id if turn else own.address}
-                box = chat.takers[id(entry)] = {"event": threading.Event(), "turn": None, "error": None, "entry": entry}
-                chat.queue.append(entry)
-                self._bump()
-                return chat, box, prompt, None
-        key = self.start_turn({"text": prompt, "agent": turn.id if turn else own.address}, parent=turn, chat=chat)["turn"]
+            offered = chat.turn if chat.running and not chat.queue else None  # offered to the round in flight, outside the lock
+            if chat.running and offered is None:
+                return queued()
+        if offered is not None:
+            with offered.feeding:  # a round opening meanwhile writes the queue in after this one, never ahead of it
+                if self._deliver(chat, offered, prompt, sender):
+                    return chat, offered, prompt, None
+                with self._chat_lock:
+                    if chat.running:  # queued behind the round, else a turn of its own where it ended meanwhile
+                        return queued()
+        key = self.start_turn({"text": prompt, "agent": sender}, parent=turn, chat=chat)["turn"]
         return chat, self._turn(key), prompt, None
 
     def _status(self, chat):
@@ -3126,19 +3238,10 @@ class AssassinApp:
 
     # -- wire log -------------------------------------------------------------
 
-    def wire_entries(self, uid, after=0, wait=0):
+    def wire_entries(self, uid, after=0):
         """{entries, last}: the wire log entries of the session `uid` addresses -- an item's legacy log as `<UID>/legacy` -- numbered past `after`,
-        in order, blob payloads as references -- awaited up to `wait` seconds while there are none yet -- and the number of its last entry, 0
-        for a session without a log."""
-        found = []
-
-        def fresh():
-            found[:] = self.wire.entries(uid)
-            return any(entry["n"] > after for entry in found)
-
-        with self.wire.changed:
-            if not fresh() and wait > 0:
-                self.wire.changed.wait_for(fresh, timeout=min(wait, WIRE_WAIT))
+        in order, blob payloads as references, and the number of its last entry, 0 for a session without a log."""
+        found = self.wire.entries(uid)
         return {"entries": [entry for entry in found if entry["n"] > after], "last": found[-1]["n"] if found else 0}
 
     def wire_blob(self, digest):
@@ -3339,16 +3442,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return False
         return True
 
-    def _payload(self):
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-            data = json.loads(self.rfile.read(length) or b"{}")
-        except (ValueError, json.JSONDecodeError):
-            raise ApiError(400, "request body must be JSON")
-        if not isinstance(data, dict):
-            raise ApiError(400, "request body must be a JSON object")
-        return data
-
     # -- routes -----------------------------------------------------------
 
     def do_GET(self):
@@ -3362,50 +3455,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if path == MARKDOWN_FRAME_PATH:
             self._markdown_frame()
             return
+        if (match := re.fullmatch(API_SOCKET_ROUTE, path)) and match.group(1) in self.app.hub.components:
+            self._api_socket(match.group(1))
+            return
         if not self._authorized():
             return
         try:
             if path == "/":
                 nonce = secrets.token_urlsafe(16)
                 self._send(200, "text/html; charset=utf-8", _page_bytes(nonce.encode()), extra=[("Content-Security-Policy", _csp(nonce))])
-            elif path == "/api/tree":
-                self._json(200, self.app.build_model())
-            elif path == "/api/fingerprint":
-                job = self.app.jobs.current
-                self._json(200, {"fingerprint": self.app.fingerprint(),
-                                 "job": job.id if job and job.returncode is None else None,
-                                 "chats": self.app.chats_version,
-                                 "boot": self.app.boot, "page": page_sha(), "engine": self.app.engine_state(),
-                                 "files": self.app.file_shas(parse_qs(urlsplit(self.path).query).get("file", []))})
-            elif path == "/api/files":
-                self._json(200, self.app.list_files())
-            elif path == "/api/file":
-                self._json(200, self.app.read_file((parse_qs(urlsplit(self.path).query).get("path") or [""])[0]))
-            elif path == "/api/chats":
-                query = parse_qs(urlsplit(self.path).query)
-                since = query.get("since")
-                self._json(200, self.app.chats_snapshot(_number(since[0], "since", int) if since else None,
-                                                        min(_number((query.get("wait") or ["0"])[0], "wait"), 30)))
-            elif (match := re.fullmatch(rf"/api/chat/({ADDRESS})", path)):
-                self._json(200, self.app.chat_snapshot(match.group(1)))
-            elif path == "/api/services":
-                self._json(200, self.app.services_state())
-            elif (match := re.fullmatch(WIRE_BLOB_ROUTE, path)) or path.startswith("/api/wire/blob/"):
-                if not match:
-                    raise ApiError(404, "no blob: a digest is 64 lowercase hex digits")
-                data, kind = self.app.wire_blob(match.group(1))
-                self._send(200, kind, data, extra=[("Cache-Control", "no-store")])
-            elif (match := re.fullmatch(WIRE_ROUTE, path)):
-                query = parse_qs(urlsplit(self.path).query)
-                self._json(200, self.app.wire_entries(match.group(1), _number((query.get("after") or ["0"])[0], "after", int),
-                                                      min(_number((query.get("wait") or ["0"])[0], "wait"), WIRE_WAIT)))
-            elif (match := re.fullmatch(TURN_ROUTE, path)):
-                wait = (parse_qs(urlsplit(self.path).query).get("wait") or ["0"])[0]
-                self._json(200, self.app.turn_snapshot(match.group(1), min(_number(wait, "wait"), 30)))
-            elif (match := re.fullmatch(r"/api/job/(\d+)", path)):
-                self._job_snapshot(int(match.group(1)))
-            elif (match := re.fullmatch(r"/api/job/(\d+)/events", path)):
-                self._job_events(int(match.group(1)))
+            elif (match := re.fullmatch(API_ROUTE, path)) and match.group(1) in self.app.hub.components:
+                self._json(200, self.app.hub.get(match.group(1), match.group(2), parse_qs(urlsplit(self.path).query)))
             else:
                 self._json(404, {"error": f"no route for GET {path}"})
         except ApiError as exc:
@@ -3420,38 +3480,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         try:
-            payload = self._payload()
-            if (match := re.fullmatch(r"/api/item/([A-Za-z0-9_\-]+)", path)):
-                self._json(200, self.app.save_item(match.group(1), payload))
-            elif (match := re.fullmatch(r"/api/move/([A-Za-z0-9_\-]+)", path)):
-                self._json(200, self.app.move_item(match.group(1), payload))
-            elif path == "/api/new":
-                self._json(200, self.app.create_item(payload))
-            elif path == "/api/file":
-                self._json(200, self.app.save_file(payload))
-            elif (match := re.fullmatch(r"/api/delete/([A-Za-z0-9_\-]+)", path)):
-                self._json(200, self.app.delete_item(match.group(1)))
-            elif path == "/api/run":
-                self._json(200, self.app.start_run(payload))
-            elif path == "/api/chat":
-                self._json(200, self.app.chat(payload))
-            elif (match := re.fullmatch(CHAT_ROUTE, path)):
-                self._json(200, self.app.update_chat(match.group(1), payload))
-            elif path == "/api/turn":
-                self._json(200, self.app.start_turn(payload))
-            elif (match := re.fullmatch(TURN_ROUTE + "/stop", path)):
-                self._json(200, self.app.stop_turn(match.group(1), withdraw=not payload.get("send")))  # `send`: the queue goes as the next turn
-            elif (match := re.fullmatch(TURN_ROUTE + "/release", path)):
-                if payload.get("answer") is None:
-                    raise ApiError(400, "'answer' is missing: the answer to what the held turn asks")
-                self._json(200, self.app.release(match.group(1), payload["answer"]))
-            elif (match := re.fullmatch(r"/api/job/(\d+)/cancel", path)):
-                self._json(200, self.app.cancel_job(int(match.group(1))))
-            elif path == "/api/engine":
-                self._json(200, self.app.request_restart(bool(payload.get("stop"))))
-            elif path == "/api/services/retry":
-                self.app.health.retry()
-                self._json(200, {"alert": self.app.health.alert()})
+            if path == backend_api.UPLOAD_PATH:
+                self._json(200, {"handle": self.app.hub.upload(self._body(backend_api.UPLOAD_LIMIT))})
             else:
                 self._json(404, {"error": f"no route for POST {path}"})
         except ApiError as exc:
@@ -3489,33 +3519,39 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
         self.app.websurf.serve(websurf.peer(self.connection, self.rfile, self.wfile))
 
-    def _job_snapshot(self, job_id):
-        job = self.app.jobs.get(job_id)
-        if job is None:
-            raise ApiError(404, f"no such job {job_id}")
-        self._json(200, job.snapshot())
+    def _body(self, limit):
+        """The raw request body, at most `limit` bytes: a larger one is refused unread and its connection closed."""
+        try:
+            length = int(self.headers.get("Content-Length") or "")
+        except ValueError:
+            raise ApiError(411, "the body's Content-Length is expected") from None
+        if not 0 <= length <= limit:
+            self.close_connection = True
+            raise ApiError(413, f"the body exceeds {limit} bytes")
+        return self.rfile.read(length)
 
-    def _job_events(self, job_id):
-        job = self.app.jobs.get(job_id)
-        if job is None:
-            raise ApiError(404, f"no such job {job_id}")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "close")
+    def _api_socket(self, component):
+        """The socket of a backend API component: a WebSocket upgrade from the page on a loopback host, refused otherwise, then served
+        by the hub on this handler's thread until it closes -- the session token travels in its hello, not in the URL."""
+        if urlsplit("//" + (self.headers.get("Host") or "")).hostname not in LOOPBACK_HOSTS:
+            self._json(403, {"error": "requests must address a loopback host"})
+            return
+        origin = self.headers.get("Origin")
+        if origin is not None and urlsplit(origin).hostname not in LOOPBACK_HOSTS:
+            self._json(403, {"error": "a component socket serves the page alone"})
+            return
+        problem = websurf.upgrade_refusal(self.headers, origins=None)
+        if problem:
+            self._json(403, {"error": problem})
+            return
+        self.send_response(101, "Switching Protocols")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", websurf.accept_key(self.headers["Sec-WebSocket-Key"]))
         self.end_headers()
-        stream = job.stream()
-        returncode = None
-        while True:
-            try:
-                line = next(stream)
-            except StopIteration as stop:
-                returncode = stop.value
-                break
-            self.wfile.write(f"data: {line}\n\n".encode())
-            self.wfile.flush()
-        self.wfile.write(f"event: done\ndata: {returncode}\n\n".encode())
         self.wfile.flush()
+        self.close_connection = True
+        self.app.hub.serve(component, websurf.peer(self.connection, self.rfile, self.wfile, limit=backend_api.MESSAGE_LIMIT))
 
 
 def project_port(root):
@@ -3568,7 +3604,7 @@ def running_server(root):
     try:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=PROBE_TIMEOUT)
         try:
-            conn.request("GET", "/api/fingerprint", headers={"X-Assassin-Token": token})
+            conn.request("GET", "/api/frontend/status", headers={"X-Assassin-Token": token})
             if conn.getresponse().status != 200:
                 return None
         finally:
@@ -3638,6 +3674,8 @@ def serve(port=None, coverage=(), build_dir=DEFAULT_BUILD_DIR, open_browser=True
         return 0
     coverage = list(coverage) or [str(Path(root) / name) for name in DEFAULT_COVERAGE if (Path(root) / name).is_file()]
     app = AssassinApp(root=root, coverage=coverage, build_dir=build_dir, token=token)
+    threading.Thread(target=app.frontend.watch, daemon=True).start()  # the page learns of the engine's and the page's changes by events
+    threading.Thread(target=app.syngate.watch, daemon=True).start()  # and of the tree's, its files' and the work tree's
     threading.Thread(target=app.health.check, daemon=True).start()  # the model services are checked when the server starts
     threading.Thread(target=app.health.watch, daemon=True).start()  # and the failed ones again while the alert stands
     try:
@@ -3653,6 +3691,7 @@ def serve(port=None, coverage=(), build_dir=DEFAULT_BUILD_DIR, open_browser=True
     url = f"http://127.0.0.1:{server.server_address[1]}/?token={app.token}"
     print(f"assassin: {'serving AI Assassin' if fd is None else 'the engine restarted, serving'} at {url}", flush=True)
     open_browser = open_browser and fd is None
+    app.resume_interrupted()  # the turns the restart stopped go on, now that the server is up
     if coverage:
         print(f"assassin: coloring statuses from {', '.join(coverage)}")
     else:

@@ -285,6 +285,7 @@ button.pill { appearance: none; line-height: 1.55; }
 /* A queued message waits with a spinner in the left padding, its send pill inlined at its right level with its first line: red as the stop it
    is, the triangle green as the send. */
 .chat-msg.user.queued { color: var(--dim); align-items: flex-start; gap: 0.6rem; } .chat-msg.user.queued .msg-body { flex: 1 1 auto; }
+.chat-msg.user.sending { color: var(--dim); } .chat-msg.user.sending .sending-text { white-space: pre-wrap; }
 .queue-wait { position: relative; width: 0; flex: none; } .queue-wait .spinner { position: absolute; left: -1.4rem; top: calc(0.35rem + 0.1em); }
 .pill.queue-send { flex: none; margin-top: 0.4rem; color: var(--red); --tint: var(--red-soft); border-color: currentColor; }
 .pill.queue-send .go { color: var(--green); }
@@ -627,7 +628,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 const state = {
-  model: null,          // /api/tree payload
+  model: null,          // the tree as GET /api/syngate/tree and the syngate socket's tree events bring it
+  treeVersion: -1,      // the syngate version of the model held; `treeSub` its tree subscription, `heldTree` a tree event held back during a drag or a `refreshing` read
   selected: null,       // uid
   path: null,           // row / block path of the selected instance (a multi-parent item has one per parent)
   panel: true,          // whether the selection activates its content panel, or stays a tree row only
@@ -642,13 +644,12 @@ const state = {
   legacy: [],           // the items holding a wire log of the earlier per-item layout
   tabs: [],             // the chat tabs of the main panel, in the order they opened: {address, wrap: its handle, pane: its body}
   tab: null,            // the address of the selected chat tab, null while the document's tab is selected
-  chatsVersion: -1,
+  chatsVersion: -1,     // the `synthetic` version of the chats held, -1 before the first read of a server run
   // Where this tab shows an item's chat: block path -> {uid, byEdit: opened by this edit and hidden with it unless a message was sent,
   // fresh: a new conversation shown empty, the live one filed only by the first send}
   views: new Map(JSON.parse(sessionStorage.getItem("assassin-chat-views") || "[]")),
   replies: new Map(),   // uid -- or, of a chat tab, the session's address -> the text left in the reply line when its chat was hidden, back in the line when the chat shows again
   seen: new Map(JSON.parse(sessionStorage.getItem("assassin-chat-seen") || "[]")),  // uid -- or, of a chat tab, the session's address -> the log length this tab has shown
-  watching: false,      // whether this tab's long poll on the chats is out
   stopping: new Set(),  // turns whose stop this tab has requested and not yet seen land
   unfolded: new Set(),  // turn activities and steps unfolded in this tab: "<session address>:<log index of the reply>/<step index path>"
   expanded: new Set(JSON.parse(sessionStorage.getItem("assassin-expanded") || "[]")),
@@ -684,26 +685,150 @@ function setHtml(el, html) {
 const foldKey = (d) => { const host = d.closest("[data-index], [data-step], [data-queued], [data-uid], [data-file]");
   return `${host ? host.dataset.index ?? host.dataset.step ?? host.dataset.queued ?? host.dataset.uid ?? host.dataset.file : ""}|${d.dataset.at}|${d.querySelector(":scope > summary")?.textContent}`; };
 
-async function api(path, payload) {
-  const sent = payload === undefined ? undefined : JSON.stringify(payload);
-  const res = await fetch(path, {
-    method: sent === undefined ? "GET" : "POST",
-    headers: { "X-Assassin-Token": TOKEN, ...(sent !== undefined && { "Content-Type": "application/json" }) },
-    body: sent,
-    keepalive: sent !== undefined && sent.length < 60000,
-  });
+// ---- backend API: REST snapshots and one socket per component (design/ui/ui_api.md) ----
+//
+// rest(path) -> the JSON body of a GET, at most REST_MAX requests of the page out at once and the others queued in order; refused, it rejects
+//   with an Error carrying the HTTP `status` and the `body`.
+// component(name, { keys, match }) -> the client of the component's socket, `/api/<name>/ws`, opened on its first use and kept while the tab
+//   lives; `keys` are the arguments a subscription of it may take, carried by its snapshot events, and `match(args, event)` -- the server's
+//   own filter, equality on `keys` by default -- whether an event belongs to a subscription of `args`.
+//   .command(op, args) -> the result of the command; refused, an Error carrying the `status` and the reply as `body` (its `current` and the
+//     like) -- status 0 when the socket was lost before the reply came: the command is never resent, the events tell what became of it.
+//   .subscribe(args, listener, since) -> {close()}: `listener(event)` hears each event of the subscription once, past the version `since` --
+//     that of the REST snapshot the caller holds; with none, a `snapshot` event first, which every listener hears whatever its version. The
+//     subscriptions of the same args share one on the server, counted by their users; the last close ends it there.
+//   A socket lost is opened again after a pause growing to RECONNECT_MAX -- TRY_AGAIN_MS when the server was full (close code 1013) -- and
+//   every subscription renewed from the last version it holds; from none, a snapshot, when the hello names another server run than the one
+//   the version is of. `backend.boot` is the server run the page's snapshots are of: a hello naming another one calls `backend.onBoot(boot)`,
+//   where the page reads every snapshot anew.
+const REST_MAX = 4, RECONNECT_MS = 500, RECONNECT_MAX = 8000, TRY_AGAIN_MS = 5000;
+const restQueue = [];
+let restOut = 0;
+const backend = { boot: null, onBoot: () => {} };
+
+async function fetchJson(path, init = {}) {
+  const res = await fetch(path, { ...init, headers: { "X-Assassin-Token": TOKEN, ...init.headers } });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body.error || `${res.status} on ${path}`), { status: res.status, body });
   return body;
 }
+function queued(path, init) {
+  return new Promise((resolve, reject) => { restQueue.push({ path, init, resolve, reject }); pumpRest(); });
+}
+function pumpRest() {
+  while (restOut < REST_MAX && restQueue.length) {
+    const { path, init, resolve, reject } = restQueue.shift();
+    restOut++;
+    fetchJson(path, init).then(resolve, reject).finally(() => { restOut--; pumpRest(); });
+  }
+}
+const rest = (path) => queued(path, {});
 
-// The blocking alert's retry (ORCHESTRATOR-SERVICES-RETRY): the failed model services are checked again; a cleared alert reaches every
-// chat by the poll, one still standing is told by a toast.
+function component(name, { keys = [], match = (args, event) => keys.every((k) => !(k in args) || event[k] === args[k]) } = {}) {
+  const subs = new Map(), pending = new Map(), outbox = [];
+  let ws = null, ready = false, boot = null, serial = 0, pause = RECONNECT_MS;
+  const keyOf = (args) => JSON.stringify(Object.keys(args).sort().map((k) => [k, args[k]]));
+  // A snapshot event carries the arguments of its subscription: those it lacks are arguments the subscription does not take.
+  const snapshotOf = (args, event) => keys.every((k) => (k in args ? event[k] === args[k] : !(k in event)));
+  const lostError = () => Object.assign(new Error(`the ${name} connection was lost before the answer came`), { status: 0, body: {} });
+
+  function open() {
+    if (ws) return;
+    const socket = ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/${name}/ws`);
+    socket.onopen = () => socket.send(JSON.stringify({ op: "hello", id: 0, token: TOKEN }));
+    socket.onmessage = (message) => { if (socket === ws) { try { take(JSON.parse(message.data)); } catch (err) { console.error(err); } } };
+    socket.onclose = (event) => { if (socket === ws) lost(event.code); };
+  }
+  function lost(code) {
+    ws = null;
+    ready = false;
+    for (const [id, reply] of pending) if (reply.sent) { pending.delete(id); reply.reject(lostError()); }
+    setTimeout(open, code === 1013 ? TRY_AGAIN_MS : pause);
+    pause = Math.min(pause * 2, RECONNECT_MAX);
+  }
+  function greeted(reply) {
+    if (!reply.ok) return;  // the server closes the socket
+    ready = true;
+    pause = RECONNECT_MS;
+    boot = reply.result.boot;
+    if (backend.boot !== boot) { const was = backend.boot; backend.boot = boot; if (was !== null) backend.onBoot(boot); }
+    for (const sub of subs.values()) send(sub, sub.boot === boot ? sub.version : null);
+    for (const { id, message } of outbox.splice(0)) { if (pending.has(id)) { pending.get(id).sent = true; ws.send(message); } }
+  }
+  function take(message) {
+    if (message.re === 0 && !ready) return greeted(message);
+    if ("re" in message) {
+      const reply = pending.get(message.re);
+      if (!reply) return;
+      pending.delete(message.re);
+      if (message.ok) reply.resolve(message.result);
+      else reply.reject(Object.assign(new Error(message.error || `${message.status} on the ${name} socket`), { status: message.status, body: message }));
+      return;
+    }
+    if (!("event" in message)) return;
+    const whole = message.event === "snapshot";
+    for (const sub of [...subs.values()]) {
+      if (whole ? !snapshotOf(sub.args, message) : !match(sub.args, message)) continue;
+      if (whole || sub.version == null || message.version > sub.version) Object.assign(sub, { version: message.version, boot });
+      for (const user of [...sub.users]) {
+        if (!whole && message.version <= user.version) continue;
+        user.version = message.version;
+        user.listener(message);
+      }
+    }
+  }
+  function send(sub, since) {
+    Object.assign(sub, { version: since, boot: since == null ? null : sub.boot });
+    if (ready) ws.send(JSON.stringify({ ...sub.args, op: "subscribe", id: ++serial, ...(since != null && { since }) }));
+  }
+  function command(op, args = {}) {
+    open();
+    return new Promise((resolve, reject) => {
+      const id = ++serial, message = JSON.stringify({ ...args, op, id });
+      pending.set(id, { resolve, reject, sent: ready });
+      if (ready) ws.send(message);
+      else outbox.push({ id, message });
+    });
+  }
+  function subscribe(args, listener, since = null) {
+    open();
+    const key = keyOf(args), user = { listener, version: since ?? -1 };
+    let sub = subs.get(key);
+    if (!sub) {
+      subs.set(key, sub = { args, users: new Set(), version: null, boot: backend.boot });
+      send(sub, since);
+    } else if (since == null || sub.version == null || since < sub.version) {
+      sub.boot = backend.boot;
+      send(sub, since);  // renewed from the older version this user holds: the others skip what they heard already
+    }
+    sub.users.add(user);
+    return { close() {
+      if (!sub.users.delete(user) || sub.users.size || subs.get(key) !== sub) return;
+      subs.delete(key);
+      if (ready) command("unsubscribe", args).catch(() => {});
+    } };
+  }
+  return { name, command, subscribe };
+}
+
+// The components the page holds a socket of.
+const frontend = component("frontend");
+const syngate = component("syngate", { keys: ["uid", "path"],
+  match: (args, event) => ("path" in args ? event.event === "document" && event.uid === args.uid && event.path === args.path : event.event === "tree") });
+const runtime = component("runtime", { keys: ["job", "since_offset"], match: (args, event) => event.job === args.job });
+const synthetic = component("synthetic", { keys: ["session"],
+  match: (args, event) => event.event === "services" || ("session" in args ? event.session === args.session : event.event === "chat") });
+
+// The blocking alert's retry (ORCHESTRATOR-SERVICES-RETRY): the failed model services are checked again; its outcome comes as the next
+// `services` event, which tells it by a toast -- a cleared alert reaches every chat by its `chat` events.
 async function retryServices() {
-  try {
-    const { alert } = await api("/api/services/retry", {});
-    toast(alert ? `still blocked — ${alert}` : "the model services answer again", alert ? "" : "info");
-  } catch (err) { toast(`the retry failed: ${err.message}`); }
+  state.retrying = true;
+  try { await synthetic.command("services-retry"); } catch (err) { state.retrying = false; toast(`the retry failed: ${err.message}`); }
+}
+function servicesTold({ alert }) {
+  if (!state.retrying) return;
+  state.retrying = false;
+  toast(alert ? `still blocked — ${alert}` : "the model services answer again", alert ? "" : "info");
 }
 
 // A toast goes by itself, by a click, and waits under the pointer.
@@ -767,9 +892,9 @@ async function store(draft) {
   renderSaveState();
   const sent = draft.value;
   try {
-    const result = draft.field === "file" ? await api("/api/file", { path: draft.uid, text: sent, base: draft.base })
-      : await api(`/api/item/${draft.uid}`, { [draft.field]: sent, base: { [draft.field]: draft.base } });
-    draft.base = result.stored[draft.field];
+    const result = draft.field === "file" ? await syngate.command("save", { uid: fileUid(state.files.get(draft.uid)), path: draft.uid, text: sent, base: await sha256(draft.base) })
+      : await syngate.command("edit", { uid: draft.uid, [draft.field]: sent, base: { [draft.field]: draft.base } });
+    draft.base = draft.field === "file" ? sent : result.stored[draft.field];
     if (draft.field === "file" && state.files.has(draft.uid)) Object.assign(state.files.get(draft.uid), { text: draft.base, sha: result.sha });
     shown.set(draft.key, draft.base);
     state.savedAt = new Date();
@@ -1125,7 +1250,7 @@ async function createChild(input) {
   const last = kids.length ? item(kids[kids.length - 1]) : null;
   state.creating = true;
   try {
-    await api("/api/new", { uid, parents: [parent], dir: (last || item(parent)).folder, kind: "leaf", order: last ? last.order + 10 : 0 });
+    await syngate.command("create", { uid, parents: [parent], dir: (last || item(parent)).folder, kind: "leaf", order: last ? last.order + 10 : 0 });
     state.adding = null;
     state.filter = $("filter").value = "";
     state.statusFilter.clear();
@@ -1141,7 +1266,7 @@ async function createChild(input) {
 async function deleteItem(uid) {
   if (!confirm(`Delete ${uid} and its file ${item(uid).path}? This cannot be undone.`)) return;
   try {
-    await api(`/api/delete/${uid}`, {});
+    await syngate.command("delete", { uid });
     for (const key of [...drafts.keys()]) if (key.startsWith(uid + " ")) { clearTimeout(drafts.get(key).timer); drafts.delete(key); }
     if (state.selected === uid) state.selected = state.path = state.editing = null;
     renderSaveState();
@@ -1153,7 +1278,7 @@ async function unlink(row) {
   const it = item(row.uid);
   if (it.reviewed && !confirm(`${row.uid} is reviewed: changing its parents clears its review. Unlink from ${row.parent} anyway?`)) return;
   try {
-    await api(`/api/item/${row.uid}`, { parents: it.parents.filter((p) => p !== row.parent), base: { parents: it.parents } });
+    await syngate.command("edit", { uid: row.uid, parents: it.parents.filter((p) => p !== row.parent), base: { parents: it.parents } });
     state.path = null;
     await refresh();
   } catch (err) { toast(err.message); }
@@ -1177,7 +1302,7 @@ async function move(uid, from, to, before, link = false) {
     if (!it.parents.includes(to)) {
       if (it.reviewed && !confirm(`${uid} is reviewed: a new parent clears its review. ${link ? "Link" : "Move"} under ${to} anyway?`)) return;
     }
-    await api(`/api/move/${uid}`, { from, to, before, link });
+    await syngate.command("move", { uid, from, to, before, link });
     state.expanded.add(to);
     persistExpanded();
     state.flash = uid;
@@ -1234,6 +1359,9 @@ function endDrag() {
   state.drag = null;
   markDrop(null);
   $("tree").querySelectorAll(".dragging").forEach((el) => el.classList.remove("dragging"));
+  const held = state.heldTree;
+  state.heldTree = null;
+  if (held) treeEvent(held);
 }
 
 // ---- document: every item a titled block; the selected one edits in place --
@@ -1271,17 +1399,19 @@ function statusLines(uid, it) {
 }
 
 // The popup: the item's UID, its status lines, then the run section.
-// While git is at hand the review waits for its footprint to be committed, and a commit is offered whenever the project holds changes.
+// While git is at hand the review waits for its footprint to be committed, and a commit is offered whenever the project holds changes; git
+// reaches the page as these two flags alone, never as the files.
+const COMMIT_FIRST = "commit first: the review waits on uncommitted changes of its files";
 function popupHtml(uid, it) {
   const n = leavesUnder(uid).length, own = leavesUnder(uid).includes(uid), pending = pendingUnder(uid), below = pending.filter((u) => u !== uid).length;
-  const blocked = it.uncommitted || [], held = !pending.length ? "nothing here needs review" : blocked.length ? `commit first: ${blocked.join(", ")}` : "";
+  const blocked = Boolean(it.uncommitted), held = !pending.length ? "nothing here needs review" : blocked ? COMMIT_FIRST : "";
   return `<div class="popup-uid">${esc(uid)}</div><div class="status-lines">${statusLines(uid, it)}</div>`
     + '<div class="section-label">run</div><div class="run-actions">'
     + `<button data-run="test" ${n ? "" : "disabled"}>▶ ${own ? "Run test" : `Run tests of ${plural(n, "leaf item")}`}</button>`
     + (feature("review", it) ? `<button data-run="review" ${held ? `disabled title="${esc(held)}"` : ""}>👀 ${below ? `Mark reviewed with ${plural(below, "item")} below` : "Mark reviewed"}</button>` : "")
     + (feature("review", it) && it.reviewed ? '<button data-run="clear" class="danger">✕ Clear review</button>' : "")
-    + (state.model.git && state.model.uncommitted.length ? `<button data-commit title="${esc(plural(state.model.uncommitted.length, "file"))} uncommitted — the commit agent commits them in a session of its own, opened in a chat tab">⎇ Commit with AI</button>` : "")
-    + (feature("review", it) && blocked.length ? `<span class="note commit-first" title="${esc(blocked.join("\n"))}">commit first: ${plural(blocked.length, "file")}</span>` : "") + "</div>";
+    + (state.model.git && state.model.uncommitted ? '<button data-commit title="the project holds uncommitted changes — the commit agent commits them in a session of its own, opened in a chat tab">⎇ Commit with AI</button>' : "")
+    + (feature("review", it) && blocked ? `<span class="note commit-first" title="${esc(COMMIT_FIRST)}">commit first</span>` : "") + "</div>";
 }
 
 // The items a review of `uid` stamps: itself and those below whose own review does not stand — unstamped, or with a problem of their own.
@@ -1295,13 +1425,10 @@ async function commitWithAi(uid) {
   if (!row) return;
   const { connector, model, effort, modes } = chatOf(uid);
   try {
-    const started = await api("/api/turn", { uid, name: "commit", text: COMMIT_TEXT, connector, model, effort, modes });
-    takeChat(started.from, uid);
-    takeChat(started.chat);
+    const started = await synthetic.command("send", { uid, name: "commit", text: COMMIT_TEXT, connector, model, effort, modes });
     state.views.set(row.path, { uid, byEdit: false, fresh: false });
     persistViews();
-    openChatTab(started.session);
-    watchChats();
+    openChatTab(started.session);  // its `chat` events came ahead of the answer
   } catch (err) { toast(err.message); }
 }
 
@@ -1388,19 +1515,12 @@ function sessionChat(address) {
   return state.model.connectors[chat.connector] ? chat : { ...chat, ...chatSetup(newChatConnector()), modes: chat.modes || [] };
 }
 // A filed session travels as its summary: the page reads it whole once a tab shows it, and again when its summary tells more messages.
-const reading = new Set();
 function wholeOf(address) {
   const chat = state.chats.get(address);
   if (!chat || !chat.filed) return chat || null;
   const held = state.whole.get(address);
-  if (!held || held.summed !== chat.messages) readWhole(address, chat.messages);
+  if (!held || held.summed !== chat.messages) readSession(address);
   return held ? { ...held, state: chat.state, asked: chat.asked } : null;
-}
-function readWhole(address, summed) {
-  if (reading.has(address)) return;
-  reading.add(address);
-  api(`/api/chat/${address}`).then(({ version, ...chat }) => { state.whole.set(address, { ...chat, summed }); renderDoc(); }, () => {})
-    .finally(() => reading.delete(address));
 }
 // A new conversation -- a chat holding no message, or a fresh view -- shows the new-chat setup, so a choice made in any new chat is every
 // other one's; only the advanced permissions switched on in the chat itself stay its own.
@@ -1423,53 +1543,125 @@ const startsAnew = (uid) => { const kept = liveOf(uid); return Boolean(kept && k
 const busy = (chat) => Boolean(chat.turn);
 const chatInput = (path) => hostEl(path)?.querySelector(".chat-input") ?? null;
 
+// The chats as the `synthetic` component tells them (design/ui/ui_api.md): its snapshot read, then its events followed -- every session's
+// `chat` events and the `services` ones over the subscription of none, the steps of every running turn over the subscription of its
+// session. A `chat` event carries a session's state but its log, and of the log only the messages from `log_from` on, joined to those the
+// page holds; a session whose log the page lacks -- a filed one shown again, a count that does not add up -- is read whole, the events of the
+// session heard meanwhile applied after it.
+let chatsSub = null;
+const sessionReads = new Map();  // address -> the events of the session heard while it is read whole
+const stepSubs = new Map();      // address -> the subscription of a session running a turn, which brings its steps
+
 function takeChats({ version, chats, live, legacy, setup }) {
-  if (version < state.chatsVersion) return;  // overtaken by a later read
   state.chatsVersion = version;
   for (const [address, chat] of state.chats) if (!chat.filed && chats[address]?.filed) state.whole.set(address, chat);  // filed meanwhile: held until it is read anew
   state.chats = new Map(Object.entries(chats));
+  for (const chat of state.chats.values()) if (chat.turn) chat.stepsAt = version;
   state.live = new Map(Object.entries(live || {}));
-  state.legacy = legacy || [];
+  if (legacy !== undefined) state.legacy = legacy;
   for (const address of [...state.whole.keys()]) if (!state.chats.has(address)) state.whole.delete(address);
-  state.setup = setup || null;  // the step of the first setup under way, every reply line's hint while it runs
+  if (setup !== undefined) state.setup = setup;  // the step of the first setup under way, every reply line's hint while it runs
+  chatsTold();
+}
+// A read asked of an earlier run of the server is dropped: its versions count on another scale. The events are followed from the version read.
+async function reloadChats() {
+  const boot = state.boot, listed = await rest("/api/synthetic/chats");
+  if (boot !== state.boot) return;
+  takeChats({ ...listed, legacy: listed.legacy || [], setup: listed.setup || null });
+  chatsSub?.close();
+  chatsSub = synthetic.subscribe({}, chatsEvent, listed.version);
+}
+function chatsEvent(event) {
+  if (event.event === "snapshot") return takeChats({ version: event.version, chats: event.chats, live: event.live });
+  if (event.event === "services") { state.setup = event.setup || null; servicesTold(event); renderSoon(); return; }
+  if (event.event !== "chat") return;
+  state.chatsVersion = Math.max(state.chatsVersion, event.version);
+  sessionEvent(event);
+}
+// The events of one session, held back while it is read whole.
+function sessionEvent(event) {
+  if (sessionReads.has(event.session)) { sessionReads.get(event.session).push(event); return; }
+  if (event.event === "chat") takeSession(event);
+  else if (event.event === "step") takeStep(event);
+  else if (event.event === "snapshot" && event.chat) takeWhole(event.chat, event.version);
+  else return;
+  chatsTold();
+}
+// A session as its `chat` event tells it: gone, filed behind its item's live session -- its summary, the whole kept for a tab showing it --,
+// or whole, its log joined to the one held and its running turn's steps kept.
+function takeSession({ session: address, version, chat: told, gone }, read = true) {
+  if (gone) {
+    state.chats.delete(address);
+    state.whole.delete(address);
+    for (const [uid, at] of state.live) if (at === address) state.live.delete(uid);
+    return;
+  }
+  const { live, messages, log_from: from, log: tail, ...chat } = told, was = state.chats.get(address), held = was && !was.filed ? was : state.whole.get(address);
+  const log = !tail ? held?.log : from === 0 ? tail : held?.log && held.log.length >= from ? [...held.log.slice(0, from), ...tail] : null;
+  const known = Array.isArray(log) && log.length === messages;
+  const steps = !chat.turn ? {} : held?.turn === chat.turn ? { steps: held.steps || [], stepsAt: held.stepsAt } : { steps: [], stepsAt: version };
+  if (chat.uid != null && live) {
+    const stood = state.live.get(chat.uid);
+    if (stood && stood !== address && stood.endsWith("/new")) state.chats.delete(stood);  // the session this tab showed ahead of the server's answer
+    state.live.set(chat.uid, address);
+  } else if (chat.uid != null && state.live.get(chat.uid) === address) state.live.delete(chat.uid);
+  const whole = { ...chat, address, log: known ? log : held?.log ?? [], ...steps };
+  if (chat.uid != null && !live && !chat.turn) {
+    state.chats.set(address, { address, uid: chat.uid, number: chat.number, filed: true, started: chat.started, title: logTitle(whole.log) || was?.title || "",
+      messages, origin: chat.origin, state: chat.state, ...(chat.asked != null ? { asked: chat.asked } : {}), ...(chat.services ? { services: true } : {}) });
+    if (known) state.whole.set(address, { ...whole, summed: messages });
+    return;
+  }
+  state.chats.set(address, whole);
+  if (!known && read) readSession(address);
+}
+// A session read whole -- by its own read or as the snapshot of its subscription -- as of `version`.
+function takeWhole(chat, version) {
+  const was = state.chats.get(chat.address);
+  if (!was) return;
+  if (was.filed) state.whole.set(chat.address, { ...chat, summed: chat.log.length });
+  else state.chats.set(chat.address, { ...chat, ...(chat.turn ? { stepsAt: version } : {}) });
+}
+async function readSession(address) {
+  if (sessionReads.has(address)) return;
+  sessionReads.set(address, []);
+  let at = -1;
+  try { const { version, ...chat } = await rest(`/api/synthetic/chat/${address}`); at = version; takeWhole(chat, version); }
+  catch { /* gone or unreachable: the events heard tell the rest */ }
+  const heard = sessionReads.get(address);
+  sessionReads.delete(address);
+  for (const event of heard) if (event.version > at) event.event === "chat" ? takeSession(event, false) : event.event === "step" ? takeStep(event) : takeWhole(event.chat, event.version);
+  chatsTold();
+}
+// The step at `index` of the running turn, appended or replaced.
+function takeStep({ session, turn, index, step }) {
+  const chat = state.chats.get(session);
+  if (!chat || chat.turn !== turn) return;
+  chat.steps = [...(chat.steps || [])];
+  chat.steps[index] = step;
+}
+// A session running a turn is followed for its steps from the version its steps are held of, until the turn ends; its `chat` events come
+// over the subscription of every session.
+const stepsEvent = (event) => event.event !== "chat" && sessionEvent(event);
+function followTurns() {
+  for (const [address, chat] of state.chats) {
+    if (chat.turn && !stepSubs.has(address)) stepSubs.set(address, synthetic.subscribe({ session: address }, stepsEvent, chat.stepsAt ?? state.chatsVersion));
+  }
+  for (const [address, sub] of stepSubs) if (!state.chats.get(address)?.turn) { sub.close(); stepSubs.delete(address); }
+}
+// Once the chats changed: the stops settled, the turns followed, the logs and the links noted, the page rendered once the events at hand are in.
+function chatsTold() {
   settleStops();
-  watchChats();
+  followTurns();
   noteWire();
   noteLinks();
+  renderSoon();
 }
-// One session's record as a reply to this tab's own request, stamped with the chats version it made -- `liveUid` naming the item whose live
-// session it is, where the request addressed that; a later read of all chats overtakes it.
-function takeChat({ version, ...chat }, liveUid = null) {
-  if (version < state.chatsVersion || !chat.address) return;
-  const stood = liveUid && state.live.get(liveUid);
-  if (stood && stood !== chat.address && stood.endsWith("/new")) state.chats.delete(stood);  // the session this tab showed ahead of the server's answer
-  if (liveUid) state.live.set(liveUid, chat.address);
-  state.chats.set(chat.address, chat);
-  settleStops();
-  noteWire();
-  noteLinks();
-  renderDoc();
-}
+let renderDue = null;
+function renderSoon() { renderDue ??= setTimeout(() => { renderDue = null; if (state.model) renderDoc(); }); }
 function settleStops() {
   const live = new Set([...state.chats.values()].map((chat) => chat.turn));
   for (const turn of state.stopping) if (!live.has(turn)) state.stopping.delete(turn);
-}
-async function reloadChats() { takeChats(await api("/api/chats")); }
-
-// A turn runs on the server until its connector's process exits and its reply lands in the session the server holds. While any turn runs,
-// this tab keeps one long poll out for the next change of the chats, whichever tab started the turn, a reloaded page included; one
-// connection serves every session, so the page's other requests are never starved by many open chats. A queue held without a turn is
-// about to start one -- after a stop that sends it, or under a blocking alert -- so it keeps the poll out too.
-const anyRunning = () => [...state.chats.values()].some((chat) => chat.turn || chat.agents?.length || chat.queue?.length);
-async function watchChats() {
-  if (state.watching || !anyRunning()) return;
-  state.watching = true;
-  try {
-    while (anyRunning()) {
-      try { takeChats(await api(`/api/chats?since=${state.chatsVersion}&wait=20`)); renderDoc(); }
-      catch (err) { if (err.status) return; await new Promise((wake) => setTimeout(wake, 1000)); }  // a dropped poll (reload, sleep) is not the turn's end
-    }
-  } finally { state.watching = false; }
 }
 
 // A message this tab sent may be handed over to an off-context agent (ORCHESTRATOR-MATCH): the session it was typed in then keeps a link line
@@ -1792,7 +1984,7 @@ function decorateChat(el, h) {
   setHtml(box.querySelector(".chat-log"), chat.log.map((m, i) => m.role === "link" ? linkLineHtml(m, i) : m.role === "user" ? messageHtml(m, i, running, i === chat.log.length - 1)
     : turnHtml(m.steps, at + i, m.text, i) + (m.role === "ai" && !m.text.trim() ? "" : messageHtml(m, i, running, i === chat.log.length - 1))
       + activityHtml(m.steps, at + i)).join("")  // a turn that ended on its calls says nothing more: its blocks are the answer
-    + liveHtml(chat, running));
+    + liveHtml(chat, running) + sendingHtml(h));
   // The reply line holding text makes the leading pill the green send -- the stylesheet swaps it in, so typing never re-renders the strip.
   const none = !editing && !chat.log.length, sendPill = editing ? "" : `<button type="button" class="pill chat-send" title="${running
     ? "send — the message is queued for the AI's next step (Ctrl/⌘+Enter)" : "send the message (Ctrl/⌘+Enter)"}">➤ send</button>`;
@@ -1926,18 +2118,17 @@ function clearReply(row) {
   input.focus({ preventScroll: true });
 }
 
-// A change to a session shows at once and is then stored by the server, whose record every tab reads back; of changes in flight
-// together only the last one's record is taken, the earlier being already behind it. A refused change is read back from the server.
-// `ref` names the session as the server's chat route does: the UID of an item for its live session, or a session's address.
-const chatUpdates = new Map();
+// A change to a session shows at once and is then made by the server, whose `chat` events bring every tab the session as it stored it; a
+// refused change is read back from the server. `ref` names the session as the component's commands do: the UID of an item for its live
+// session, or a session's address. -> the command's result, nothing where it was refused.
 async function updateChat(ref, patch) {
-  const byUid = !ref.includes("/"), local = byUid ? chatOf(ref) : sessionChat(ref), { message, erase, reset, begin, resume, ...setup } = patch, seq = (chatUpdates.get(ref) || 0) + 1;
+  const byUid = !ref.includes("/"), local = byUid ? chatOf(ref) : sessionChat(ref), { message, erase, reset, begin, resume, unqueue, prune, ...setup } = patch;
   if (!local) return reloadChats().then(renderDoc);
-  chatUpdates.set(ref, seq);
   if (message) {
     const { index, remove, ...marks } = message;
     if (!local.log[index]) return reloadChats().then(renderDoc);
-    remove ? local.log.splice(index, 1) : Object.assign(local.log[index], marks);
+    local.log = [...local.log];
+    remove ? local.log.splice(index, 1) : (local.log[index] = { ...local.log[index], ...marks });
   }
   if (reset) local.session = null;
   // a setup chosen where the conversation shown is a new one -- the live session holds no message, or this tab's fresh view stands in for it -- is the next new chats' too
@@ -1950,7 +2141,7 @@ async function updateChat(ref, patch) {
     state.pendingDefaults = pending = { value: state.model.chat_defaults, stored: null };
   }
   const { ref: _, ...shown } = Object.assign(local, setup);
-  if (byUid && (erase || begin || !shown.address)) {  // the session standing in the item's block until the server's answer names it
+  if (byUid && (erase || begin || !shown.address)) {  // the session standing in the item's block until the server's events name it
     Object.assign(shown, { address: `${ref}/new`, number: null, ...(erase || begin ? { log: [], session: null, started: null, turn: null } : {}) });
     state.live.set(ref, shown.address);
   }
@@ -1958,10 +2149,27 @@ async function updateChat(ref, patch) {
   else { state.chats.delete(ref); state.whole.delete(ref); }
   renderDoc();
   try {
-    const stored = await api(`/api/chat/${ref}`, fresh ? { ...patch, new: true } : patch);
-    if (chatUpdates.get(ref) === seq) stored.address ? takeChat(stored, byUid ? ref : null) : reloadChats().then(renderDoc);
+    const done = await synthetic.command(...chatCommand(byUid ? { uid: ref } : { session: ref }, patch, fresh));
+    const stood = byUid && state.live.get(ref);
+    if (stood?.endsWith("/new") && state.chats.has(done.session)) {  // a change the server had nothing to tell of
+      state.chats.delete(stood);
+      state.live.set(ref, done.session);
+      renderDoc();
+    }
+    return done;
   } catch (err) { toast(err.message); reloadChats().then(renderDoc, () => {}); }
   finally { if (pending) pending.stored ??= performance.now(); }
+}
+// The command of the `synthetic` component a change of the session `named` is: [op, args].
+function chatCommand(named, { message, erase, reset, begin, resume, unqueue, prune, ...setup }, fresh) {
+  if (message) return message.remove ? ["remove", { ...named, index: message.index }] : ["cuts", { ...named, index: message.index, cuts: message.cuts }];
+  if (erase) return ["erase", named];
+  if (reset) return ["reset", named];
+  if (begin) return ["begin", named];
+  if (resume) return ["resume", { ...named, session: resume }];
+  if (unqueue != null) return ["withdraw", { ...named, index: unqueue }];
+  if (prune) return ["prune", { ...named, ...prune }];
+  return ["setup", { ...named, ...setup, ...(fresh ? { new: true } : {}) }];
 }
 
 function toggleChatMode(chat, mode) {
@@ -1973,49 +2181,59 @@ function toggleChatMode(chat, mode) {
 // view's first send files the live conversation; a retry sends the last message again without logging it twice.
 // While a turn runs, a message typed in the reply line is not refused: `queue`d it waits for the AI's next step, sent `now` (send!) it stops
 // the turn and goes as the next one, the session carrying on; a statement, a retry or an extraction still waits for the turn's end.
+// A typed message is sent without a wait (AI_CHAT-SEND-NO-WAIT): the line empties and the message stands at the end of the chat, marked as
+// sending, the moment it is sent, the line taking the next one meanwhile; the server's answer -- its `chat` events came ahead of it -- takes
+// the mark away, a refusal gives the text back to the line and tells why.
+const sending = [];  // the typed messages whose send is unanswered: {ref: the item or the session they went to, text}
+const sendingTo = (ref) => sending.some((entry) => entry.ref === ref);
+const sendingHtml = (h) => sending.filter((entry) => entry.ref === hostKey(h))
+  .map((entry) => `<div class="chat-msg user sending"><div class="msg-body"><div class="sending-text">${esc(entry.text)}</div></div></div>`).join("");  // as typed: rendered once logged
 async function sendChat(row, statement = null, retry = false, composed = null, how = null) {
-  const chat = row && chatAt(row), input = chat && chatInput(row.path);
+  const chat = row && chatAt(row), input = chat && chatInput(row.path), typed = statement === null && composed === null && !retry;
   const text = retry ? chat?.log.findLast((m) => m.role === "user")?.text ?? "" : statement ?? composed ?? (input ? input.value.trim() : "");
   if (!chat) return;
-  if (busy(chat) && how && statement === null && composed === null && !retry) return queueChat(chat, input, text, how);
-  if (busy(chat)) { toast(`a turn of ${chat.uid ?? chat.address} is running — wait for it or stop it`, "info"); return; }
+  if (busy(chat) && how && typed) return queueChat(chat, input, text, how);
+  if (busy(chat) || (!typed && sendingTo(hostKey(row)))) { toast(`a turn of ${chat.uid ?? chat.address} is running — wait for it or stop it`, "info"); return; }
   if (!text) { toast("type a message first", "info"); return; }
-  if (input && statement === null && composed === null && !retry) input.value = "";
-  const view = row.tab ? {} : state.views.get(row.path), fresh = Boolean(view.fresh);
-  Object.assign(view, { byEdit: false, fresh: false });
+  // a fresh view's first send files the live conversation: the view stays fresh until it is answered, a send meanwhile joining the new one
+  const view = row.tab ? {} : state.views.get(row.path), fresh = Boolean(view.fresh) && !view.filing, entry = typed && input ? { ref: hostKey(row), text } : null;
+  Object.assign(view, { byEdit: false, ...(fresh ? { filing: true } : {}) });
   persistViews();
   const { uid, connector, model, effort, modes } = chat, to = row.tab ? { session: row.session } : { uid };
+  const links = !retry && statement === null ? new Set(linksOf(chat)) : null;  // a matched message leaves a link line in its place
+  if (entry) { input.value = ""; sending.push(entry); renderDoc(); }
   try {
-    const started = await api("/api/turn", { ...to, connector, model, effort, modes, text, statement: statement !== null, fresh, retry });
-    wireOwn.add(started.turn);
-    if (!retry && statement === null) linkWatch.set(started.chat.address, new Set(linksOf(started.chat)));  // a matched message leaves a link line in its place
-    takeChat(started.chat, row.tab ? null : uid);
-    watchChats();
-  } catch (err) {  // a refusal carrying the chat logged the message under its error; any other gives the typed text back to the line
-    if (err.body?.chat) takeChat(err.body.chat, row.tab ? null : uid);
-    else {
-      if (fresh) view.fresh = true;
-      if (input && statement === null && composed === null && !retry && !input.value) input.value = text;
-    }
+    const started = await synthetic.command("send", { ...to, connector, model, effort, modes, text, statement: statement !== null, fresh, retry });
+    if (fresh) view.fresh = false;
+    if (started.turn) ownTurn(started.session, started.turn);
+    if (links && started.turn) linkWatch.set(started.session, links);
+    noteLinks();
+  } catch (err) {
+    if (entry) backToLine(entry.ref, [text]);
     toast(err.message);
-    renderDoc();
+  } finally {
+    if (entry) sending.splice(sending.indexOf(entry), 1);
+    if (fresh) delete view.filing;
   }
+  persistViews();
+  renderDoc();
 }
 
 async function queueChat(chat, input, text, how) {
   if (!text) { toast("type a message first", "info"); return; }
   if (how === "now" && state.stopping.has(chat.turn)) { toast(`the turn of ${chat.uid ?? chat.address} is stopping — send once it has stopped`, "info"); return; }
-  const { connector, model, effort, modes } = chat, turn = chat.turn, byUid = !chat.ref.includes("/");
+  const { connector, model, effort, modes } = chat, turn = chat.turn, byUid = !chat.ref.includes("/"), entry = { ref: chat.ref, text };
   if (input) input.value = "";
   if (how === "now") state.stopping.add(turn);
+  sending.push(entry);
+  renderDoc();
   try {
-    takeChat((await api("/api/turn", { [byUid ? "uid" : "session"]: chat.ref, connector, model, effort, modes, text, [how === "now" ? "interrupt" : "queue"]: true })).chat, byUid ? chat.ref : null);
-    watchChats();
+    await synthetic.command("send", { [byUid ? "uid" : "session"]: chat.ref, connector, model, effort, modes, text, ...(how === "now" ? { interrupt: true } : {}) });
   } catch (err) {
     state.stopping.delete(turn);
-    if (input && !input.value) input.value = text;
+    backToLine(chat.ref, [text]);
     toast(err.message);
-  }
+  } finally { sending.splice(sending.indexOf(entry), 1); }
   renderDoc();
 }
 
@@ -2037,15 +2255,15 @@ function settleFinding(chat, number, answer) {
   findingAnswers.set(held.turn, answers);
   renderDoc();
   if (Array.from({ length: count }, (_, i) => answers[i]).some((given) => !given)) return;
-  api(`/api/turn/${held.turn}/release`, { answer: Array.from({ length: count }, (_, i) => answers[i]) })
-    .then(() => { findingAnswers.delete(held.turn); watchChats(); }, (err) => toast(err.message));
+  synthetic.command("release", { turn: held.turn, answer: Array.from({ length: count }, (_, i) => answers[i]) })
+    .then(() => findingAnswers.delete(held.turn), (err) => toast(err.message));
 }
 // The answer to a recommendation releases its held turn, accepted or denied, with the behaviour the chat chose on the drop-down, if any.
 function answerRecommendation(chat, accept) {
   const held = chat.held;
   if (!held?.recommendation) return;
-  api(`/api/turn/${held.turn}/release`, { answer: { accept, ...(chat.recommendations ? { recommendations: chat.recommendations } : {}) } })
-    .then(() => watchChats(), (err) => toast(err.message));
+  synthetic.command("release", { turn: held.turn, answer: { accept, ...(chat.recommendations ? { recommendations: chat.recommendations } : {}) } })
+    .catch((err) => toast(err.message));
 }
 
 // A queued message's send stops the turn keeping the queue, which goes as the next turn of the same session.
@@ -2053,7 +2271,7 @@ function stopTurn(chat, send = false) {
   if (!chat?.turn || state.stopping.has(chat.turn)) return;
   state.stopping.add(chat.turn);
   renderDoc();
-  api(`/api/turn/${chat.turn}/stop`, send ? { send: true } : {}).then((done) => { if (done.unqueued?.length) backToLine(chat.ref, done.unqueued); })
+  synthetic.command("stop", { turn: chat.turn, ...(send ? { send: true } : {}) }).then((done) => { if (done.unqueued?.length) backToLine(chat.ref, done.unqueued); })
     .catch((err) => { state.stopping.delete(chat.turn); renderDoc(); toast(err.message); });
 }
 
@@ -2062,7 +2280,7 @@ function stopTurn(chat, send = false) {
 function messageTool(chat, row, msg, tool) {
   if (msg.dataset.queued) {  // withdrawn before the AI took it: back into the reply line
     const index = Number(msg.dataset.queued), queued = chat.queue?.[index];
-    if (queued && tool.classList.contains("msg-drop")) updateChat(chat.ref, { unqueue: index }).then(() => backToLine(chat.ref, [queued.text]));
+    if (queued && tool.classList.contains("msg-drop")) updateChat(chat.ref, { unqueue: index }).then((done) => { if (done) backToLine(chat.ref, [done.withdrawn ?? queued.text]); });
     return;
   }
   if (msg.dataset.step) {  // a message said on the way of a turn: only extracted, never folded
@@ -2414,14 +2632,49 @@ function startEditing(path = state.path) {
 
 // ---- linked project files: a view inside the block of the item (or the file view) whose link opened it ----
 
+// A file is read and saved under the item whose block holds its view -- one opened from inside another file view under that view's item --,
+// so a file the item neither links nor lists is refused, its view saying so; its document subscription brings every change of it on disk.
+const fileUid = (f) => (f ? f.anchor.split("#")[0].split("/").at(-1) : "");
+async function sha256(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function readFile(f) {
+  const uid = fileUid(f);
+  let version = null;
+  try {
+    const { version: at, uid: _, ...served } = await rest(`/api/syngate/file?uid=${encodeURIComponent(uid)}&path=${encodeURIComponent(f.path)}`);
+    Object.assign(f, served, { error: null });
+    version = at;
+  } catch (err) { f.error = err.message; }
+  if (state.files.get(f.path) === f) followFile(f, uid, version);
+}
+
+function followFile(f, uid, version) {
+  if (f.sub && f.subUid === uid) return;
+  f.sub?.close();
+  f.subUid = uid;
+  f.sub = syngate.subscribe({ uid, path: f.path }, (event) => {
+    if (state.files.get(f.path) !== f) return;
+    if (event.sha == null) f.error = event.error || `no file ${f.path}`;
+    else Object.assign(f, { text: event.text, sha: event.sha, writable: event.writable, error: null });
+    renderDoc();
+  }, version);
+}
+
+function dropFile(path) {
+  state.files.get(path)?.sub?.close();
+  state.files.delete(path);
+}
+
 async function openFile(path, anchor, frag) {
-  const known = state.files.get(path), f = known || { path, anchor, text: null };
+  const known = state.files.get(path), f = known || { path, anchor, text: null }, moved = known && fileUid(known) !== fileUid({ anchor });
   f.anchor = anchor;
   state.files.set(path, f);
   renderDoc();
-  if (!known) {
-    try { Object.assign(f, await api(`/api/file?path=${encodeURIComponent(path)}`), { error: null }); }
-    catch (err) { f.error = err.message; }
+  if (!known || moved) {
+    await readFile(f);
     renderDoc();
   }
   const view = $("doc").querySelector(`.file-view[data-path="${CSS.escape(anchor + "#" + path)}"]`);
@@ -2436,19 +2689,14 @@ async function closeFile(path) {
   if (drafts.has(draftKey(path, "file")) && !confirm(`${path} has unsaved changes that could not be stored. Close anyway?`)) return;
   drafts.delete(draftKey(path, "file"));
   shown.delete(draftKey(path, "file"));
-  for (const f of state.files.values()) if (f.anchor.startsWith(state.files.get(path).anchor + "#" + path)) state.files.delete(f.path);
-  state.files.delete(path);
+  for (const f of state.files.values()) if (f.anchor.startsWith(state.files.get(path).anchor + "#" + path)) dropFile(f.path);
+  dropFile(path);
   if (state.editing && state.editing.endsWith("#" + path)) state.editing = null;
   renderSaveState();
   renderDoc();
 }
 
-async function reloadFiles() {
-  await Promise.all([...state.files.values()].map(async (f) => {
-    try { Object.assign(f, await api(`/api/file?path=${encodeURIComponent(f.path)}`), { error: null }); }
-    catch (err) { f.error = err.message; }
-  }));
-}
+async function reloadFiles() { await Promise.all([...state.files.values()].map(readFile)); }
 
 // The edit ends with its text kept; a chat this edit opened hides again unless it shows a message or runs a turn.
 function stopEditing() {
@@ -2477,7 +2725,7 @@ async function run(action, uids) {
   await flushAll();
   if (drafts.size) { toast("resolve the unsaved edits first"); return; }
   try {
-    const { job } = await api("/api/run", { action, uids });
+    const { job } = await syngate.command("run", { action, uids });
     attachJob(job, `${action} ${uids.join(" ")}`);
   } catch (err) { toast(err.message); }
 }
@@ -2506,18 +2754,18 @@ function attachJob(id, label = null, { live = true, select = true } = {}) {
     + '<span class="spacer"></span><button type="button" class="run-stop danger" title="stop the run — a turn awaiting it gets it as cancelled">■ stop</button></div><pre class="job-out"></pre>';
   $("bottom-tabs").append(wrap);
   $("bottom-body").append(panel);
-  const es = new EventSource(`/api/job/${id}/events?token=${encodeURIComponent(TOKEN)}`);
-  const run = { key, id, boot: state.boot, wrap, panel, es, live };
+  // The console is the job's snapshot, then its `output` and `end` events on the runtime socket; `offset` counts the lines it holds, so a
+  // line both bring -- or a renewal from an older version sends again -- shows once.
+  const run = { key, id, boot: state.boot, wrap, panel, live, offset: 0, sub: null };
+  run.es = { close: () => { run.sub?.close(); run.sub = null; } };
   runs.push(run);
   nameRun(run, label ?? "");
-  api(`/api/job/${id}`).then(({ argv }) => nameRun(run, argv.slice(argv.findIndex((a) => RUN_ACTIONS.includes(a))).join(" ")))  // the exact run, from its argv
-    .catch(() => { if (!live) closeRun(key); });
   document.body.classList.add("has-runs");
   if (select || runs.length === 1) selectRun(key, select);
-  if (live) state.job = { id, es, run };
+  if (live) state.job = { id, run };
   persistRuns();
   const end = (kind, html) => {
-    es.close();
+    run.es.close();
     if (state.job?.run === run) state.job = null;
     panel.querySelector(".run-stop").hidden = true;
     panel.querySelector(".job-state").innerHTML = html;
@@ -2526,22 +2774,39 @@ function attachJob(id, label = null, { live = true, select = true } = {}) {
     tab.querySelector(".run-mark").textContent = RUN_MARKS[kind];
     wrap.querySelector(".tab-close").hidden = false;
   };
-  es.onmessage = (event) => {
+  const output = (lines, offset) => {
+    const fresh = (lines || []).slice(Math.max(0, run.offset - (offset - (lines || []).length)));
+    run.offset = Math.max(run.offset, offset);
+    if (!fresh.length) return;
     const out = panel.querySelector(".job-out");
-    out.textContent += event.data + "\n";
+    out.textContent += fresh.map((line) => line + "\n").join("");
     out.scrollTop = out.scrollHeight;
   };
-  es.addEventListener("done", async (event) => {
-    const rc = event.data, stopped = run.stopping || Number(rc) < 0;
-    if (rc === "0") end("ok", '<span class="status-ok">✓ done</span>');
+  const ended = async (rc) => {
+    if (wrap.querySelector(".tab").dataset.end) return;
+    const stopped = run.stopping || rc < 0;
+    if (rc === 0) end("ok", '<span class="status-ok">✓ done</span>');
     else if (stopped) end("stopped", '<span class="status-run">■ stopped</span>');
     else end("failed", `<span class="status-fail">✗ failed (exit ${esc(rc)})</span>`);
     if (run.live) await refresh();
-  });
-  es.onerror = () => {
-    if (state.job?.run === run) end("lost", '<span class="status-fail">output lost — the run goes on; the statuses recolor when it ends</span>');
-    else if (!run.live) es.close();
   };
+  // The server lost the run -- it restarted -- or never held it: the live one says so, a kept one it no longer holds leaves no console.
+  run.lost = (gone) => {
+    if (state.job?.run === run) end("lost", '<span class="status-fail">output lost — the run goes on; the statuses recolor when it ends</span>');
+    else if (gone && !run.live) closeRun(key);
+    else run.es.close();
+  };
+  rest(`/api/runtime/job/${id}`).then((job) => {
+    if (!runs.includes(run)) return;
+    nameRun(run, job.command.slice(job.command.findIndex((a) => RUN_ACTIONS.includes(a))).join(" "));  // the exact run, from its argv
+    output(job.lines, job.offset);
+    if (job.returncode != null) return ended(job.returncode);
+    run.sub = runtime.subscribe({ job: id, since_offset: 0 }, (event) => {
+      if (event.event === "snapshot" && event.error) return run.lost(false);
+      output(event.lines, event.offset);
+      if (event.returncode != null && (event.event === "end" || !event.running)) ended(event.returncode);
+    }, job.version);
+  }, () => run.lost(true));
 }
 
 // The consoles this tab shows -- of the server's current run -- and the selected one, kept for the browser session.
@@ -2599,15 +2864,15 @@ function closeRun(key) {
 function stopJob() {
   if (!state.job) return;
   state.job.run.stopping = true;
-  api(`/api/job/${state.job.id}/cancel`, {}).catch((err) => toast(err.message));
+  runtime.command("cancel", { job: state.job.id }).catch((err) => toast(err.message));
 }
 
 // ---- chat run logs: the wire log of one chat session, a tab of the bottom panel beside the test run consoles (design/ui/chat_run_log.md) ----
 
 // One tab per session, by its address -- an item's log of the earlier per-item layout as `<UID>/legacy` --, opened by a turn of the session
 // that starts from this page or that the page finds running, unless the session was begun by a turn or the tab was closed during that
-// turn, and from the chat's setup menu. It reads the session's entries from the start, then keeps one long poll for the next ones while it
-// is open, and shows what it read in the view chosen on its head line: raw, formatted or chat.
+// turn, and from the chat's setup menu. It reads the session's entries from the start, then follows the `wire` events of the session's
+// subscription while it is open, and shows what it read in the view chosen on its head line: raw, formatted or chat.
 const WIRE_KEY = "assassin-wire", WIRE_SHOWN = 256 * 1024, WIRE_RETRY_MS = 2000, WIRE_VIEWS = ["raw", "formatted", "chat"];
 const wireSeen = new Set(), wireClosed = new Set(), wireOwn = new Set(), wireBlobs = new Map();
 let wireReady = false;  // set once the tabs kept across a reload are back, so a running turn's tab does not take the kept selection
@@ -2634,9 +2899,8 @@ function attachWire(address, { select = true, view = "formatted" } = {}) {
     + '<div class="wire-log" tabindex="0"></div><button type="button" class="pill wire-follow" hidden></button>';
   $("bottom-tabs").append(wrap);
   $("bottom-body").append(panel);
-  const abort = new AbortController();
-  const run = { key, kind: "wire", address, wrap, panel, abort, view, entries: [], last: 0, turn: null, rows: new Map(), chat: null, following: true, unseen: 0, read: false, closed: false, gone: false };
-  run.es = { close: () => { run.closed = true; abort.abort(); } };
+  const run = { key, kind: "wire", address, wrap, panel, view, entries: [], last: 0, turn: null, rows: new Map(), chat: null, following: true, unseen: 0, sub: null, closed: false, gone: false };
+  run.es = { close: () => { run.closed = true; run.sub?.close(); } };
   runs.push(run);
   document.body.classList.add("has-runs");
   panel.querySelector(".wire-log").classList.toggle("wire-chat", view === "chat");
@@ -2660,6 +2924,11 @@ function noteWire() {
   }
   for (const run of runs) if (run.kind === "wire") markWire(run);
 }
+// A turn this page started opens its session's tab too where its `chat` events, ahead of the answer, were noted before it was known as ours.
+function ownTurn(address, turn) {
+  wireOwn.add(turn);
+  if (wireReady && wireSeen.has(turn) && !wireClosed.has(turn) && !wireTab(address)) attachWire(address);
+}
 
 // A spinner while a turn of the session runs, ✗ while its last turn failed; a tab whose session was removed keeps its entries and reads no more.
 function markWire(run) {
@@ -2670,30 +2939,35 @@ function markWire(run) {
   const held = run.address.endsWith("/legacy") ? Boolean(state.model?.items[run.address.slice(0, -"/legacy".length)]) : Boolean(chat);
   if (state.model && state.chatsVersion >= 0 && !held && !run.gone) {
     run.gone = true;
-    run.abort.abort();
+    run.sub?.close();
     wireHeading(run, "session removed");
   }
 }
 
 const wireHeading = (run, text) => { run.panel.querySelector(".wire-state").textContent = text; };
 
+// The entries past the last one read, then -- but for a legacy log, which grows no more -- the session's `wire` events from the version read;
+// a snapshot of the subscription, sent where its events were dropped, tells the last entry, those missed read again.
 async function followWire(run) {
   while (!run.closed && !run.gone) {
     try {
-      const path = `/api/wire/${run.address}?after=${run.last}&wait=${run.read ? 30 : 0}`;
-      const res = await fetch(path, { headers: { "X-Assassin-Token": TOKEN }, signal: run.abort.signal });
-      if (!res.ok) throw new Error(`${res.status} on ${path}`);
-      const { entries } = await res.json();
+      const { entries, version } = await rest(`/api/synthetic/wire/${run.address}?after=${run.last}`);
       if (run.closed || run.gone) return;
-      run.read = true;
       wireHeading(run, "");
       appendWire(run, entries || []);
+      if (!run.sub && !run.address.endsWith("/legacy")) run.sub = synthetic.subscribe({ session: run.address }, (event) => wireEvent(run, event), version);
+      return;
     } catch {
       if (run.closed || run.gone) return;
       wireHeading(run, "log unreachable");
       await new Promise((wake) => setTimeout(wake, WIRE_RETRY_MS));
     }
   }
+}
+function wireEvent(run, event) {
+  if (run.closed || run.gone) return;
+  if (event.event === "wire") appendWire(run, event.entries || []);
+  else if (event.event === "snapshot" && event.wire > run.last) followWire(run);
 }
 
 // The entries read join the tab's record once, in the order of their numbers, and the view it shows.
@@ -2806,10 +3080,7 @@ async function unfoldWire(run, row, open = row.querySelector(".wire-body").hidde
 // A blob's text as recorded, fetched once and kept: the text the raw view shows of it (`wireBlob`), and the value it holds (`wireValue`).
 function wireBlobText(p) {
   if (!wireBlobs.has(p.blob)) {
-    const fetched = fetch(`/api/wire/blob/${encodeURIComponent(p.blob)}`, { headers: { "X-Assassin-Token": TOKEN } }).then((res) => {
-      if (!res.ok) throw new Error(`${res.status}`);
-      return res.text();
-    });
+    const fetched = rest(`/api/synthetic/wire/blob/${encodeURIComponent(p.blob)}`).then((read) => ("text" in read ? read.text : JSON.stringify(read.json)));
     fetched.catch(() => wireBlobs.delete(p.blob));
     wireBlobs.set(p.blob, fetched);
   }
@@ -3205,11 +3476,11 @@ function restoreTabs(running) {
   noteWire();
 }
 
-// ---- mention hint: `@` typed in a statement editor or a reply line hints the items and project files it may name ----
+// ---- mention hint: `@` typed in a statement editor or a reply line hints the items it may name ----
 
-const MENTION_FIELDS = "#doc textarea.block-text", MENTION_RE = /(^|[\s(])@([^\s@]*)$/, MENTION_LIMIT = 6, FILES_FRESH_MS = 5000;
+const MENTION_FIELDS = "#doc textarea.block-text", MENTION_RE = /(^|[\s(])@([^\s@]*)$/, MENTION_LIMIT = 6;
 // el: the field being hinted; start: where its `@` stands; dismissed: the word Esc closed, kept closed until the caret leaves it.
-const mention = { el: null, start: 0, entries: [], sig: "", index: 0, dismissed: null, picking: false, files: [], fetched: 0, loading: false };
+const mention = { el: null, start: 0, entries: [], sig: "", index: 0, dismissed: null, picking: false };
 
 function mentionWord(el) {
   if (el.selectionStart !== el.selectionEnd) return null;
@@ -3217,25 +3488,11 @@ function mentionWord(el) {
   return found && { start: found.index + found[1].length, query: found[2] };
 }
 
-// Up to MENTION_LIMIT items, the UIDs starting with the text first, then as many files, the names starting with it first.
+// Up to MENTION_LIMIT items, the UIDs starting with the text first.
 function mentionEntries(query) {
   const needle = query.toLowerCase(), has = (text) => text.toLowerCase().includes(needle), starts = (text) => text.toLowerCase().startsWith(needle);
-  const items = Object.keys(state.model.items).filter(has).sort((a, b) => Number(starts(b)) - Number(starts(a)) || a.localeCompare(b)).slice(0, MENTION_LIMIT)
+  return Object.keys(state.model.items).filter(has).sort((a, b) => Number(starts(b)) - Number(starts(a)) || a.localeCompare(b)).slice(0, MENTION_LIMIT)
     .map((uid) => ({ kind: "item", value: "@" + uid, name: "@" + uid, note: item(uid).title }));
-  const name = (path) => path.slice(path.lastIndexOf("/") + 1), rank = (path) => (starts(name(path)) ? 0 : has(name(path)) ? 1 : 2);
-  const files = mention.files.filter(has).sort((a, b) => rank(a) - rank(b) || a.length - b.length || a.localeCompare(b)).slice(0, MENTION_LIMIT)
-    .map((path) => ({ kind: "file", value: path, name: path, note: "file" }));
-  return [...items, ...files];
-}
-
-// The project's file list is read when a hint opens and kept for a few seconds; until it arrives the hint offers the items alone.
-async function mentionFiles(el) {
-  if (mention.loading || Date.now() - mention.fetched < FILES_FRESH_MS) return;
-  mention.loading = true;
-  try { mention.files = (await api("/api/files")).files; } catch (err) { /* the items still hint */ }
-  mention.fetched = Date.now();
-  mention.loading = false;
-  if (document.activeElement === el) mentionUpdate(el);
 }
 
 function mentionClose() {
@@ -3263,7 +3520,6 @@ function mentionUpdate(el) {
   const word = el.isConnected && document.activeElement === el ? mentionWord(el) : null;
   if (!word) { mention.dismissed = null; mentionClose(); return; }
   if (mention.dismissed && mention.dismissed.el === el && mention.dismissed.start === word.start) { mentionClose(); return; }
-  mentionFiles(el);
   const entries = mentionEntries(word.query), sig = entries.map((entry) => entry.value).join("\n");
   if (!entries.length) { mentionClose(); return; }
   if (sig !== mention.sig) mention.index = 0;
@@ -3364,24 +3620,54 @@ async function restoreUi(saved) {
   [$("doc-pane").scrollTop, $("tree-pane").scrollTop] = saved.scroll || [0, 0];
 }
 
-// ---- refresh loop --------------------------------------------------------
+// ---- live state: the snapshots read, then followed by the events of their sockets ----
 
+// Read the tree, the chats and the open files anew: at the start, after an edit of this tab -- so whoever awaits it sees what was stored --,
+// and on a new run of the server.
 let refreshSeq = 0;
 async function refresh() {
   const seq = ++refreshSeq, asked = performance.now();
-  let model;
-  try { model = await api("/api/tree"); } catch (err) { toast(err.message); return; }
-  if (seq !== refreshSeq) return;
-  // a new-chat setup chosen here holds until a tree asked after the server stored it tells the server's own
-  const pending = state.pendingDefaults;
-  if (pending && (pending.stored === null || asked < pending.stored)) model.chat_defaults = pending.value;
+  state.refreshing = (state.refreshing || 0) + 1;
+  try {
+    let model;
+    try { model = await rest("/api/syngate/tree"); } catch (err) { toast(err.message); return; }
+    if (seq !== refreshSeq) return;
+    await takeModel(model, asked, seq, true);
+  } finally {
+    if (!--state.refreshing && state.heldTree && !state.drag) { const held = state.heldTree; state.heldTree = null; treeEvent(held); }
+  }
+}
+
+// A tree event brings the model whole: taken unless a later one was, and held back while a row is dragged, as a rebuilt tree loses the
+// drag, and while the page reads every snapshot anew, which it would cut short.
+function treeEvent(event) {
+  const { event: kind, ...model } = event;
+  if (kind !== "snapshot" && model.version <= state.treeVersion) return;
+  if (state.drag || state.refreshing) { state.heldTree = event; return; }
+  takeModel(model, null, ++refreshSeq, model.boot !== state.boot);
+}
+
+// The model taken -- with the chats and the open files read anew when `whole` --, the tree's events followed from its version on. `asked` is
+// when the model was asked for, null for an event, built at a time the page does not know.
+const SETUP_SETTLE_MS = 3000;
+const setupKey = (setup) => JSON.stringify(["connector", "model", "effort"].map((key) => setup?.[key]).concat([[...(setup?.modes || [])].sort()]));
+async function takeModel(model, asked, seq, whole) {
+  // a new-chat setup chosen here holds until a tree asked after the server stored it tells the server's own -- an event, until it tells
+  // the setup chosen or the store is a while past
+  const pending = state.pendingDefaults, now = performance.now();
+  const told = pending && pending.stored !== null && (asked === null ? setupKey(model.chat_defaults) === setupKey(pending.value) || now - pending.stored > SETUP_SETTLE_MS : asked >= pending.stored);
+  if (pending && !told) model.chat_defaults = pending.value;
   else state.pendingDefaults = null;
   const booting = !state.model;
   state.model = model;
-  state.engine = model.engine;
+  state.treeVersion = model.version;
+  state.engine ??= model.engine;  // the frontend's events keep it from then on
+  backend.boot = model.boot;
   if (model.boot !== state.boot) { state.chatsVersion = -1; state.boot = model.boot; }  // a restarted engine counts its chats from zero
-  try { await reloadChats(); } catch (err) { toast(err.message); return; }
-  if (seq !== refreshSeq) return;
+  if (whole) {
+    try { await reloadChats(); } catch (err) { toast(err.message); return; }
+    if (seq !== refreshSeq) return;
+  }
   for (const [path, view] of state.views) {
     const chat = liveOf(view.uid), uids = path.split("/");
     if (uids.at(-1) !== view.uid || uids.some((u) => !model.items[u]) || (booting && !(chat && (chat.log.length || chat.turn)))) state.views.delete(path);
@@ -3393,28 +3679,41 @@ async function refresh() {
   if (state.adding && !model.items[state.adding.parent]) state.adding = null;
   if (booting) { restoreTabs(model.job); restoreChatTabs(); }
   if (model.job && state.job?.id !== model.job) attachJob(model.job);
-  await reloadFiles();
+  state.treeSub ??= syngate.subscribe({}, treeEvent, model.version);
+  if (whole) await reloadFiles();
   render();
   renderEngine();
 }
 
-async function poll() {
-  if (document.hidden || !state.model || state.drag) return;
-  try {
-    const open = [...state.files.values()].filter((f) => f.text != null);
-    const { fingerprint, files, chats, job, boot, page, engine } = await api("/api/fingerprint" + (open.length ? "?" + open.map((f) => "file=" + encodeURIComponent(f.path)).join("&") : ""));
-    state.engine = engine;
-    if (page !== PAGE) state.pageStale = true;
-    if (state.pageStale && idle()) { reloadPage(); return; }
-    renderEngine();
-    if (boot !== state.boot) { await refresh(); return; }
-    if (job && state.job?.id !== job) attachJob(job);
-    const stale = chats !== state.chatsVersion;
-    if (stale) await reloadChats();
-    if (fingerprint !== state.model.fingerprint || open.some((f) => files[f.path] !== f.sha)) await refresh();
-    else if (stale) renderDoc();
-  } catch (err) { /* server gone; the next interaction reports it */ }
+// The frontend's status, then its events: the engine's state, another version of the page served -- the tab reloads itself once idle --
+// and a new run of the server, whose snapshots are read anew.
+function takePage(page) {
+  if (page !== PAGE) state.pageStale = true;
+  settleStale();
+  renderEngine();
 }
+function settleStale() { if (state.pageStale && state.model && !document.hidden && idle()) reloadPage(); }
+function takeBoot(boot) { if (state.model && boot !== state.boot) refresh(); }
+
+async function followFrontend() {
+  const status = await rest("/api/frontend/status").catch(() => null);
+  if (status) {
+    state.engine = status.engine;
+    takePage(status.page);
+    takeBoot(status.boot);
+  }
+  frontend.subscribe({}, (event) => {
+    if (event.event === "engine" || event.event === "snapshot") { state.engine = event.engine; renderEngine(); }
+    if (event.event === "page" || event.event === "snapshot") takePage(event.page);
+    if (event.event === "boot" || event.event === "snapshot") takeBoot(event.boot);
+  }, status?.version ?? null);
+}
+
+// A hello naming another run of the server: the consoles of the runs it lost stop following them, and every snapshot is read anew.
+backend.onBoot = (boot) => {
+  for (const run of runs) if (run.kind !== "wire" && run.boot !== boot) run.lost?.(false);
+  refresh();
+};
 
 // ---- events --------------------------------------------------------------
 
@@ -3489,7 +3788,7 @@ document.addEventListener("focusout", (event) => {
   const draft = drafts.get(draftKey(el.dataset.uid, el.dataset.field));
   if (draft) flush(draft);
 });
-document.addEventListener("visibilitychange", () => { if (document.hidden) flushAll(); else poll(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushAll(); else settleStale(); });
 window.addEventListener("pagehide", flushAll);
 
 $("save-state").addEventListener("click", flushAll);
@@ -3704,7 +4003,7 @@ $("page-update").addEventListener("click", async () => {
 $("engine-restart").addEventListener("click", async () => {
   const running = state.engine?.running || 0;
   if (!confirm(`Stop the ${plural(running, "running turn or run", "running turns and runs")} and restart the engine now?`)) return;
-  try { state.engine = await api("/api/engine", { stop: true }); renderEngine(); } catch (err) { toast(err.message); }
+  try { state.engine = await frontend.command("reload", { now: true }); renderEngine(); } catch (err) { toast(err.message); }
 });
 $("bottom-body").addEventListener("click", (event) => {
   if (event.target.closest(".run-stop")) return stopJob();
@@ -3874,7 +4173,8 @@ if (!TOKEN) {
     if (state.model) for (const uid of state.model.roots) state.expanded.add(uid);
     if (saved && state.model) restoreUi(saved); else render();
   });
-  setInterval(poll, 2000);
+  followFrontend();
+  setInterval(settleStale, 1000);  // a stale page waits for the tab to fall idle, which no event tells
 }
 </script>
 </body>

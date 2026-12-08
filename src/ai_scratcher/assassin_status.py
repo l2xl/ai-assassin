@@ -11,11 +11,16 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from .backend_api import client
+
 SERVER_FILE = "assassin_server.json"
+# The seconds `--retry` awaits the outcome of the check it asked.
+RETRY_TIMEOUT = 120
 
 
 def find_record(start):
@@ -40,17 +45,35 @@ def alive(pid):
     return True
 
 
-def call(record, path, payload=None, timeout=120):
-    """The JSON answer of the server the record names to a GET of `path`, a POST with `payload`."""
-    request = urllib.request.Request(f"http://127.0.0.1:{record['port']}{path}", method="GET" if payload is None else "POST",
-                                     data=None if payload is None else json.dumps(payload).encode(),
-                                     headers={"X-Assassin-Token": record["token"], "Content-Type": "application/json"})
+def call(record, path, timeout=120):
+    """The JSON answer of the server the record names to a GET of `path`."""
+    request = urllib.request.Request(f"http://127.0.0.1:{record['port']}{path}", headers={"X-Assassin-Token": record["token"]})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read())
 
 
-def report(state, out=sys.stdout):
-    """The diagnosis as lines for a person: the alert and its roles, then each chat not idle."""
+def retry(record, timeout=RETRY_TIMEOUT):
+    """Have the server the record names check the failed model services again -- the synthetic socket's `services-retry` -- -> the services'
+    state its `services` event tells once the check ended; a ConnectionError where the socket refuses, TimeoutError past `timeout` seconds."""
+    sock = client(record["port"], "synthetic", record["token"], timeout=timeout)
+    try:
+        greeted = sock.hello() if sock.status == 101 else None
+        if not (greeted and greeted.get("ok")):
+            raise ConnectionError(f"the synthetic socket was refused ({sock.close_code or sock.status})")
+        for op, args in (("subscribe", {"since": greeted["result"]["version"]}), ("services-retry", {})):
+            if not (reply := sock.command(op, **args))["ok"]:
+                raise ConnectionError(f"{op} was refused: {reply.get('error')}")
+        deadline = time.monotonic() + timeout
+        while (event := sock.next_event(max(0.01, deadline - time.monotonic())))["event"] != "services":
+            pass
+        return event
+    finally:
+        sock.close()
+
+
+def report(state, out=None):
+    """The diagnosis as lines for a person -- the alert and its roles, then each chat not idle -- on `out`, the standard output by default."""
+    out = out or sys.stdout
     alert = state.get("alert")
     print(f"model services: {'BLOCKING ALERT — ' + alert if alert else 'every role answers'}", file=out)
     for role, tried in (state.get("failures") or {}).items():
@@ -99,14 +122,15 @@ def main(argv=None):
         return 1
     try:
         if args.retry:
-            retried = call(record, "/api/services/retry", {})
+            retried = retry(record)
             print(f"retry: {'still blocked — ' + retried['alert'] if retried.get('alert') else 'the alert cleared'}", file=sys.stderr)
-        state = call(record, "/api/services")
+        state = call(record, "/api/synthetic/services")
+        state.pop("version", None)
     except urllib.error.HTTPError as err:
-        hint = " (a server started before this tool lacks /api/services: restart it)" if err.code == 404 else ""
+        hint = " (a server started before this tool lacks /api/synthetic/services: restart it)" if err.code == 404 else ""
         print(f"assassin-status: the server answered {err.code}{hint}", file=sys.stderr)
         return 1
-    except (OSError, ValueError) as err:
+    except (OSError, ValueError, EOFError) as err:
         print(f"assassin-status: the server on port {record['port']} does not answer: {err}", file=sys.stderr)
         return 1
     if args.json:

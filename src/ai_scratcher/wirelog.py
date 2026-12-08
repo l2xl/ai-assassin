@@ -116,7 +116,8 @@ class store:
         self.report = report or report_once(self.told)
         self.numbers, self.locks, self.lock = {}, {}, threading.Lock()
         self.pending = {}  # digest -> the appends in flight whose entry names that blob: a sweep spares them
-        self.changed = threading.Condition()
+        # Told `(address, entry)` of every entry written, the session's lock held, so entries are told in their order; None tells none.
+        self.appended = None
 
     def path(self, address, write=False):
         """The file of the session `address`: `<UID>/<s>.jsonl`, an item's legacy log `<UID>/legacy` being its file of the earlier per-item layout,
@@ -192,8 +193,6 @@ class store:
             return None
         finally:
             self.settled(payload)
-        with self.changed:
-            self.changed.notify_all()
         return number
 
     def write(self, uid, path, turn, kind, origin, target, payload, answers, stage, at, secrets):
@@ -208,6 +207,11 @@ class store:
             out.write(line)
             out.flush()
         self.numbers[uid] = number
+        if self.appended is not None:
+            try:
+                self.appended(uid, json.loads(line))
+            except Exception as err:  # whoever is told never fails the recording
+                print(f"assassin: wire log entry of {uid} not told: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
         return number
 
     def next_number(self, uid, path):

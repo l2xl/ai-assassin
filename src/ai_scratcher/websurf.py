@@ -422,9 +422,9 @@ def events_text(events, allow=(), block=()):
 
 # -- the bridge ---------------------------------------------------------------
 
-def upgrade_refusal(headers):
-    """Why the HTTP request with `headers` is no WebSocket upgrade from an extension, else None."""
-    if not str(headers.get("Origin") or "").startswith(ORIGINS):
+def upgrade_refusal(headers, origins=ORIGINS):
+    """Why the HTTP request with `headers` is no WebSocket upgrade from one of `origins` -- an extension by default, any given None --, else None."""
+    if origins is not None and not str(headers.get("Origin") or "").startswith(origins):
         return "the WebSurf bridge serves the browser extension alone"
     if "websocket" not in str(headers.get("Upgrade") or "").lower() or "upgrade" not in str(headers.get("Connection") or "").lower():
         return "a WebSocket upgrade is expected"
@@ -440,8 +440,9 @@ def accept_key(key):
 class peer:
     """One WebSocket over the upgraded connection of an HTTP handler: whole messages and control frames read, frames written under a lock."""
 
-    def __init__(self, sock, rfile, wfile):
+    def __init__(self, sock, rfile, wfile, limit=None):
         self.sock, self.rfile, self.wfile = sock, rfile, wfile
+        self.limit = limit  # the largest message taken, FRAME_LIMIT when None
         self.lock = threading.Lock()
         self.closed = False
         self.partial, self.kind = b"", None
@@ -466,7 +467,7 @@ class peer:
                     length = struct.unpack("!H", self._exact(2))[0]
                 elif length == 127:
                     length = struct.unpack("!Q", self._exact(8))[0]
-                if length + len(self.partial) > FRAME_LIMIT:
+                if length + len(self.partial) > (self.limit or FRAME_LIMIT):
                     raise protocol_error("message too big", TOO_BIG)
                 mask = self._exact(4)
                 payload = bytes(byte ^ mask[index % 4] for index, byte in enumerate(self._exact(length)))

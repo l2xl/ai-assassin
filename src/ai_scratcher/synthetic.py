@@ -4,7 +4,6 @@
 
 """Synthetic, the AI harness core of AI Assassin: the prompt library of skills and tools, item seed context, AI connections and the tool call protocol of a reply."""
 
-import difflib
 import hashlib
 import json
 import os
@@ -31,8 +30,6 @@ CLAUDE_MODELS = tuple(CLAUDE_MODEL_EFFORTS)
 AGENT_TOOLS = ("Agent", "Task")
 WORKFLOW_TOOL = "Workflow"
 ANSWER_TOOL = "StructuredOutput"
-SNAPSHOT_SKIPPED = ("__pycache__", "node_modules")
-SNAPSHOT_LIMIT = 1 << 20
 PLUGIN_NAME = "synthetic"
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
@@ -803,7 +800,7 @@ def squeezed(text):
 
 
 def query(connectors, items, uid, text, connector, model, effort, modes=(), session=None, history=(), root=None, on_step=None, stopped=None,
-          library=None, images=(), agent=None, context=None):
+          library=None, images=(), agent=None, context=None, on_open=None):
     """(reply text, session id) of one exchange anchored at `uid` -- or, for an off-context `agent`, started from its chat above the agent's
     prompt alone, without seed context, the agent handed to the dispatch -- sent through the named connection with the exact model, effort and call modes,
     every step of the turn reaching `on_step` as it happens; `stopped` tells the connection whether the turn was stopped meanwhile.
@@ -814,7 +811,8 @@ def query(connectors, items, uid, text, connector, model, effort, modes=(), sess
     declares its library delivery. The text said beside the calls of the answer becomes a message step only when the connection has not
     streamed it already -- as a message of its own or within one, whitespace aside -- so a text is one block however it was reported.
     A model listing no efforts goes with the effort None. A `context` given -- the system prompt a session
-    composed once -- is sent as it stands in place of one composed now."""
+    composed once -- is sent as it stands in place of one composed now. `on_open` goes to the dispatch of a connection taking mid-round
+    input (`deliver`), which calls it once its round can take it."""
     connection = connectors.get(connector)
     if agent is None and uid not in items:
         raise query_error(f"unknown UID '{uid}'")
@@ -847,7 +845,8 @@ def query(connectors, items, uid, text, connector, model, effort, modes=(), sess
         answer, session = connection.dispatch(context, sent, model=model, effort=effort, modes=modes,
                                               session=session, on_step=hear if on_step else None, **({"stopped": stopped} if stopped else {}),
                                               **({"library": library} if hasattr(connection, "library_delivery") else {}),
-                                              **({"images": list(images)} if images else {}), **({"agent": agent} if agent is not None else {}))
+                                              **({"images": list(images)} if images else {}), **({"agent": agent} if agent is not None else {}),
+                                              **({"on_open": on_open} if on_open and hasattr(connection, "deliver") else {}))
     except connection_error as err:
         if agent is not None:
             wirelog.failure(f"agent {agent.name}", err, answers=asked)
@@ -904,6 +903,15 @@ def result_text(content):
     return "" if content is None else content if isinstance(content, str) else json.dumps(content)
 
 
+def prompt_text(message):
+    """The text of a user message the CLI replays as it takes it: its string content or its text blocks joined; None for the tool results of an answer."""
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, str):
+        return content
+    blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+    return None if not blocks or any(block.get("type") == "tool_result" for block in blocks) else result_text(blocks)
+
+
 def anchor_of(prompt):
     """The item a subagent prompt opens with, `@UID` on its first line."""
     match = REFERENCE_RE.search(prompt.split("\n", 1)[0])
@@ -941,12 +949,13 @@ class turn_steps:
     text is a `message` step, but for a subagent's closing one, which is its report; the turn's answer is the structured output.
     A text of the turn's own is held back until what follows tells which it is: a message once a tool call of the CLI's own or a calls
     answer follows, the reply -- no step, kept as `text` -- on a text answer or at the result. `text` is what the model wrote ahead of
-    its last answer, "" where a call made it a message; None while no answer tool was called and nothing was written ahead of the result."""
+    its last answer, "" where a call made it a message; None while no answer tool was called and nothing was written ahead of the result.
+    `prompts` are the texts of the user messages the CLI replayed as it took them, no step."""
 
     def __init__(self, on_step=None, on_calls=None):
         self.on_step, self.on_calls = on_step or (lambda step: None), on_calls  # `on_calls` hears the calls of an answer as its answer tool is called
         self.started, self.wall = time.monotonic(), time.time()
-        self.steps, self.result, self.noise, self.text = [], None, [], None
+        self.steps, self.result, self.noise, self.text, self.prompts = [], None, [], None, []
         self.open, self.agents, self.top, self.seen, self.held = {}, {}, {}, set(), []
 
     def now(self):
@@ -973,6 +982,8 @@ class turn_steps:
             written = self.release(False)
             if self.text is None:  # no answer tool was called: the text ahead of the stream's end is the reply
                 self.text = written or None
+        elif event.get("type") == "user" and parent is None and (said := prompt_text(event.get("message"))) is not None:
+            self.prompts.append(said)
         elif parent is None or parent in self.agents:
             self.fold(event, self.agents.get(parent), self.now())
 
@@ -1080,50 +1091,6 @@ class turn_steps:
         return next((agent for agent in self.agents.values() if isinstance(opening, str) and opening.strip() == agent["prompt"].strip()), None)
 
 
-def project_files(root):
-    """The root-relative paths of the project's files: git's tracked and unignored ones in a work tree, else every file outside hidden
-    and tool folders."""
-    try:
-        listed = subprocess.run(["git", "ls-files", "-z", "-c", "-o", "--exclude-standard"], cwd=root, capture_output=True, check=True).stdout
-        return [rel for rel in listed.decode("utf-8", "surrogateescape").split("\0") if rel]
-    except (OSError, subprocess.CalledProcessError):
-        files = []
-        for folder, dirs, names in os.walk(root):
-            dirs[:] = [name for name in dirs if not name.startswith(".") and name not in SNAPSHOT_SKIPPED]
-            files += [os.path.relpath(os.path.join(folder, name), root) for name in names]
-        return files
-
-
-def project_snapshot(root):
-    """Every project file up to `SNAPSHOT_LIMIT` bytes by its root-relative path, with its content."""
-    snapshot = {}
-    for rel in project_files(root):
-        path = Path(root) / rel
-        try:
-            if path.is_file() and path.stat().st_size <= SNAPSHOT_LIMIT:
-                snapshot[rel] = path.read_bytes()
-        except OSError:
-            continue
-    return snapshot
-
-
-def file_hunks(old, new):
-    if b"\0" in old + new:
-        return ""
-    try:
-        before, after = (text.decode("utf-8").splitlines(keepends=True) for text in (old, new))
-    except UnicodeDecodeError:
-        return ""
-    return "".join(line if line.endswith("\n") else line + "\n" for line in list(difflib.unified_diff(before, after))[2:])
-
-
-def project_diff(before, after):
-    """The files changed between two snapshots, each with git's short status letter and the unified diff hunks of a text file."""
-    return [{"path": rel, "status": "A" if rel not in before else "D" if rel not in after else "M",
-             "hunks": file_hunks(before.get(rel, b""), after.get(rel, b""))}
-            for rel in sorted(before.keys() | after.keys()) if before.get(rel) != after.get(rel)]
-
-
 def claude_transcripts_dir(root):
     """Where the `claude` CLI keeps the transcripts of the sessions run in `root`."""
     config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
@@ -1143,6 +1110,37 @@ def close(proc):
         proc.stdin.close()
     except (BrokenPipeError, OSError):
         pass
+
+
+class live_round:
+    """The stdin of the `claude` process a round runs, every write to it under `lock`: the user messages written into the round while it works
+    wait until the CLI replays them as taken, and the stdin is closed at the first result that leaves none waiting -- at any result once the
+    round is being stopped. No message is taken once the stdin is closed, the round is being stopped or its model called the answer tool."""
+
+    def __init__(self, proc, steps):
+        self.proc, self.steps, self.lock = proc, steps, threading.Lock()
+        self.waiting, self.heard, self.closed, self.stopping = [], 0, False, False
+
+    def write(self, message, text):
+        """Write the user `message` of `text` into the round -> whether it was taken."""
+        with self.lock:
+            if self.closed or self.stopping or self.steps.text is not None:
+                return False
+            self.waiting.append(text)
+            send(self.proc, message)
+            return True
+
+    def settle(self):
+        """At a result: the messages the CLI replayed since are taken; the stdin closed when none written waits, or the round is being stopped."""
+        with self.lock:
+            for said in self.steps.prompts[self.heard:]:
+                taken = next((index for index, text in enumerate(self.waiting) if text.strip() == said.strip()), None)
+                if taken is not None:
+                    del self.waiting[taken]
+            self.heard = len(self.steps.prompts)
+            if self.stopping or not self.waiting:
+                self.closed = True
+                close(self.proc)
 
 
 def message_content(text, images=()):
@@ -1230,10 +1228,13 @@ class claude_code_connector:
     def interrupt(self, ident):
         """End the turn the thread `ident` is running: its `claude` process is asked to interrupt -- the model stops and the session records
         it -- and killed with its process group if it is still there after `grace` seconds."""
-        proc = self.live.get(ident)
-        if proc is None:
+        live = self.live.get(ident)
+        if live is None:
             return
-        send(proc, {"type": "control_request", "request_id": f"stop-{proc.pid}", "request": {"subtype": "interrupt"}})
+        proc = live.proc
+        with live.lock:
+            live.stopping = True
+            send(proc, {"type": "control_request", "request_id": f"stop-{proc.pid}", "request": {"subtype": "interrupt"}})
 
         def kill():
             try:
@@ -1245,6 +1246,17 @@ class claude_code_connector:
                     pass
         threading.Thread(target=kill, daemon=True).start()
 
+    def deliver(self, ident, text, images=()):
+        """Hand `text`, with its `images`, to the round the thread `ident` is running, the connector's mid-round input: a stream-json user
+        message written to the open stdin of its `claude` process, which takes it while it works and answers it within the round.
+        -> whether the round took it: none runs, its model answered, its stdin was closed or it is being stopped, and it is not."""
+        live = self.live.get(ident)
+        message = {"type": "user", "message": {"role": "user", "content": message_content(text, images)}}
+        if live is None or not live.write(message, text):
+            return False
+        wirelog.record("request", self.wire_origin, self.wire_target, {"stdin": message})
+        return True
+
     def settings(self):
         return {"label": self.label, "library": self.library_delivery,
                 "models": [{"id": model, "name": model.removeprefix("claude-"), "efforts": list(self.model_efforts.get(model, ()))} for model in self.models],
@@ -1253,7 +1265,7 @@ class claude_code_connector:
                           for mode, (label, hint, default, advanced, _, _) in self.modes.items()]}
 
     def dispatch(self, context, text, model=None, effort=None, modes=(), session=None, on_step=None, stopped=lambda: False, library=None, images=(),
-                 agent=None):
+                 agent=None, on_open=None):
         """(answer, session id) of one non-interactive `claude -p` turn, the answer being the structured output shaped by
         the `answer_schema` of the prompt `library` (the shipped one by default) less its text field -- the text the model wrote ahead
         of a text answer put back into it, the result's own text where the stream told none -- else the reply text; the seed context is the
@@ -1262,18 +1274,18 @@ class claude_code_connector:
         keeps the stdin open for an `interrupt`; with `images` the message is the text block followed by their base64 image blocks. The turn lasts until the process exits: a subagent or workflow launched in
         it is awaited by the CLI, which answers again on its report, and the answer of the turn is that last one.
         Its events stream into `on_step` as steps while it runs; once it exits, the subagents' own turns are read from the
-        session's transcript, the project files it changed, from snapshots taken before and after, follow as a diff step and the
-        wall time, cost and token counts the result event reports close it as a usage step.
+        session's transcript and the wall time, cost and token counts the result event reports close it as a usage step.
         The effort, which is what asks the model for its reasoning, goes only with a model that has effort levels.
         The turn of an off-context `agent` is a fresh call of the CLI -- no session resumed but the agent's own -- whose system prompt is
         the `context`, the agent's prompt, in place of the CLI's own, every tool of the CLI's own denied, no plugin handed and the
         `agent_schema` as the answer schema.
         Every call names the CLI its whole built-in tool set and is started without the machine's Claude Code configuration.
-        A turn `stopped` before its process is spawned spawns none."""
+        A turn `stopped` before its process is spawned spawns none. `on_open` is called once the round takes mid-round input (`deliver`):
+        its process started, its stdin open and the round's own message written."""
         root = Path(self.cwd or os.getcwd())
         if stopped():
             raise connection_error("turn stopped")
-        before, steps = project_snapshot(root), turn_steps(on_step, (lambda calls: on_step({"kind": "answer", "calls": calls})) if on_step else None)
+        steps = turn_steps(on_step, (lambda calls: on_step({"kind": "answer", "calls": calls})) if on_step else None)
         permission = next((self.modes[mode][4] for mode in modes if self.modes[mode][4]), None)
         tools = list(dict.fromkeys(tool for mode in modes for tool in self.modes[mode][5]))
         effort = effort if effort in self.model_efforts.get(model, self.efforts) else None
@@ -1287,7 +1299,7 @@ class claude_code_connector:
             argv = [*self.cli, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--forward-subagent-text",
                     "--json-schema", json.dumps(answer_schema(library, text=False) if agent is None else agent_schema(agent, library, text=False)),
                     "--append-system-prompt-file" if agent is None else "--system-prompt-file", seed.name,
-                    "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', *self.isolation]
+                    "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--replay-user-messages", *self.isolation]
             if agent is None and write_skill_plugin(plugin, library):
                 argv += ["--plugin-dir", plugin]
                 tools.append("Skill")
@@ -1305,16 +1317,21 @@ class claude_code_connector:
             try:
                 with subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True,
                                       start_new_session=True, env={**os.environ, **self.environment}) as done:
-                    self.live[ident] = done
+                    live, answered = live_round(done, steps), None
                     try:
-                        send(done, message)
+                        with live.lock:  # no message handed to the round goes ahead of its own
+                            self.live[ident] = live
+                            send(done, message)
                         if stopped():
                             self.interrupt(ident)
+                        if on_open:
+                            on_open()
                         for line in done.stdout:
                             chunks.add(line)
                             steps.feed(line)
-                            if steps.result is not None:
-                                close(done)
+                            if steps.result is not answered:
+                                answered = steps.result
+                                live.settle()
                         done.wait()
                     finally:
                         chunks.flush()
@@ -1332,9 +1349,6 @@ class claude_code_connector:
         reply = steps.result
         if reply and reply.get("session_id"):
             steps.attach_transcripts(self.transcripts_dir or claude_transcripts_dir(root), str(reply["session_id"]))
-        changed = project_diff(before, project_snapshot(root))
-        if changed:
-            steps.add("diff", {"kind": "diff", "files": changed})
         if reply and any(field in reply for field in self.usage_fields):
             steps.add("usage", self.usage_step(reply, steps.now()))
         if reply is None:

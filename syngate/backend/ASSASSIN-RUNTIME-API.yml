@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-BACKEND]
+order: 140
+sources: [src/ai_scratcher/runtime_api.py]
+---
+Runtime API
+is the part of the backend API through which the page follows the jobs the server runs: their consoles and their ends.

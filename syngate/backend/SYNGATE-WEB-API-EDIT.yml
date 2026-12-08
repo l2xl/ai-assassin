@@ -1,0 +1,7 @@
+---
+parents: [SYNGATE-WEB-API]
+order: 40
+test: ~
+---
+Item edit command
+`edit` on the socket changes the fields of an item given with the values they had, refused with the stored values when one changed meanwhile.

@@ -1,0 +1,7 @@
+---
+parents: [AI-ASSASSIN]
+order: 5
+sources: [src/ai_scratcher/assassin_ui.py]
+---
+AI Assassin backend
+is the server process of AI Assassin: the syngate and Synthetic subsystems, the server hosting them and the API through which the page alone reaches them.

@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 100
+test: ~
+---
+Message cuts command
+`cuts` on the socket sets the spans of a message folded out of the exchange, ending the connector session.

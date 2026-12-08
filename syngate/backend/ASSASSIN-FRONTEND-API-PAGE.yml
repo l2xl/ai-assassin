@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-FRONTEND-API]
+order: 10
+test: ~
+---
+Page shell
+`GET /` is the page with no project data in it, running under a nonce-only content security policy.

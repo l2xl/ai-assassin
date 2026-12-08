@@ -1,0 +1,7 @@
+---
+parents: [SYNGATE-WEB-API]
+order: 100
+test: ~
+---
+Syngate run command
+`run` on the socket starts the `test`, `review` or `clear` run of the given items, answered with the id of the runtime job running it.

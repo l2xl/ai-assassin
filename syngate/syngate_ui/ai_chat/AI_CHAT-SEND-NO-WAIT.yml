@@ -1,0 +1,7 @@
+---
+parents: [AI-CHAT, SYNTHETIC-ASYNC]
+order: 20
+test: ~
+---
+Send without wait
+empties the reply line and shows the message the moment it is sent, the line taking the next message before the server answered the previous one.

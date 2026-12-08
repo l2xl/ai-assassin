@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 80
+test: ~
+---
+Withdraw command
+`withdraw` on the socket takes a queued message out of the session's queue.

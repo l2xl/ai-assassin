@@ -1,0 +1,9 @@
+---
+parents: [ASSASSIN-BACKEND]
+order: 100
+sources: [src/ai_scratcher/assassin_ui.py, src/ai_scratcher/backend_api.py]
+---
+Backend API
+is the one way the page and the server exchange: REST snapshots and a WebSocket per component — `frontend`, `syngate`, `synthetic` and `runtime` — for every update both ways.
+
+[design/ui/ui_api.md](design/ui/ui_api.md)

@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-BACKEND]
+order: 110
+sources: [src/ai_scratcher/frontend_api.py]
+---
+Frontend API
+is the part of the backend API through which the page loads itself and follows and restarts the server process.

@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 120
+test: ~
+---
+Session reset command
+`reset` on the socket drops the connector session, the log kept.

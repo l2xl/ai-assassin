@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-FRONTEND-API]
+order: 40
+test: ~
+---
+Engine reload command
+`reload` on the socket restarts the engine in place, answered once the restart is scheduled.

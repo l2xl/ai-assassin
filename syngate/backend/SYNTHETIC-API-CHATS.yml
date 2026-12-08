@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 10
+test: ~
+---
+Chats snapshot
+`GET /api/synthetic/chats` returns every session's state at the synthetic version.

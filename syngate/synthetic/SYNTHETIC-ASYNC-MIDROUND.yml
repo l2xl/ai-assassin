@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-ASYNC]
+order: 10
+test: ~
+---
+Mid-round delivery
+writes a message sent while a round runs into that round at once when its connection takes input while it works, the round ending only after the model answered that message too.

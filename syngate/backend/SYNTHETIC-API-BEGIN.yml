@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 140
+test: ~
+---
+Session begin command
+`begin` on the socket starts a new live session of the item, the live one filed behind it.

@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-FRONTEND-API]
+order: 50
+test: ~
+---
+Engine stop command
+`stop` on the socket stops the server process, answered before it ends.

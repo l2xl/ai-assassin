@@ -1,6 +1,6 @@
 ---
-parents: [AI-ASSASSIN]
-order: 60
+parents: [ASSASSIN-BACKEND]
+order: 20
 sources: [src/ai_scratcher/synthetic.py]
 review: 4fc0c647dd8ecc22ffd07e22d99ed20f8e876c984730ebb78c66c48041830878
 ---

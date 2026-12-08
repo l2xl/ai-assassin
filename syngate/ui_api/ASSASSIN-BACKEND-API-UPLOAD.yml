@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-BACKEND-API]
+order: 40
+test: ~
+---
+Upload
+by `POST /api/upload` keeps content under a short-lived handle that a socket command names instead of carrying the content.

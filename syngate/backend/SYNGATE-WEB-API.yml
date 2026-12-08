@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-BACKEND, SYNGATE]
+order: 120
+sources: [src/ai_scratcher/syngate_web_api.py]
+---
+Syngate web API
+is the part of the backend API through which the page reads the tree, follows its changes and edits it.

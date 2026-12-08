@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 20
+test: ~
+---
+Session snapshot
+`GET /api/synthetic/chat/<address>` returns one session with its whole log, the running turn's steps so far included.

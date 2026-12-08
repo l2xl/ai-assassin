@@ -5,6 +5,6 @@ test: {api: d1a0e497b3bef19926399b8928077bab1629dcbb94affedba238876e34435980, pa
 review: 1a125611a448c5e4adfb6f7ac9f463ea591aa40439fe8820df2dd1ddb9c092bb
 ---
 Mention hint
-opens while `@` is typed in a description editor or a reply line, offering the matching items and project files to insert, never the item files under `syngate/`.
+opens while `@` is typed in a description editor or a reply line, offering the matching items to insert and never a project file.
 
 [design/chat/mention_hint.md](design/chat/mention_hint.md)

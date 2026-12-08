@@ -1,6 +1,6 @@
 ---
 parents: [AI-ASSASSIN]
-sources: [src/ai_scratcher/assassin_ui.py, src/ai_scratcher/assassin_ui.html]
+sources: [src/ai_scratcher/assassin_ui.html]
 review: 71b750aa1e0ec231325498f92d178225eaecf9b7808a2dd5242d1c7e5ae798f0
 ---
 AI Assassin UI

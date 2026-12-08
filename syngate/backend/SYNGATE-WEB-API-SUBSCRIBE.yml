@@ -1,0 +1,7 @@
+---
+parents: [SYNGATE-WEB-API]
+order: 30
+test: ~
+---
+Syngate subscription
+on the socket sends a `tree` event with the model at its new version after any change of the tree, its files on disk or the work tree, and a `document` event when a subscribed item file changes.

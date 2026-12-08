@@ -1,0 +1,7 @@
+---
+parents: [SYNGATE-WEB-API]
+order: 60
+test: ~
+---
+Item move command
+`move` on the socket re-points, adds or drops a parent link of an item and places it among its siblings.

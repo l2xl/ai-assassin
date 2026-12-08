@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 60
+test: ~
+---
+Turn stop command
+`stop` on the socket stops the named turn, its queue withdrawn or, with `send`, sent as the next turn.

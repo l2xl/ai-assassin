@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-FRONTEND-API]
+order: 30
+test: ~
+---
+Frontend subscription
+on the socket sends an `engine` event on every change of the engine's state, a `page` event when another page version is served and a `boot` event after a restart.

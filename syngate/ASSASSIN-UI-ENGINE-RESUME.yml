@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-ENGINE-RELOAD]
+order: 30
+test: ~
+---
+Interrupted turn resume
+sends the message `The engine restarted and interrupted this turn; continue it.` into the session of every turn the engine's `restart now` stopped, by itself once the restarted server is up, while a turn the user stopped stays stopped.

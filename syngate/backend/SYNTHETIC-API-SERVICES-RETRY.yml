@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 160
+test: ~
+---
+Services retry command
+`services-retry` on the socket checks the failed model services again.

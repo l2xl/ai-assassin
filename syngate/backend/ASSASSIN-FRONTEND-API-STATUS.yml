@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-FRONTEND-API]
+order: 20
+test: ~
+---
+Frontend status
+`GET /api/frontend/status` returns the server's boot id, the page version served and the engine's state, at the frontend version.

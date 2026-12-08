@@ -5,4 +5,4 @@ test: 7ead604bf2d01f9553fe68d5813aec99bd042d135e295439e98b4ca29f634bd1
 review: 15a547d9176a48d438b80970755db0eb312e36a80bc83738ea7e101a18545269
 ---
 Session message call
-is the agent call naming by `session` a session the calling session began with a prompt: the prompt becomes that session's next message — its next turn, or a queued message of the turn it runs — awaited and answered as a delegation is.
+is the agent call naming by `session` a session the calling session began with a prompt: the prompt becomes that session's next message — its next turn, or one the running turn takes or queues — awaited and answered as a delegation is.

@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 30
+test: ~
+---
+Services snapshot
+`GET /api/synthetic/services` returns the model services' state and their alert.

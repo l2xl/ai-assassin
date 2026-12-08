@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 150
+test: ~
+---
+Session resume command
+`resume` on the socket makes a filed session of the item its live one.

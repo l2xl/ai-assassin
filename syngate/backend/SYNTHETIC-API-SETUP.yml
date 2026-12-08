@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 90
+test: ~
+---
+Session setup command
+`setup` on the socket changes a session's connector, model, effort, permissions and behaviour.

@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-ASYNC]
+order: 15
+test: ~
+---
+Opening delivery
+writes the messages sent while a turn prepares or its round starts into that round the moment its connection takes input, in the order sent, none left waiting for the next round or turn.

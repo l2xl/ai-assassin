@@ -5,4 +5,4 @@ test: 546b47ff8f5079f216c5e4da3e98cfa2bdd190287cd8dac658c55351e127e0ef
 review: 41522829ecc196aec6cd051c7ca9dfc532839203ff54e155c44bd3621fde8ab9
 ---
 Session address
-is `<UID>/<s>` for a session of an item and `<agent>/<s>` for an off-context one, `s` never reused, a turn being `<session>:<n>` with `n` counted from 1 within its session; the chats and turn API name sessions and turns by it alone.
+is `<UID>/<s>` for a session of an item and `<agent>/<s>` for an off-context one, `s` never reused, a turn being `<session>:<n>` with `n` counted from 1 within its session; the synthetic API names sessions and turns by it alone.

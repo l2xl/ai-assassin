@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-RUNTIME-API]
+order: 30
+test: ~
+---
+Job cancel command
+`cancel` on the socket stops a running job, every process it started with it.

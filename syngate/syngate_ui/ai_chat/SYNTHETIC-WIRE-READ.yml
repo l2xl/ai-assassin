@@ -1,9 +1,9 @@
 ---
-parents: [SYNTHETIC-WIRE]
-order: 90
-sources: [src/ai_scratcher/assassin_ui.py]
+parents: [SYNTHETIC-WIRE, SYNTHETIC-API]
+order: 170
+sources: [src/ai_scratcher/synthetic_api.py, src/ai_scratcher/assassin_ui.py]
 test: d24e92ca7f49ed9d2a0621d33601cd770feefa7823f002e1365076ff92b2e1c2
 review: 2ef0a88a200515c663b00614e6bb31c35493af04ada26217ac468cad71dcd93a
 ---
 Wire read
-by the server returns a session's entries after a given number in order, awaiting a new one for a bounded time, and a payload blob by its digest, to a request carrying the session token alone.
+by the server returns a session's entries after a given number in order and a payload blob by its digest, at once, to a request carrying the session token alone, a new entry reaching a subscription of the session as a `wire` event rather than awaited by a read.

@@ -1,0 +1,7 @@
+---
+parents: [SYNGATE-WEB-API]
+order: 70
+test: ~
+---
+Item delete command
+`delete` on the socket removes a childless item.

@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-RUNTIME-API]
+order: 10
+test: ~
+---
+Job snapshot
+`GET /api/runtime/job/<id>` returns a job's command, its console so far with the offset after it and its return code once ended.

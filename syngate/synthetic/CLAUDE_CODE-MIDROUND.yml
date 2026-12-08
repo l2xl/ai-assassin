@@ -1,0 +1,6 @@
+---
+parents: [CLAUDE_CODE, SYNTHETIC-ASYNC-MIDROUND]
+test: ~
+---
+Mid-round input
+of the Claude Code connector is a stream-json user message written to the running `claude` process's open stdin, its stdin closed only after the result answering the last message written.

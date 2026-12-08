@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 165
+test: ~
+---
+Prune switch command
+`prune` on the socket prunes a step or the reply of a logged turn out of the session, or returns it, from the chat's next message on.

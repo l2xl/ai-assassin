@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-API]
+order: 70
+test: ~
+---
+Turn release command
+`release` on the socket answers what the held turn asks.

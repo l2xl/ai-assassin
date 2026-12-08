@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 80
-test: ~
+test: 9bfa2a41ffdb3109c1a71ac6d133f63a0fc150f441be3124caa2b8b74e33cbdd
+review: 472d05e7c86e0cda3e1448c81c974ded4254036dca5187b3923be0b8e26f49ab
 ---
 Withdraw command
 `withdraw` on the socket takes a queued message out of the session's queue.

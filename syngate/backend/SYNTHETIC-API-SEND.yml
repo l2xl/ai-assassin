@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API, SYNTHETIC-ASYNC]
 order: 50
-test: ~
+test: a21c1b10e99db6c89b3aa28a7ca2d505ffb2cd689f526969e683db30c7825079
+review: b4ee1cff25062e0c76d7f4c8654a8b47e59a6ea4db5e61ac55f78d9f47eec76a
 ---
 Send command
 `send` on the socket starts a turn of the session with the message, hands it to a running turn that can take it or queues it, `interrupt` stopping that turn and `retry` resending the failed one, answered at once with where the message went, never after the turn's preparation.

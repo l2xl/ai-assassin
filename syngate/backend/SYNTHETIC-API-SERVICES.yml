@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 30
-test: ~
+test: e8ce60f3c9206e97c1d70bc03bb8079d2b47b400a641dc80f7471c1a8686d267
+review: 7e466a32f2fd64eeff617ddb9ef30c809e0e9288d53e9f179ed9475ec93aff54
 ---
 Services snapshot
 `GET /api/synthetic/services` returns the model services' state and their alert.

@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 130
-test: ~
+test: 563fc656b659818788f3e768712a6837b217d09121e86eea9d89476aed5f1ddd
+review: 2686652b26397bc0adec92001ec628ea8f058e8d96e035410ad373312d6e7d4f
 ---
 Session erase command
 `erase` on the socket deletes a session with its wire log.

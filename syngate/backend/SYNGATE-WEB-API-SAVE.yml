@@ -1,7 +1,8 @@
 ---
 parents: [SYNGATE-WEB-API]
 order: 90
-test: ~
+test: e96f6bee81e13eeb7f6bbaa3910098201e86a3702cbfaa10c84fb6c84dfaf98e
+review: a517a711053880693a1d943029caf3f249a6b804be76d760863c764a408be50a
 ---
 Item file save command
 `save` on the socket writes a file the item links or lists, given with the sha it had or as an upload's handle, refusing any other path.

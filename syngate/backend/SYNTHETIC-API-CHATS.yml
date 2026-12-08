@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 10
-test: ~
+test: d23d21b69888cbd9f9514a471330b573f0f6edd567127f3d8e1bb340b91319e7
+review: 700f7c097da994ecc0ab6ea0a5bdbf03ff0f6821e5a5f7ee7df9c785f65ae8d5
 ---
 Chats snapshot
 `GET /api/synthetic/chats` returns every session's state at the synthetic version.

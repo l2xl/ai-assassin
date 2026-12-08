@@ -1,6 +1,7 @@
 ---
 parents: [SYNTHETIC]
-test: ~
+test: 34cd0e5d7a3cc4ba84eb98e9b7ea8b89923ff620869bdff6f77c81fba12959c4
+review: 92cde9915477c7ce62141a704c7470468681c5618b6b42aab23fbb4caeae342b
 ---
 Asynchronous chat
 hands every message the user sends to the AI connection the moment the connection can take it, queueing it only while the connection itself cannot, the harness, the API and the page adding no wait of their own.

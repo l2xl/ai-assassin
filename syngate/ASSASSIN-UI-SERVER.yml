@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-BACKEND]
 order: 50
-test: 0a1d2b55cc2fc757bf54e5ab03c9538a0ff2618f84270cde597df588a7f12453
-review: 6dde4e5cdf9b52a3c445c5b252dc5afd117b4bf142172e0881663376cd187e59
+test: 712012f596a3c87ab16f57463fc99ea06e1473b794d9f2a033d0ef54fecc4188
+review: bbebdb0bdd996a5d15ac24e478234a14b8f87871d61264a8b9989948307cd73f
 ---
 Local UI server
 is the `assassin` command serving the page and its API on a loopback port, refusing every request without the session token or with a non-loopback host.

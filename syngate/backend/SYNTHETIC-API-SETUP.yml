@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 90
-test: ~
+test: 7b36c5d28c4b7ddaa6a9896efbe1c6fdd48708fb9da8b4a6e9b51ae1063d93b2
+review: 591dd5926837e4e988bc1b6ca04225d784260c8b4e4a685f169057e6b8fd7cb1
 ---
 Session setup command
 `setup` on the socket changes a session's connector, model, effort, permissions and behaviour.

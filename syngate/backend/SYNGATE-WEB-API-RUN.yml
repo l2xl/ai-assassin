@@ -1,7 +1,8 @@
 ---
 parents: [SYNGATE-WEB-API]
 order: 100
-test: ~
+test: 7b27434bedd7d4e56b90ad7547ee59e4b98aeea007fe5f19bd0ac7c6a3f2690f
+review: 0523fdc53802469dbbe70357151acc11c6f4c723f7100d3293553a84bd63b6b1
 ---
 Syngate run command
 `run` on the socket starts the `test`, `review` or `clear` run of the given items, answered with the id of the runtime job running it.

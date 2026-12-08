@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-ASYNC]
 order: 15
-test: ~
+test: 6af410276bedc8583bc6aa6faf8fd2cad4116d409209f362d008818ddfb0191c
+review: dd29d46bd7370b00e7e5656e87c3c6f7520d326f825dbbdd1a0c1daf8cd4f76b
 ---
 Opening delivery
 writes the messages sent while a turn prepares or its round starts into that round the moment its connection takes input, in the order sent, none left waiting for the next round or turn.

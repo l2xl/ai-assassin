@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 110
-test: ~
+test: 70ff90f50e55e4562fca8d634ac48b463a62ba84ab69ef189598a9de42ed54ab
+review: 02c1cba675557449d210613cf0c290f1ca79eb626ade2763a2e64a4d91bc55e8
 ---
 Message remove command
 `remove` on the socket drops a failed or stopped turn's message from the log.

@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-RUNTIME-API]
 order: 10
-test: ~
+test: 30030739ba0c5a73ef7e66881bbc8b0d2fd56d51ee22dfeb6995ff9fea5e682a
+review: 0117052e5847b37475cd95b2eb2681a1ff65055418a2d0d90ee68ccb2000455b
 ---
 Job snapshot
 `GET /api/runtime/job/<id>` returns a job's command, its console so far with the offset after it and its return code once ended.

@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-BACKEND-API]
 order: 40
-test: ~
+test: 3ccbe74c99f3cc091d4beee188033cf51b24bdff45f3bccae503f69d97b40f4b
+review: f3ab0289a27bb6eb6e3ef1f4d620ce1f64fa22c6d5640452c6122a9f70505310
 ---
 Upload
 by `POST /api/upload` keeps content under a short-lived handle that a socket command names instead of carrying the content.

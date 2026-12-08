@@ -2,6 +2,7 @@
 parents: [ASSASSIN-BACKEND]
 order: 100
 sources: [src/ai_scratcher/assassin_ui.py, src/ai_scratcher/backend_api.py]
+review: 01b5b4412fc98bf7939ff0e6177f03c27124ce1733bad3625dd09a1b3f1bb269
 ---
 Backend API
 is the one way the page and the server exchange: REST snapshots and a WebSocket per component — `frontend`, `syngate`, `synthetic` and `runtime` — for every update both ways.

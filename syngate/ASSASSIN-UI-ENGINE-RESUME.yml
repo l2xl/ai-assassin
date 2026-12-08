@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-ENGINE-RELOAD]
 order: 30
-test: ~
+test: 270840b49940ad60f36aba0d77fbd549804374482073972d72cb0de601100539
+review: 7de6004426bb2b05734b60028a834bc6ae0540455baa1643df530265cc28202d
 ---
 Interrupted turn resume
 sends the message `The engine restarted and interrupted this turn; continue it.` into the session of every turn the engine's `restart now` stopped, by itself once the restarted server is up, while a turn the user stopped stays stopped.

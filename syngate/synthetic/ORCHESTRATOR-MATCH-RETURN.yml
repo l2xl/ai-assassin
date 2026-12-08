@@ -1,7 +1,8 @@
 ---
 parents: [ORCHESTRATOR-MATCH]
 order: 30
-test: ~
+test: 34d208726c98860c074ed517de3824a9aa4436ef444f09823fe8bce66c191af1
+review: 8088fe3aebf9fcb2fb584239f4478c502e0e94756e494d8ccc9fb2a90faf7fe0
 ---
 Agent return
 hands the report of a matched agent's session back by its status: silent returns nothing, success and failure reach the session the message was typed in as a harness message that starts its next turn, a failure marked as one that session must react to.

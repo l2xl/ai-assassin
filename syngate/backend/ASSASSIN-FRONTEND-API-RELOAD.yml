@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-FRONTEND-API]
 order: 40
-test: ~
+test: 4da8772189dc4547a3b49982f0a87372d24cd2fb04312c05baf70819c74e6e39
+review: 832644faf2b1ca4bee5038a06fa21ffa2b4cf14c6bdd4430a6b8597ef2b66bf3
 ---
 Engine reload command
 `reload` on the socket restarts the engine in place, answered once the restart is scheduled.

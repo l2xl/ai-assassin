@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-SESSION]
 order: 10
-test: a56896d936e51d0be29bcc888479a09067987d25c1b8d01f66cab1b3d40a93e4
-review: 26343afe59458b0108eab35fe14335befd8aa016344dc533330de4abbae3b5f8
+test: 7fc0ba52f61a727826125b9037fbe1e416457c79e24379c6e0b8f7cff65d0fc7
+review: 25049f4ef24884029a9c24851df2ca3777d4cf7cee7ec8a24ce858c359498bee
 ---
 Parallel sessions
 of one item run their turns at the same time as those of different items do, one turn per session, each with its own log, queue, connector session and setup, nothing of one queued into another.

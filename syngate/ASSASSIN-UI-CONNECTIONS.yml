@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI]
 order: 5
-test: ~
+test: d4fe0b05047ad1159f6d09106d6dddcb95217422589b2c6f0ae6a32d659f0cbe
+review: 0c42da46e00d30578b65bfa7126b094a373321fdb960026d6f6e74dff8b9aac0
 ---
 Page connections
 are at most one socket per component and four REST requests at once per tab, never a held HTTP request, every subscription of a component multiplexed over its socket.

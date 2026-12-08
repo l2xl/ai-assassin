@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 160
-test: ~
+test: 55b44956d03233ca17f5e2fbe6278453f3cfb6ac5a9520d8404b49df3dd30b00
+review: 62adf58c8b8ba2da09843a0aeb57c89ed6ad3a24f9268feba662a620facaa1db
 ---
 Services retry command
 `services-retry` on the socket checks the failed model services again.

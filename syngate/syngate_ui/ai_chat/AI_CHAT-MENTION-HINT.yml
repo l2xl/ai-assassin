@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT]
 order: 75
-test: {api: d1a0e497b3bef19926399b8928077bab1629dcbb94affedba238876e34435980, page: 3d25c699a07977541474c2335e802b744f041b3ffe85fffd673900cd4558b553}
-review: 1a125611a448c5e4adfb6f7ac9f463ea591aa40439fe8820df2dd1ddb9c092bb
+test: {api: edbbdd6b9f952ca4bda25643cc36366d03d73f2c94e7a4bd5235889e26de8fb7, page: ab71f01b78108833186b4357df36b83050131017d4c51a1fcb0fe3e1fda59ae8}
+review: 66266bc8c21198a7e130124b75bb40ce85f2d810ca45dbdaf2ec69a1b49e0947
 ---
 Mention hint
 opens while `@` is typed in a description editor or a reply line, offering the matching items to insert and never a project file.

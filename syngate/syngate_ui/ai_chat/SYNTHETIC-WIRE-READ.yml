@@ -2,8 +2,8 @@
 parents: [SYNTHETIC-WIRE, SYNTHETIC-API]
 order: 170
 sources: [src/ai_scratcher/synthetic_api.py, src/ai_scratcher/assassin_ui.py]
-test: d24e92ca7f49ed9d2a0621d33601cd770feefa7823f002e1365076ff92b2e1c2
-review: 2ef0a88a200515c663b00614e6bb31c35493af04ada26217ac468cad71dcd93a
+test: 77bfbc1ba5c37db34628ca8f1b1023356ef721ee0782e0156ca04605d8e5766f
+review: d6a56c27f9bcdd1831c14b903ece33c507544ecd9b0e7d2d8297f65bbb57dacb
 ---
 Wire read
 by the server returns a session's entries after a given number in order and a payload blob by its digest, at once, to a request carrying the session token alone, a new entry reaching a subscription of the session as a `wire` event rather than awaited by a read.

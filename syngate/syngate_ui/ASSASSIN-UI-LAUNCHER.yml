@@ -3,7 +3,7 @@ parents: [ASSASSIN-BACKEND]
 order: 40
 sources: [bin/assassin]
 test: 5e193cbc55178a82eda490e167a51912ef208d19efa8cf625c68f6dda1c11d5f
-review: b404c366fba7bb0a45fb9b03d7cbc0bea46bad9903f3d19a7b1b66ac65c580bd
+review: 52f2b37434a3010d517e46c2d6683118e3385a1969f709d1ae9d5a58737c7c37
 ---
 Launcher script
 `bin/assassin` starts the `assassin` command from the checkout's own virtual environment, creating it on first use, so no Python setup is needed beforehand.

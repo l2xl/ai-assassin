@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-FRONTEND-API]
 order: 50
-test: ~
+test: dbf7687678eff0222db20dd3848dfd366a7b2b0c106b7d735f6525e4f25dfec6
+review: 1d229da4435f2c65846be9e4fd90029b66bde2d10d5d9a140e911ef5acf80bbf
 ---
 Engine stop command
 `stop` on the socket stops the server process, answered before it ends.

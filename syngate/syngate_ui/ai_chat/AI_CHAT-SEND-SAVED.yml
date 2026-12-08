@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-060]
 order: 20
-test: 8e64f70c4597966ffca9097d14234b52aa7b813b8a5a6e1d0037aef70a3737d5
-review: 65981b8b05af17c1f9690ff8a22652666788b26083c9156914cf62db92462e83
+test: b852fd48f59d63c51f2cf28210fc381db20f1a94ce03b0e738bcd32616e3f2fc
+review: c6b020d508a913fc05f583fdb8c48dcd29d2988397328ba01b0ccbc600f8a784
 ---
 Message saved first
 joins the chat's log as the first act of a turn being started, before the turn is prepared or the AI called, so a failure in preparing it leaves the message in the log followed by the error, which retry sends again.

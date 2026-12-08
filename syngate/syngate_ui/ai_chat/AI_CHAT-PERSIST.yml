@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT]
 order: 140
-test: e5aa69cb6abc61fa37b4d15da11bc128fb0ea271e74c446d6c422b608b3240eb
-review: 8fc8e0a172350d700220e45e6275a979f50627b6090f62c803b5ca481d287d75
+test: 4538441a3b0b24668f2465199e543ca9f6fed38055046fcddff6fd30ec6e0be2
+review: 15472f76b332179901fb74862bdb00421747ba5b2a5f917983b0d1ceba4a8db5
 ---
 Chat store
 keeps every chat session.

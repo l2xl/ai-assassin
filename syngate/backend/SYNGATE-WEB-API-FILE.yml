@@ -1,7 +1,8 @@
 ---
 parents: [SYNGATE-WEB-API]
 order: 20
-test: ~
+test: 0fc516cf1e7bfedb754e3446702bbf437b8c3aa34f9c35056a2fad9a2d67669a
+review: 4fc17ad5dfb920ca0bc1ca901f234085f29a1e633150daa169d41891dc7cd3b6
 ---
 Item file snapshot
 `GET /api/syngate/file` returns a file the named item links in its statement or lists in `sources`, with its sha, refusing any other path.

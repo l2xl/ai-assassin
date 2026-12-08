@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 150
-test: ~
+test: f9dfb2f5ac5428a2d719cc309c04394ccf178db2d1bbfa4339bf47ef21fc0492
+review: c41568dbad73fc9eeb3b457654ac65bc5c0d44bf1c55fecdd2a193b95b161dab
 ---
 Session resume command
 `resume` on the socket makes a filed session of the item its live one.

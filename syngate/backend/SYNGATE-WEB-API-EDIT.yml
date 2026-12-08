@@ -1,7 +1,8 @@
 ---
 parents: [SYNGATE-WEB-API]
 order: 40
-test: ~
+test: f6271345ffe41e134cf9d9fce5aeef388027c03a1286c7932789f2b1820d85d6
+review: 434ed432ff1ef0521267baa3d1c02ee86014a12c4036d64dfc2638448ff66f8a
 ---
 Item edit command
 `edit` on the socket changes the fields of an item given with the values they had, refused with the stored values when one changed meanwhile.

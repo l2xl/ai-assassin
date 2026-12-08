@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-FRONTEND-API]
 order: 30
-test: ~
+test: 2c3c62a0dfac389339d1d0987bc1370e710f19b365156f8033275eb8e7ca43d5
+review: 6b36522145f403b58faf5e967e236dd07261c2e079ea6ec60f1a112029f578c1
 ---
 Frontend subscription
 on the socket sends an `engine` event on every change of the engine's state, a `page` event when another page version is served and a `boot` event after a restart.

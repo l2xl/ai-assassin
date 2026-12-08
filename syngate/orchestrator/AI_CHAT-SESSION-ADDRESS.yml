@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-SESSION]
 sources: [src/ai_scratcher/loglib.py, src/ai_scratcher/wirelog.py]
-test: 546b47ff8f5079f216c5e4da3e98cfa2bdd190287cd8dac658c55351e127e0ef
-review: 41522829ecc196aec6cd051c7ca9dfc532839203ff54e155c44bd3621fde8ab9
+test: 90f5d3bc9ab2398e75ed18b3c66f8339141f8ba3a30953e1e53b1c6e3c2595af
+review: 5dd2c0d49abf82f04c18fb0f354617213ad303e361f70c54233f2a4e6531b7f3
 ---
 Session address
 is `<UID>/<s>` for a session of an item and `<agent>/<s>` for an off-context one, `s` never reused, a turn being `<session>:<n>` with `n` counted from 1 within its session; the synthetic API names sessions and turns by it alone.

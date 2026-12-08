@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-BACKEND-API]
 order: 10
-test: ~
+test: 2ff89412a5ed2a1909150ef1175858927a33dd24a1851c8b21a94ad67f9052b6
+review: 445bbe3095efd2b75abdd2b41aa54ab0e226257531b4cc89632fb611c5db6997
 ---
 Component snapshots
 are served by `GET /api/<component>/…` for each of the four components, every snapshot stamped with its component's version.

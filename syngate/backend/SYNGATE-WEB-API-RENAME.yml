@@ -1,7 +1,8 @@
 ---
 parents: [SYNGATE-WEB-API]
 order: 80
-test: ~
+test: 82670293b3e4dee10db23ae24f4b43af0035e4c6785a228fcb99d5a4e9e1ebb7
+review: 84e2097d94c01c82817b01086e00ad0df4d55fbead4316ec64437b986ed0f9f2
 ---
 Item rename command
 `rename` on the socket gives an item a new UID, its children's parent links following it.

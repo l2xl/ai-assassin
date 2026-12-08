@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-ASYNC]
 order: 10
-test: ~
+test: cb61361ee276859e49b93d532f8d33c7396f016782c80c20010d120f6c7d3878
+review: 58b9cd6fdc8001c9e2f8f7f5a0d5d5b0880fe55e4e595c118fc40a5c5708e04a
 ---
 Mid-round delivery
 writes a message sent while a round runs into that round at once when its connection takes input while it works, the round ending only after the model answered that message too.

@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-BACKEND-API]
 order: 30
-test: ~
+test: ac0d61dbd5022b43da9c01729656efeab69a35826b93f4f411134c38bc6667cd
+review: a36699e4145a8fbc8a16bcf3d9ea95a87e5622725acc002b20a40024ac69ef65
 ---
 Subscription from a version
 sends a channel's events after the version the page holds, or one snapshot event when that version is no longer kept, then every new event as it happens.

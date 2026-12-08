@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 60
-test: ~
+test: 0f8d03fd04129797a542ef6b30b1a076bb300e5ad9c48e65ea76a2c15686430c
+review: a0b76da42bc67ad97912d8e8720d3af8f384a4474b13c7205de36bb5715cd3e5
 ---
 Turn stop command
 `stop` on the socket stops the named turn, its queue withdrawn or, with `send`, sent as the next turn.

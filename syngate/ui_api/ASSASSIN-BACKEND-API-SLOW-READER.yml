@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-BACKEND-API]
 order: 35
-test: ~
+test: 1aa3adadcd04195f97b8aa79c743fb20ae442b8cbfd75ccb087f2d1f45c46b56
+review: 75f9035d1f12f6f191f8e9d9cee8f4172a231af2fbe57e439d52c17a29b17458
 ---
 Slow reader
 whose socket overflows its bounded send queue gets one `snapshot` event of a subscription in place of the events dropped.

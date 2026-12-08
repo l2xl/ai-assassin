@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 140
-test: ~
+test: cbb3d1162a372446b85824da57155b2dfae72557a1ecf0108eb144db62282110
+review: 6677c27ed4743481ac877e4ad5686cf9454b6521045996731d9df7fcac713f5f
 ---
 Session begin command
 `begin` on the socket starts a new live session of the item, the live one filed behind it.

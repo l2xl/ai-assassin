@@ -1,7 +1,8 @@
 ---
 parents: [AI-CHAT, SYNTHETIC-ASYNC]
 order: 20
-test: ~
+test: 898ce19b6daa75e496c5f39b82d2d9fb46489a9c9f3d9650180477f395fe51a6
+review: 370fb8a2dab0344dc257ad86103c4d850f02aa3f77a859d395dbc626bc77ecf7
 ---
 Send without wait
 empties the reply line and shows the message the moment it is sent, the line taking the next message before the server answered the previous one.

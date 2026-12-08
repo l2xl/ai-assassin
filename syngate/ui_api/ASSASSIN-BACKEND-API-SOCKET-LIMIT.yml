@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-BACKEND-API]
 order: 25
-test: ~
+test: 5ab27adba2dca7816f46be216e8f20a2a073a6aca25d8d8fe5a405cc393f1f52
+review: 6ed7a3234536195a3ce515b989666b6448a75ce3975f00d46baeee0c8fbeff70
 ---
 Socket bound
 of the server refuses a component socket beyond its fixed number with close code 1013, and closes a socket that leaves a ping unanswered.

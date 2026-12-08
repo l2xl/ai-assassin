@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-RUNTIME-API]
 order: 20
-test: ~
+test: bbfb9cc83533d22b80161e7fec46bcfe91fa94e88917bd787810faedc66cd082
+review: 0eae0675b89c0b342b5fb6d0014f6f5531a9348fb67df31c4b20cdb5a01dc0c9
 ---
 Runtime subscription
 on the socket sends a subscribed job's console lines as `output` events from the offset given, then an `end` event with its return code.

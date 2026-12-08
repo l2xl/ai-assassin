@@ -1,7 +1,8 @@
 ---
 parents: [SYNGATE-WEB-API]
 order: 50
-test: ~
+test: 744736d2bb1772f24a71ece28d6fc4fa9d2f2ba137c49424f50d495dad6e00b1
+review: 84f25e62980b52915bc1c4dc3c1663b776036b3c2bdd9e396c077362fb646ba9
 ---
 Item create command
 `create` on the socket adds an item file under the given parent.

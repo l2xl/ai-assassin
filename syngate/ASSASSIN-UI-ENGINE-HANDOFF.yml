@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-ENGINE-RELOAD]
 order: 20
-test: {socket: eb37b396358bef4fade5c276e0c0aaf34f88a11926226c22c8f6988a10648c7d, page: 8f30f827dc15e09863976a80501c54f4e691b8a28ea9c50a694fea114480927d}
-review: b2e86fff3afc06ca95425578e42033fec35eb5e664b003abe89552cebfd205fc
+test: {socket: 8fa6f4bf2eacb85563ff6de516f53b79760562e578c17dde472cec03774445bc, page: 8329c188b7b272cc156e5f23cea321c2a420015e5cee1568b19c1393f0f78f32}
+review: 9cba355b6131b9f8fb49aaf65d94d7927327eb1e1187fbf71993a472c67198ba
 ---
 Session handoff
 carries the listening socket, the session token and the chats over to the restarted process, so an open tab goes on at the same URL and, seeing the new boot id, reads the tree and the chats anew.

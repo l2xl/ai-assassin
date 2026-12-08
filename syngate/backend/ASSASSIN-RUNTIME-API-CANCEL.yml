@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-RUNTIME-API]
 order: 30
-test: ~
+test: 58bd6af74d784e7db22ed46c2e09f9a32b2d9c7cddb73558d8540617581d2645
+review: 89a326f5df8e3f4b7bf898b858be0118be8da6b3b4a44a35d6505eaeb1efa30f
 ---
 Job cancel command
 `cancel` on the socket stops a running job, every process it started with it.

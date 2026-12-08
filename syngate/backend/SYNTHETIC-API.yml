@@ -2,6 +2,7 @@
 parents: [ASSASSIN-BACKEND, SYNTHETIC]
 order: 130
 sources: [src/ai_scratcher/synthetic_api.py]
+review: b7c3e29c1aad22f8a7b1277323c479104c93356c821b48e0cf1bc4b7a9d8fc92
 ---
 Synthetic API
 is the part of the backend API through which the page reads the chats, follows their turns and logs and drives them.

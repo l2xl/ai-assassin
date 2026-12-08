@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-BACKEND-API]
 order: 20
-test: ~
+test: 1772ae68ea46cb93c669507f3f3f3933540d520a03ba4b1cdec6e9fc6b607f9c
+review: a7172dba37177786ac55bdbc16fdcd2ab8ee6fe83decb9ce87cb3e4ee639afd6
 ---
 Component socket
 at `/api/<component>/ws` closes unless its first message carries the session token, then answers every command once, under the command's id, with its result or its error and status.

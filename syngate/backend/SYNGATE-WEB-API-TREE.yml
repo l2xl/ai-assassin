@@ -1,7 +1,8 @@
 ---
 parents: [SYNGATE-WEB-API]
 order: 10
-test: ~
+test: dd5646bf67de76ca253501b093de77c4e274823198d151fed8c40f39bc3e540b
+review: 2921608dd505cf4ef3cc7d6a6fd0955021c28e1260d43eebc7dbfa55d1e375d3
 ---
 Tree snapshot
 `GET /api/syngate/tree` returns the tree model at the syngate version, git present in it only as flags: uncommitted changes present, and per item whether its review waits on them.

@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 70
-test: ~
+test: 6f26528b7f507333ba7301cbbab1453e93d0ca75f28a067a2472e951373d6add
+review: d09921d2c04dba7e0188acffc12cb983c205230810c0393e343a72ca6bdda372
 ---
 Turn release command
 `release` on the socket answers what the held turn asks.

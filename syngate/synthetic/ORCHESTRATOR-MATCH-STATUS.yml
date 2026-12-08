@@ -1,7 +1,8 @@
 ---
 parents: [ORCHESTRATOR-MATCH]
 order: 20
-test: ~
+test: b5edf49c6c6abb427fae484cfcd5f2e365572fccfcb239e26b033f85b702f002
+review: 58860aae5b6b8e08aed3f46119fe5c1f00432a3e58e939dfb87f2ca60103c000
 ---
 Agent status
 is the first line of the closing reply of a matched agent's session, `Status: silent`, `Status: success` or `Status: failure`, which the agent prompts instruct the agent to state for how its job ended, a failed test run or a refused commit being a failure; a reply without it counts as success, and a session that ended in an error, a stop or a harness closing as a failure.

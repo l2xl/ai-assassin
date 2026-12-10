@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-MEDIA]
+order: 20
+sources: [src/ai_scratcher/api_connection.py]
+---
+API connection media
+is what an OpenAI-compatible connection takes and answers with, declared as `media` by a model entry of its settings or by the connection for all its models, and carried as the chat completions content parts of its kind.

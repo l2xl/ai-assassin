@@ -276,6 +276,24 @@ textarea.chat-input { border-top: 1px solid transparent; padding-top: 0.35rem; c
 .reply-clear { position: absolute; right: calc(-0.5px - var(--mark) / 2); margin-top: calc((0.9rem * 1.55 - var(--mark)) / 2); z-index: 2; }
 .block-chat > .reply-clear { display: none; }
 .chatting > .block-chat:has(> .chat-input:not(:placeholder-shown)) > .reply-clear { display: inline-flex; }
+/* The attach mark is a pill at the end of the chat's strip, outside the reply line's Tab order; the files of the reply line are chips
+   over the field, a refused one struck through in the warning colour, its reason in its tooltip; a logged message shows its parts under its
+   text. */
+.reply-attach { display: inline-flex; align-items: center; gap: 0.35em; }
+.reply-attach svg { display: block; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.block:not(.chatting) > .block-foot .reply-attach { display: none; }
+.reply-media { display: flex; flex-wrap: wrap; gap: 0.3rem; padding-top: 0.3rem; }
+.reply-media:empty { display: none; }
+.media-chip { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; border: 1px solid var(--line); border-radius: 999px; padding: 0 0.15rem 0 0.55rem; font-size: 0.8rem; line-height: 1.5; }
+.media-chip.refused { border-color: #c0392b; color: #c0392b; }
+.media-chip.refused .chip-name { text-decoration: line-through; }
+.chip-kind { color: var(--dim); }
+.chip-drop { display: inline-flex; width: 1.1rem; height: 1.1rem; padding: 0; border: none; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.chip-drop svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.chip-drop:hover, .chip-drop:focus-visible { color: var(--accent); }
+.msg-media { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4rem; margin-top: 0.3rem; }
+.msg-media img.media-part { max-width: 100%; max-height: 16rem; border-radius: 4px; }
+.msg-media audio.media-part { max-width: 100%; }
 .block.editing .block-body { border-left: 2px solid var(--sel-line); margin-left: -0.6rem; padding-left: 0.45rem; }
 button.pill { appearance: none; line-height: 1.55; }
 .chat-pill { cursor: default; }
@@ -649,6 +667,7 @@ const state = {
   // fresh: a new conversation shown empty, the live one filed only by the first send}
   views: new Map(JSON.parse(sessionStorage.getItem("assassin-chat-views") || "[]")),
   replies: new Map(),   // uid -- or, of a chat tab, the session's address -> the text left in the reply line when its chat was hidden, back in the line when the chat shows again
+  attachments: new Map(),  // uid -- or, of a chat tab, the session's address -> the files of its reply line, {file, name, media_type, size} each, kept with the draft until sent
   seen: new Map(JSON.parse(sessionStorage.getItem("assassin-chat-seen") || "[]")),  // uid -- or, of a chat tab, the session's address -> the log length this tab has shown
   stopping: new Set(),  // turns whose stop this tab has requested and not yet seen land
   unfolded: new Set(),  // turn activities and steps unfolded in this tab: "<session address>:<log index of the reply>/<step index path>"
@@ -1685,7 +1704,7 @@ const sessionLink = (address, text = address) => `<a class="session-link" data-s
 // message is its own. The text is shown in parts -- the kept ones as the role has them, each cut as its first line -- every part with its
 // fold mark; the right marks extract the kept text, or on a failed turn's message retry and remove it; a stopped turn's has the folds only.
 function messageHtml(m, index, busy, last) {
-  const out = keptText(m).trim() === "";
+  const out = keptText(m).trim() === "" && !m.media?.length;
   const right = out || m.role === "stopped" ? "" : m.role === "error"
     ? (last ? `<button type="button" class="msg-retry" title="retry — send the last message again in the same session">${MARK.retry}</button>` : "")
       + `<button type="button" class="msg-drop" title="remove the failed turn from the log">${MARK.remove}</button>`
@@ -1695,7 +1714,7 @@ function messageHtml(m, index, busy, last) {
     : m.agent_report ? `<div class="msg-from">report of ${m.session ? sessionLink(m.session) : uidLink(m.agent_report)}</div>` : m.statement ? '<div class="msg-from">statement changed</div>' : m.notice ? '<div class="msg-from">harness notice</div>' : "";
   return `<div class="chat-msg ${m.role}${m.agent ? " agent" : ""}${m.agent_report ? " agent-report" : ""}${out ? " dropped" : ""}" data-index="${index}">`
     + (m.role === "ai" && m.turn != null ? pruneMark(index, "reply", m) : "")
-    + `<div class="msg-body">${from}${partsHtml(m, busy)}</div>` + (right ? `<span class="msg-tools right">${right}</span>` : "") + "</div>";
+    + `<div class="msg-body">${from}${partsHtml(m, busy)}${mediaHtml(m.media)}</div>` + (right ? `<span class="msg-tools right">${right}</span>` : "") + "</div>";
 }
 function foldMark(folded, exchange, frozen) {
   const title = exchange ? (folded ? "expand — the text rejoins the exchange" : "fold — the text leaves the exchange") : folded ? "expand" : "fold to the first line";
@@ -1839,6 +1858,7 @@ function stepHtml(step, key) {
     case "agent": return foldHtml(key, `<span class="step-kind">agent${step.session ? " " + sessionLink(step.session) : step.uid ? " " + uidLink(step.uid) : step.name ? " " + esc(step.name) : ""}</span>`
       + esc(firstLine(step.prompt)) + pending(step.report), () => partHtml("prompt", step.prompt) + partHtml("report", step.report));
     case "context": return foldHtml(key, kind("context") + esc(firstLine(step.text)), () => `<div class="step-text">${esc(step.text)}</div>`);
+    case "media": return foldHtml(key, kind("media") + esc((step.parts || []).map((part) => part.name || part.media_type).join(", ")), () => mediaHtml(step.parts));
     case "workflow": return foldHtml(key, kind("workflow") + esc(brief(step.input)) + pending(step.result), () => partHtml("input", step.input) + partHtml("result", step.result));
     default: return foldHtml(key, kind(step.kind), () => partHtml(step.kind, step));
   }
@@ -1851,7 +1871,7 @@ function turnHtml(steps, key, reply, index, chat = null) {
     ? callHtml(step, `${key}/${at}`, pruneMark(index, at, steps[parseInt(at)]),
       held && step.state === "running" && step.batch === held.step ? recommendationHtml(chat, true) : "")
     : step.kind === "user"
-    ? `<div class="chat-msg user delivered"><div class="msg-body"><div class="msg-from">sent while the AI worked</div><div class="md">${md(step.text, "", true)}</div></div></div>`
+    ? `<div class="chat-msg user delivered"><div class="msg-body"><div class="msg-from">sent while the AI worked</div><div class="md">${md(step.text, "", true)}</div>${mediaHtml(step.media)}</div></div>`
     : step.kind === "message"
     ? `<div class="chat-msg ai interim" data-step="${index}/${at}"><div class="msg-body"><div class="msg-part md">${md(step.text, "")}</div></div>`
       + `<span class="msg-tools right"><button type="button" class="msg-child" title="ask the AI to make the text a child item">${MARK.child}</button>`
@@ -1969,11 +1989,14 @@ function decorateChat(el, h) {
   if (kept?.turn) el.setAttribute("aria-busy", "true"); else el.removeAttribute("aria-busy");
   if (chat && kept && (!h.tab || state.tab === h.session) && state.seen.get(key) !== messagesOf(kept)) { state.seen.set(key, messagesOf(kept)); persistSeen(); }
   if (!box.firstChild) box.innerHTML = '<div class="chat-log" role="log" aria-live="polite"></div><span class="reply-wait"><span class="spinner"></span></span>'
-    + `<button type="button" class="reply-clear" title="clear the message">${MARK.remove}</button><textarea class="block-text chat-input" spellcheck="true"></textarea>`;
+    + `<div class="reply-media"></div><button type="button" class="reply-clear" title="clear the message">${MARK.remove}</button>`
+    + '<input type="file" class="reply-file" multiple hidden>'
+    + '<textarea class="block-text chat-input" spellcheck="true"></textarea>';
   if (chat && state.replies.has(key)) { if (!box.lastChild.value) box.lastChild.value = state.replies.get(key); state.replies.delete(key); }
   box.lastChild.placeholder = state.setup ? state.setup : kept?.services ? `blocked — ${kept.asked} · a message sent now waits queued` : kept?.turn ? "Waiting AI response" : chat ? "Type message · Ctrl/⌘+Enter sends" : "Type a message to start new chat";
   box.lastChild.tabIndex = chat || editing ? 0 : -1;
   if (!chat) {
+    setHtml(box.querySelector(".reply-media"), "");
     setHtml(box.firstChild, h.tab ? '<div class="chat-msg note"><span class="spinner"></span> reading the session…</div>' : "");
     const live = Boolean(kept && (kept.log.length || kept.turn)), count = h.tab ? 0 : filedOf(h.uid).length + (live ? 1 : 0);
     setHtml(tools, count ? `<button type="button" class="pill chat-show" title="pick a session of the item — every one is kept">${chatState(h.uid) ? stateMarkHtml(h.uid) : ""}▾${count > 1 ? ` ${count}` : ""}</button>` : "");
@@ -1982,9 +2005,10 @@ function decorateChat(el, h) {
   const connector = state.model.connectors[chat.connector], advanced = advancedModes(chat.connector), running = busy(chat), several = Object.keys(state.model.connectors).length > 1;
   const at = `${chatKey(chat)}:`;
   setHtml(box.querySelector(".chat-log"), chat.log.map((m, i) => m.role === "link" ? linkLineHtml(m, i) : m.role === "user" ? messageHtml(m, i, running, i === chat.log.length - 1)
-    : turnHtml(m.steps, at + i, m.text, i) + (m.role === "ai" && !m.text.trim() ? "" : messageHtml(m, i, running, i === chat.log.length - 1))
+    : turnHtml(m.steps, at + i, m.text, i) + (m.role === "ai" && !m.text.trim() && !m.media?.length ? "" : messageHtml(m, i, running, i === chat.log.length - 1))
       + activityHtml(m.steps, at + i)).join("")  // a turn that ended on its calls says nothing more: its blocks are the answer
     + liveHtml(chat, running) + sendingHtml(h));
+  setHtml(box.querySelector(".reply-media"), chipsHtml(chat, key));
   // The reply line holding text makes the leading pill the green send -- the stylesheet swaps it in, so typing never re-renders the strip.
   const none = !editing && !chat.log.length, sendPill = editing ? "" : `<button type="button" class="pill chat-send" title="${running
     ? "send — the message is queued for the AI's next step (Ctrl/⌘+Enter)" : "send the message (Ctrl/⌘+Enter)"}">➤ send</button>`;
@@ -2003,7 +2027,8 @@ function decorateChat(el, h) {
         + `title="${esc(m.label)}: ${esc(m.hint)} — ${on ? "allowed" : "not allowed"} in this chat, click to switch"><span class="ball"></span>${esc(m.label)}</button>`; }).join("")
     + (advanced.length ? `<button type="button" class="pill chat-advanced${advanced.some((m) => chat.modes.includes(m.id)) ? " on" : ""}" `
       + `title="advanced permissions — ${advanced.map((m) => `${esc(m.label)}: ${chat.modes.includes(m.id) ? "allowed" : "not allowed"}`).join(", ")}; click to switch">advanced ▾</button>` : "")
-    + `<button type="button" class="pill chat-behaviour" aria-haspopup="menu" title="recommendations: ${esc(BEHAVIOURS.find(([id]) => id === behaviourOf(chat))?.[1] ?? behaviourOf(chat))} — click to change">${esc(behaviourOf(chat))} ▾</button>`);
+    + `<button type="button" class="pill chat-behaviour" aria-haspopup="menu" title="recommendations: ${esc(BEHAVIOURS.find(([id]) => id === behaviourOf(chat))?.[1] ?? behaviourOf(chat))} — click to change">${esc(behaviourOf(chat))} ▾</button>`
+    + `<button type="button" class="pill reply-attach" title="attach files — or paste or drop them on the reply line">${ATTACH_MARK}</button>`);
   if (editing) decorateSaveMark(tools.querySelector(".save-mark"));
 }
 // The line an off-context session started from the session leaves in its log, outside the exchange: a link opening that session's chat tab.
@@ -2184,6 +2209,52 @@ function toggleChatMode(chat, mode) {
 // A typed message is sent without a wait (AI_CHAT-SEND-NO-WAIT): the line empties and the message stands at the end of the chat, marked as
 // sending, the moment it is sent, the line taking the next one meanwhile; the server's answer -- its `chat` events came ahead of it -- takes
 // the mark away, a refusal gives the text back to the line and tells why.
+// Media on the reply line (design/synthetic/media.md): the files pasted, dropped or picked through the attach mark are the chips of the draft, each
+// judged by its media type -- the one the browser tells, else its name's suffix -- against what the chat's model takes, as the server's check
+// does: a refused chip holds the send until it is removed or the setup changed. The others go up as uploads with the send, named by handle;
+// the log shows a message's parts from the media store, an image inline, an audio part as a player, any other as a link.
+const ATTACH_MARK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.5 6.5 7 11a1.75 1.75 0 0 1-2.5-2.5L9.25 3.75a3 3 0 0 1 4.25 4.25L9 12.5"/></svg>';
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const SUFFIX_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", heic: "image/heic", svg: "image/svg+xml",
+  pdf: "application/pdf", wav: "audio/wav", mp3: "audio/mpeg", ogg: "audio/ogg", flac: "audio/flac", mp4: "video/mp4", webm: "video/webm", txt: "text/plain" };
+const mediaTypeOf = (file) => (file.type || SUFFIX_TYPES[String(file.name || "").split(".").pop().toLowerCase()] || "").toLowerCase();
+const mediaKind = (type) => type === "application/pdf" ? "document" : ["image", "audio", "video"].find((kind) => String(type).startsWith(kind + "/")) || "file";
+const chatModel = (chat) => state.model.connectors[chat.connector]?.models.find((m) => m.id === chat.model);
+function mediaRefusal(chat, part) {
+  const takes = chatModel(chat)?.media?.input ?? IMAGE_TYPES, type = part.media_type;
+  if (type && (takes.includes(type) || takes.includes(type.split("/")[0] + "/*"))) return null;
+  return `${part.name}: ${type || "an unknown media type"} is not accepted by ${chatModel(chat)?.name ?? chat.model} — it takes ${takes.join(", ") || "none"}`;
+}
+const sizeText = (n) => n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`;
+const chipsHtml = (chat, key) => (state.attachments.get(key) || []).map((part, i) => { const refused = mediaRefusal(chat, part);
+  return `<span class="media-chip${refused ? " refused" : ""}" data-chip="${i}" title="${esc(refused || `${part.media_type} — goes with the message`)}">`
+    + `<span class="chip-kind">${mediaKind(part.media_type)}</span><span class="chip-name">${esc(part.name)}</span><span class="chip-kind">${sizeText(part.size)}</span>`
+    + `<button type="button" class="chip-drop" title="remove the file">${MARK.remove}</button></span>`; }).join("");
+function attachFiles(h, files) {
+  if (!h || !files.length) return;
+  const key = hostKey(h);
+  state.attachments.set(key, [...(state.attachments.get(key) || []), ...files.map((file) => ({ file, name: file.name || "pasted", media_type: mediaTypeOf(file), size: file.size }))]);
+  renderDoc();
+}
+function dropPart(h, index) {
+  const key = hostKey(h), left = (state.attachments.get(key) || []).filter((_, i) => i !== index);
+  if (left.length) state.attachments.set(key, left); else state.attachments.delete(key);
+  renderDoc();
+}
+// The files of a send taken off the line while it goes, back ahead of any added meanwhile where it fails.
+const takeParts = (key, parts) => { if (parts.length) state.attachments.delete(key); };
+const backParts = (key, parts) => { if (parts.length) state.attachments.set(key, [...parts, ...(state.attachments.get(key) || [])]); };
+const uploadParts = (parts) => Promise.all(parts.map(async (part) => ({ handle: (await fetchJson("/api/upload", { method: "POST", body: part.file })).handle,
+  media_type: part.media_type, name: part.name })));
+const mediaUrl = (ref) => `/api/synthetic/media/${ref.digest}?token=${encodeURIComponent(TOKEN)}`;
+function mediaHtml(refs) {
+  const shown = (Array.isArray(refs) ? refs : []).filter((ref) => /^[0-9a-f]{64}$/.test(ref?.digest || ""));
+  return shown.length ? '<div class="msg-media">' + shown.map((ref) => { const kind = mediaKind(ref.media_type || ""), name = esc(ref.name || ref.media_type || "file");
+    return kind === "image" ? `<img class="media-part" src="${mediaUrl(ref)}" alt="${name}" title="${name}">`
+      : kind === "audio" ? `<audio class="media-part" controls src="${mediaUrl(ref)}" title="${name}"></audio>`
+      : `<a class="media-part" href="${mediaUrl(ref)}" target="_blank" rel="noopener">${name}</a>`; }).join("") + "</div>" : "";
+}
+
 const sending = [];  // the typed messages whose send is unanswered: {ref: the item or the session they went to, text}
 const sendingTo = (ref) => sending.some((entry) => entry.ref === ref);
 const sendingHtml = (h) => sending.filter((entry) => entry.ref === hostKey(h))
@@ -2192,7 +2263,9 @@ async function sendChat(row, statement = null, retry = false, composed = null, h
   const chat = row && chatAt(row), input = chat && chatInput(row.path), typed = statement === null && composed === null && !retry;
   const text = retry ? chat?.log.findLast((m) => m.role === "user")?.text ?? "" : statement ?? composed ?? (input ? input.value.trim() : "");
   if (!chat) return;
-  if (busy(chat) && how && typed) return queueChat(chat, input, text, how);
+  const key = hostKey(row), parts = typed && input ? state.attachments.get(key) || [] : [], refused = parts.map((part) => mediaRefusal(chat, part)).find(Boolean);
+  if (refused) { toast(`${refused} — remove it or choose another model`); return; }
+  if (busy(chat) && how && typed) return queueChat(chat, input, text, how, key, parts);
   if (busy(chat) || (!typed && sendingTo(hostKey(row)))) { toast(`a turn of ${chat.uid ?? chat.address} is running — wait for it or stop it`, "info"); return; }
   if (!text) { toast("type a message first", "info"); return; }
   // a fresh view's first send files the live conversation: the view stays fresh until it is answered, a send meanwhile joining the new one
@@ -2201,15 +2274,18 @@ async function sendChat(row, statement = null, retry = false, composed = null, h
   persistViews();
   const { uid, connector, model, effort, modes } = chat, to = row.tab ? { session: row.session } : { uid };
   const links = !retry && statement === null ? new Set(linksOf(chat)) : null;  // a matched message leaves a link line in its place
-  if (entry) { input.value = ""; sending.push(entry); renderDoc(); }
+  const sent = entry ? parts : [];
+  if (entry) { input.value = ""; takeParts(key, sent); sending.push(entry); renderDoc(); }
   try {
-    const started = await synthetic.command("send", { ...to, connector, model, effort, modes, text, statement: statement !== null, fresh, retry });
+    const media = sent.length ? await uploadParts(sent) : null;
+    const started = await synthetic.command("send", { ...to, connector, model, effort, modes, text, statement: statement !== null, fresh, retry, ...(media ? { media } : {}) });
     if (fresh) view.fresh = false;
     if (started.turn) ownTurn(started.session, started.turn);
     if (links && started.turn) linkWatch.set(started.session, links);
     noteLinks();
   } catch (err) {
     if (entry) backToLine(entry.ref, [text]);
+    backParts(key, sent);
     toast(err.message);
   } finally {
     if (entry) sending.splice(sending.indexOf(entry), 1);
@@ -2219,19 +2295,23 @@ async function sendChat(row, statement = null, retry = false, composed = null, h
   renderDoc();
 }
 
-async function queueChat(chat, input, text, how) {
+async function queueChat(chat, input, text, how, key = chat.ref, parts = []) {
   if (!text) { toast("type a message first", "info"); return; }
   if (how === "now" && state.stopping.has(chat.turn)) { toast(`the turn of ${chat.uid ?? chat.address} is stopping — send once it has stopped`, "info"); return; }
   const { connector, model, effort, modes } = chat, turn = chat.turn, byUid = !chat.ref.includes("/"), entry = { ref: chat.ref, text };
   if (input) input.value = "";
+  takeParts(key, parts);
   if (how === "now") state.stopping.add(turn);
   sending.push(entry);
   renderDoc();
   try {
-    await synthetic.command("send", { [byUid ? "uid" : "session"]: chat.ref, connector, model, effort, modes, text, ...(how === "now" ? { interrupt: true } : {}) });
+    const media = parts.length ? await uploadParts(parts) : null;
+    await synthetic.command("send", { [byUid ? "uid" : "session"]: chat.ref, connector, model, effort, modes, text, ...(how === "now" ? { interrupt: true } : {}),
+      ...(media ? { media } : {}) });
   } catch (err) {
     state.stopping.delete(turn);
     backToLine(chat.ref, [text]);
+    backParts(key, parts);
     toast(err.message);
   } finally { sending.splice(sending.indexOf(entry), 1); }
   renderDoc();
@@ -3832,6 +3912,8 @@ mainPanel.addEventListener("click", (event) => {
   else if (fold) toggleFold(fold.dataset.fold);
   else if (target.closest(".chat-input")) enterReply(el);
   else if (target.closest(".reply-clear")) clearReply(h);
+  else if (target.closest(".reply-attach")) target.closest(".chat-host").querySelector(".reply-file").click();
+  else if (target.closest(".chip-drop")) dropPart(h, Number(target.closest(".media-chip").dataset.chip));
   else if (target.closest(".chat-show")) showHidden(h, target.closest(".chat-show"));
   else if (target.closest(".chat-hide")) closeChat(h);
   else if (target.closest(".finding-accept, .finding-drop")) settleFinding(chat, Number(target.closest(".finding").dataset.finding), target.closest(".finding-accept") ? "accept" : "drop");
@@ -3849,8 +3931,26 @@ mainPanel.addEventListener("click", (event) => {
 });
 // The drop-down of a recommendation message is the chat's behaviour from then on, stored at once.
 mainPanel.addEventListener("change", (event) => {
+  const files = event.target.closest(".reply-file");
+  if (files) { attachFiles(hostOf(files), [...files.files]); files.value = ""; return; }
   const pick = event.target.closest(".rec-behaviour"), chat = pick && chatAt(hostOf(pick));
   if (chat) updateChat(chat.ref, { recommendations: pick.value });
+});
+// Files pasted into the reply line or dropped on the block's chat join its chips; a paste of text alone stays the field's own.
+mainPanel.addEventListener("paste", (event) => {
+  const input = event.target.closest?.(".chat-input"), files = [...(event.clipboardData?.files || [])];
+  if (!input || !files.length) return;
+  event.preventDefault();
+  attachFiles(hostOf(input), files);
+});
+mainPanel.addEventListener("dragover", (event) => {
+  if (event.target.closest?.(".block-chat") && [...(event.dataTransfer?.types || [])].includes("Files")) event.preventDefault();
+});
+mainPanel.addEventListener("drop", (event) => {
+  const box = event.target.closest?.(".block-chat"), files = [...(event.dataTransfer?.files || [])];
+  if (!box || !files.length) return;
+  event.preventDefault();
+  attachFiles(hostOf(box), files);
 });
 // The strip of the main panel: the document's tab, then the chat tabs, each with its close mark.
 mainPanel.querySelector(".tablist").addEventListener("click", (event) => {

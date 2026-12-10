@@ -7,8 +7,10 @@ listed with `"efforts": []`, and its turns go without one. `model` is the chosen
 
 **Queried models.** With `"models": "query"` the models are the listing of the server's
 `GET <base_url>/models`, asked with the connection's key, kept a few seconds and asked again after;
-a listing that fails offers no model, so the connection stays out of the page until the server
-answers. A queried model of a server that reports load states — a llama.cpp router — or names `llamacpp` as the owner of its models is offered under its id with the efforts `low`, `medium` and `high`, their budgets 1024, 2048 and 4096 tokens; a queried model of any other server is offered only the efforts the connection's `reasoning_budgets` give a budget, in the table's order, and none without one. A table the connection declares replaces the default one. A llama.cpp server in router mode
+a listing that fails — a slow gateway past the listing timeout, a refusal, a network error — keeps
+offering the last listing the server gave for the same base URL, key and CA, and the next call asks
+again, so a model a turn chose does not turn unknown for one failed listing; with no listing given
+yet it offers no model, so the connection stays out of the page until the server answers. A queried model of a server that reports load states — a llama.cpp router — or names `llamacpp` as the owner of its models is offered under its id with the efforts `low`, `medium` and `high`, their budgets 1024, 2048 and 4096 tokens; a queried model of any other server is offered only the efforts the connection's `reasoning_budgets` give a budget, in the table's order, and none without one. A table the connection declares replaces the default one. A llama.cpp server in router mode
 (`llama-server --models-dir …`) reports each model's load state — `unloaded`, `loading`, `loaded`,
 `sleeping` — and the page shows it beside the model's name.
 

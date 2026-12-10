@@ -1,0 +1,12 @@
+---
+parents: [SYNTHETIC-MEDIA]
+order: 30
+test: {decision: ~, message: ~, screenshot: ~}
+---
+Media check
+decides for a part and the chosen connection and model whether it is accepted, by its exact media type against the model's declared input types, and runs before the turn's message is prepared for the connection.
+
+The declared input types are the `media` of the model's entry in the connection's settings, exact types or `kind/*` patterns; a model declaring none takes the four image types every connection carries today. A refusal names the part, its media type, the model and the types the model takes; a part whose type cannot be read is refused as unknown.
+
+- A user's message with a refused part fails before any dispatch.
+- A WebSurf screenshot the model does not take is answered without its image, the result line telling it was withheld.

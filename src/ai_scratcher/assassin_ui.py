@@ -56,6 +56,7 @@ from . import loglib
 from . import gitlib
 from . import greplib
 from . import matching
+from . import medialib
 from . import patchlib
 from . import pruning
 from . import recommend
@@ -87,6 +88,8 @@ JOB_HISTORY = 20
 # The backend API's routes (ASSASSIN-BACKEND-API): a registered component's socket and its REST snapshots, the hub serving both.
 API_SOCKET_ROUTE = r"/api/([a-z][a-z_]*)/ws"
 API_ROUTE = r"/api/([a-z][a-z_]*)/(.+)"
+# A part's bytes by digest from the media store (SYNTHETIC-MEDIA-STORE), served by the server itself under their media type rather than as JSON.
+MEDIA_ROUTE = r"/api/synthetic/media/([0-9a-f]{64})"
 # Project files opened from a link: git-tracked files are readable, only markdown is written.
 FILE_LIMIT = 1 << 20
 # The project files the mention hint offers: at most this many, the walk without git skipping hidden folders and these.
@@ -138,8 +141,8 @@ SETTINGS_FILE = "assassin_settings.json"
 SETUP_SECTION = "orchestrator"
 SETUP_PROGRESS = "setting up the model services…"
 # The project files and folders the files and grep tools never list, read or search: the server settings hold keys, the stored chats what a
-# chat was told to forget, the wire log the raw exchanges.
-UNREADABLE = (SETTINGS_FILE, CHATS_FILE, LEGACY_CHATS_FILE, wirelog.WIRE_DIR)
+# chat was told to forget, the wire log the raw exchanges, the media store the parts of the chats' messages.
+UNREADABLE = (SETTINGS_FILE, CHATS_FILE, LEGACY_CHATS_FILE, wirelog.WIRE_DIR, medialib.MEDIA_DIR)
 # The harness's Interactive WebSurf permission, listed after every connector's modes while a browser is attached: whether a reply's
 # websurf `fill` and `mouse` act on the surf tab; the passive actions are always on. Neither it nor the tree mode ever reaches a connector.
 SURF_MODE = {"id": "websurf", "label": "Interactive WebSurf", "hint": "type and click in the surf tab of your browser — WebSurf fill and mouse; opening, "
@@ -496,9 +499,10 @@ class Chat:
         cuts taken out, one left empty left out."""
         kept = []
         for m in self.log[:upto]:
-            kept += [{"role": "user", "text": step["text"]} for step in m.get("steps") or () if step.get("kind") == "user" and str(step.get("text") or "").strip()]
+            kept += [{"role": "user", "text": medialib.with_lines(step.get("text") or "", step.get("media"))} for step in m.get("steps") or ()
+                     if step.get("kind") == "user" and (str(step.get("text") or "").strip() or medialib.lines(step.get("media")))]
             said = "" if pruning.reply_pruned(m, self.prune) else kept_text(m["text"], m.get("cuts"))  # a pruned reply leaves its stub with the next message
-            text = "\n".join([*m.get("applied", ()), said]).strip("\n")  # the lines the log shows as blocks
+            text = "\n".join([*m.get("applied", ()), said, *medialib.lines(m.get("media"))]).strip("\n")  # the lines the log shows as blocks, a part as the line naming it
             if m["role"] not in OUTSIDE and text.strip():
                 kept.append({"role": m["role"], "text": text})
         return kept
@@ -512,7 +516,7 @@ class Chat:
             reply = kept_text(m["text"], m.get("cuts")) if m.get("text") else ""
             if m["role"] == "ai" and isinstance(m.get("turn"), int) and isinstance(m.get("steps"), list):
                 said += pruning.head(m["turn"], m["steps"], reply, self.prune["applied"])
-            elif m["role"] not in OUTSIDE and (text := "\n".join([*m.get("applied", ()), reply]).strip("\n")).strip():
+            elif m["role"] not in OUTSIDE and (text := "\n".join([*m.get("applied", ()), reply, *medialib.lines(m.get("media"))]).strip("\n")).strip():
                 said.append({"role": m["role"], "text": text})
         return said
 
@@ -556,11 +560,26 @@ class Chat:
         """The spans of text the user folded out of the messages of the session."""
         return [text[start:end] for m in self.log for text in [m.get("text") or ""] for start, end in cut_ranges(text, m.get("cuts"))]
 
+    def shown(self, message):
+        """A message as the page shows it: an off-context agent's closing reply opens with the `Status:` line telling how its job ended for the
+        caller (ORCHESTRATOR-MATCH-STATUS), and the page shows the report following it alone, as the return message hands it back -- the log
+        keeps the reply whole."""
+        view = pruning.log_view(message, self.prune)
+        text = message.get("text")
+        found = matching.STATUS_RE.match(text) if self.agent and message.get("role") == "ai" and isinstance(text, str) else None
+        if found is None:
+            return view
+        start = found.end()
+        view["text"] = text[start:]
+        if "cuts" in view:
+            view["cuts"] = [[max(0, begin - start), end - start] for begin, end in view["cuts"] if end > start]
+        return view
+
     def snapshot(self, address=None):
         """The session as the chats API tells it whole, under its `address` -- for an item's empty live one, the address it is to take."""
         return {"address": address or self.address, "uid": self.uid, **({"agent": self.agent, "from": self.source} if self.agent else {}),
                 "number": self.number, "origin": self.origin,
-                "log": [pruning.log_view(m, self.prune) for m in self.log], "session": self.session, "started": self.started, **self.setup,
+                "log": [self.shown(m) for m in self.log], "session": self.session, "started": self.started, **self.setup,
                 "turn": self.turn.id if self.running else None,
                 **({"steps": list(self.turn.steps)} if self.running else {}), **({"agents": agents} if (agents := self.agents()) else {}),
                 **({"queue": [dict(m) for m in self.queue]} if self.queue else {}),
@@ -780,6 +799,7 @@ class AssassinApp:
         self.execv = os.execve
         self.jobs = JobRunner()
         self.chats_file = self.root / CHATS_FILE
+        self.media = medialib.store(self.root)  # the parts of the chats' messages by digest, beside the chats store (SYNTHETIC-MEDIA-STORE)
         # The sessions by address -- a bare UID reading the item's live one --, the live session of every item, the last session number
         # given to every item and the last given off-context: a number is never given twice.
         self.chats, self.counters, self.off_count = self._read_chats()
@@ -1643,8 +1663,11 @@ class AssassinApp:
         of the chat's queue still in it start a turn as messages of their own, sent together, and leave the queue as they join the log, so
         every read of the chats shows them in one or the other; under a blocking alert they stay queued.
         The messages join the log and the send is answered before the turn is prepared, on the turn's own thread: a failure preparing it
-        is logged as an error under them and ends the turn, so nothing the user sent is lost and a retry sends it again."""
+        is logged as an error under them and ends the turn, so nothing the user sent is lost and a retry sends it again.
+        The `media` references of a message -- its parts in the media store -- go with it into the log and the queue, and their parts with
+        the turn's first round; a message holding parts is never written into a round in flight, it waits for the next round."""
         uid, text = str(data.get("uid") or ""), str(data.get("text") or "")
+        media = [ref for ref in data.get("media") or () if medialib.is_reference(ref)]
         if chat is None and data.get("name"):
             return self.start_agent(str(data["name"]), data)
         offered = None
@@ -1658,16 +1681,16 @@ class AssassinApp:
             if chat.running and plain and (data.get("queue") or data.get("interrupt")) and text.strip():
                 chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
                 running, queued = chat.turn.id, None
-                if offer and not data.get("interrupt") and not chat.queue:  # offered to the round in flight, outside the lock
+                if offer and not data.get("interrupt") and not chat.queue and not media:  # offered to the round in flight, outside the lock
                     offered = chat.turn
                 else:
-                    chat.queue.append({"text": text})
+                    chat.queue.append({"text": text, **({"media": media} if media else {})})
                     queued = {"queued": len(chat.queue), "chat": self._changed(chat)}
             elif chat.running:
                 raise ApiError(409, f"a turn of {uid} is running ({chat.turn.id})")
             elif chat.asked is not None and plain and text.strip():  # under a blocking alert: kept queued, sent once every role answers
                 if waiting is None:
-                    chat.queue.append({"text": text})
+                    chat.queue.append({"text": text, **({"media": media} if media else {})})
                 chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
                 running, queued = None, {"queued": len(chat.queue), "chat": self._changed(chat)}
             else:
@@ -1678,14 +1701,18 @@ class AssassinApp:
                         return {"withdrawn": True}
                     chat.queue = [q for q in chat.queue if not any(q is m for m in waiting)]
                     text = "\n\n".join(m["text"] for m in waiting)
+                    media = [ref for m in waiting for ref in m.get("media") or ()]
                 if data.get("fresh") and chat.uid is not None and self.live.get(chat.uid) is chat:
                     chat = self._filed(chat)
                 self._numbered(chat)  # the session takes its number with its first message
                 new, at = not chat.log, len(chat.log)  # the log ahead of this turn's messages
                 if waiting is not None:
-                    chat.log += [{"role": "user", "text": str(m["text"]), **({"agent": m["agent"]} if m.get("agent") else {})} for m in waiting]
+                    chat.log += [{"role": "user", "text": str(m["text"]), **({"agent": m["agent"]} if m.get("agent") else {}),
+                                  **({"media": m["media"]} if m.get("media") else {})} for m in waiting]
                 elif not data.get("statement") and not data.get("retry"):
-                    chat.log.append({"role": "user", "text": text, **({"agent": data["agent"]} if data.get("agent") else {})})
+                    chat.log.append({"role": "user", "text": text, **({"agent": data["agent"]} if data.get("agent") else {}), **({"media": media} if media else {})})
+                elif data.get("retry"):  # the message sent again with the parts it holds
+                    media = next((list(m.get("media") or ()) for m in reversed(chat.log) if m["role"] == "user"), [])
                 if chat.started is None:
                     chat.started = time.time()
                 chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
@@ -1701,7 +1728,7 @@ class AssassinApp:
             if data.get("interrupt") and running:
                 self.stop_turn(running, withdraw=False)
             return queued
-        turn.thread = threading.Thread(target=self._run_turn, args=(chat, turn, data, text, parent, new, at), daemon=True)
+        turn.thread = threading.Thread(target=self._run_turn, args=(chat, turn, {**data, "media": media}, text, parent, new, at), daemon=True)
         turn.thread.start()
         return {"turn": turn.id, "chat": started}
 
@@ -1727,12 +1754,34 @@ class AssassinApp:
             while True:
                 with self._chat_lock:
                     entry = chat.queue[0] if chat.turn is turn and chat.queue else None
-                if entry is None or not self._deliver(chat, turn, entry["text"], entry.get("agent")):
+                if entry is None or entry.get("media") or not self._deliver(chat, turn, entry["text"], entry.get("agent")):  # parts wait for the next round
                     return
                 with self._chat_lock:
                     chat.queue = [q for q in chat.queue if q is not entry]  # one withdrawn meanwhile left already
                     self._taken(chat, [entry], turn)
                     self._bump()
+
+    def _parts(self, refs):
+        """The parts `{media_type, data, name}` of the references `refs` a message holds, read back from the media store; a part whose bytes
+        are no longer kept is an ApiError."""
+        parts = []
+        for ref in refs or ():
+            part = self.media.part(ref)
+            if part is None:
+                raise ApiError(410, f"{ref.get('name') or ref.get('digest')}: the part's bytes are no longer kept")
+            parts.append(part)
+        return parts
+
+    def _kept_media(self, step):
+        """The `media` step of a reply with its parts kept in the media store, each standing as its reference; a part the store cannot keep
+        is left out."""
+        refs = []
+        for part in step.get("parts") or ():
+            try:
+                refs.append(part if medialib.is_reference(part) else self.media.keep(part))
+            except (medialib.media_error, AttributeError):
+                continue
+        return {**step, "parts": refs}
 
     def _queued_refused(self, chat, texts, err):
         """Keep the queued `texts` whose turn `start_turn` refused: a refusal carrying the `chat` logged them and its error already, any other
@@ -1770,6 +1819,7 @@ class AssassinApp:
         item = self._load().get(uid)
         current = item.description.strip() if item else None
         route = self.agent_of(chat.agent)[1] if chat.agent else None
+        parts = self._parts(data.get("media"))  # the parts of this turn's messages, which go with its first round
         with self._chat_lock:
             if data.get("fresh"):
                 self._advanced_off(chat, table)
@@ -1822,7 +1872,7 @@ class AssassinApp:
             reports, chat.reports = chat.reports, []
             origin, asked = matching.turn_origin(data, parent), str(data.get("text") or "")
             exchange = {"uid": uid or chat.anchor, "text": sent, "session": chat.session, "history": history, "keep": chat.keep, "retry": bool(data.get("retry")),
-                        **chat.setup, **({"agent_name": chat.agent} if chat.agent else {})}
+                        **chat.setup, **({"agent_name": chat.agent} if chat.agent else {}), **({"images": parts} if parts else {})}
             self._bump()
 
         sender = str(data.get("agent")) if data.get("agent") else "user"
@@ -1867,9 +1917,11 @@ class AssassinApp:
                         if outcome.get("session"):
                             chat.session, chat.session_connector = outcome["session"], turn.connector
                         role = "ai" if "error" not in outcome else "stopped" if turn.stopped else "error"
+                        media = [ref for step in turn.steps if step.get("kind") == "media" for ref in step.get("parts") or () if medialib.is_reference(ref)]
                         chat.interrupted = role == "stopped" and getattr(turn, "restart", False)  # the restart's stop, never the user's
                         chat.log.append({"role": role, "text": outcome.get("error", outcome.get("reply")), **({"matched": name} if name else {}),
                                          **({"applied": outcome["applied"]} if outcome.get("applied") else {}),
+                                         **({"media": media} if media and role == "ai" else {}),
                                          **({"turn": int(turn.id.rpartition(":")[2]), "time": time.time(), "steps": list(turn.steps)} if turn.steps else {})})
                         if role == "ai" and not chat.agent:  # an off-context agent's turn is never pruned
                             self._prune_turn(chat, turn, outcome)
@@ -2197,7 +2249,7 @@ class AssassinApp:
         offers = {mode["id"] for mode in getattr(self.sync_connections().get(connector), "settings", lambda: {})().get("modes", ())}
         modes = [mode for mode in data.get("modes") or () if mode in HARNESS_MODES or mode in offers]  # a stored mode the connector dropped is not sent
         tree, patch, interactive = "tree" in modes, "patch" in modes, "websurf" in modes
-        events, images, rounds = websurf.watch(self.websurf), [], self.surf_rounds()
+        events, images, rounds = websurf.watch(self.websurf), list(data.get("images") or ()), self.surf_rounds()  # the parts of the user's messages go with the first round
         if not tree and text.strip():
             text = TREE_OFF + "\n" + text
         halted = lambda: turn is not None and turn.stopped
@@ -2219,7 +2271,8 @@ class AssassinApp:
                     self._taken(chat, waiting, turn)
             for message in waiting:
                 wirelog.record("message", "user", "orchestrator", {"text": message["text"], "queued": True})
-                turn.add_step({"kind": "user", "text": message["text"], "at": turn.elapsed()})
+                turn.add_step({"kind": "user", "text": message["text"], **({"media": message["media"]} if message.get("media") else {}), "at": turn.elapsed()})
+                images.extend(self._parts(message.get("media")))  # its parts go with the round its text does
             return text + QUEUED_NOTE.format(text="\n\n".join(m["text"] for m in waiting)) if waiting else text
 
         def batch_step(lines, batch=(), inputs=(), final=True):
@@ -2247,7 +2300,7 @@ class AssassinApp:
             if step.get("kind") == "answer":  # no step of its own: a `calls` step a connection announces is one it ran itself
                 batch_step((), [call for call in step.get("calls") or () if isinstance(call, dict)], final=False)
             else:
-                turn.add_step(step, shift)
+                turn.add_step(self._kept_media(step) if step.get("kind") == "media" else step, shift)  # a reply's parts go to the media store
 
         def stopped(lines=(), batch=(), shown=(), inputs=()):
             batch_step(lines, batch or (turn.batch or {}).get("pending", ()) if turn else batch, inputs)  # calls announced and never run stay as skipped
@@ -2439,7 +2492,8 @@ class AssassinApp:
                     except ApiError as err:
                         refusal, detail, refused = denied(websurf.label(call), err), err.extra.get("detail", ""), call  # the model reads the detail, the chat the line
                         break
-                    results.append(line)
+                    shot, withheld = synthetic.media_split(shot, self.sync_connections().get(connector), model)  # a screenshot the model takes no input of goes without its image
+                    results.append(line + "".join("\n" + synthetic.IMAGE_WITHHELD.format(model=model, media_type=part.get("media_type")) for part in withheld))
                     inputs.append(call)
                     images += shot
                     continue
@@ -3379,7 +3433,7 @@ def preflight():
 
 def _csp(nonce):
     return (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src-elem 'nonce-{nonce}'; style-src-attr 'unsafe-inline'; "
-            "connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'")
+            "connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'")
 
 
 def library_origin(url):
@@ -3464,6 +3518,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             if path == "/":
                 nonce = secrets.token_urlsafe(16)
                 self._send(200, "text/html; charset=utf-8", _page_bytes(nonce.encode()), extra=[("Content-Security-Policy", _csp(nonce))])
+            elif match := re.fullmatch(MEDIA_ROUTE, path):
+                self._media(match.group(1))
             elif (match := re.fullmatch(API_ROUTE, path)) and match.group(1) in self.app.hub.components:
                 self._json(200, self.app.hub.get(match.group(1), match.group(2), parse_qs(urlsplit(self.path).query)))
             else:
@@ -3490,6 +3546,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             pass
         except Exception as exc:
             self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+
+    def _media(self, digest):
+        """A part's bytes by digest from the media store under the media type it was kept with, sandboxed so that no part -- an SVG's script
+        neither -- runs on the page's origin; a part not kept is a 404."""
+        found = self.app.media.read(digest)
+        if found is None:
+            self._json(404, {"error": f"no media {digest}"})
+            return
+        self._send(200, found[1], found[0], extra=[("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox"),
+                                                   ("Cache-Control", "private, max-age=31536000, immutable")])
 
     def _markdown_frame(self):
         """The diagram frame on a loopback host, served without the token: it holds nothing of the session and runs sandboxed, an opaque origin."""

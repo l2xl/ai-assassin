@@ -678,14 +678,15 @@ def split_reply(reply):
     """(text, calls) of an answer: the text said beside its calls, "" when none, and the calls -- None for a plain text answer. A structured
     answer carries them as its `calls` and `text` fields; a plain one as the `syngate` blocks, which join in order, the prose around them
     being its text with leaked tool markup taken out. Malformed JSON in a block is refused, and so are calls written as native tool-use
-    markup with no block, which would otherwise end the turn as text."""
+    markup with no block, which would otherwise end the turn as text. A structured `kind: calls` answer leaving `calls` out carries
+    the empty list, so it is refused as a calls answer giving none rather than ending the turn on its text."""
     if isinstance(reply, dict):
         calls = reply.get("calls")
         if reply.get("kind") == "text" and not calls:
             if LEAKED_CALL_RE.search(str(reply.get("text") or "")):
                 raise protocol_error(LEAKED_CALL)
             return reply.get("text") or "", None
-        return reply.get("text") or "", calls
+        return reply.get("text") or "", [] if calls is None and reply.get("kind") == "calls" else calls
     blocks = CALL_BLOCK_RE.findall(reply)
     if "```syngate" in CALL_BLOCK_RE.sub("", reply):
         raise protocol_error("tree calls are cut off before their closing fence")
@@ -804,7 +805,8 @@ def query(connectors, items, uid, text, connector, model, effort, modes=(), sess
     """(reply text, session id) of one exchange anchored at `uid` -- or, for an off-context `agent`, started from its chat above the agent's
     prompt alone, without seed context, the agent handed to the dispatch -- sent through the named connection with the exact model, effort and call modes,
     every step of the turn reaching `on_step` as it happens; `stopped` tells the connection whether the turn was stopped meanwhile.
-    The `images` -- each `{media_type, data}`, the data in base64 -- go with the text, handed to the dispatch only when there are any.
+    The `images` -- each `{media_type, data}`, the data in base64 -- go with the text, handed to the dispatch only when there are any; one the
+    model does not take (`media_refusal`) raises `query_error` before anything is prepared.
     The seed context -- its key sources read from `root` -- grows by the statements the text references; without a session to resume,
     the kept `history` heads the text. The prompt `library` (the shipped one by default) heads the seed context as the default prompt, or,
     for a connection with native library delivery, only by its default skills; it is handed to the dispatch of every connection that
@@ -824,6 +826,9 @@ def query(connectors, items, uid, text, connector, model, effort, modes=(), sess
         raise query_error(f"unknown mode in {sorted(modes)}")
     if not text.strip():
         raise query_error("empty input")
+    for part in images:  # a part the model does not take fails the turn before its message is prepared
+        if (refusal := media_refusal(part, connection, model)) is not None:
+            raise query_error(refusal)
     library = read_library(library)
     if agent is not None:
         context = agent_prompt(agent, library, getattr(connection, "library_delivery", "text"))
@@ -1143,12 +1148,73 @@ class live_round:
                 close(self.proc)
 
 
+# The kind of a media part by its media type: an exact type, else a `kind/` prefix.
+MEDIA_KINDS = {"application/pdf": "document", "image/": "image", "audio/": "audio", "video/": "video"}
+
+
+def media_kind(media_type):
+    """The kind of a media type -- image, document, audio or video --, None for any other type or none."""
+    kind = str(media_type or "").strip().lower()
+    if "/" not in kind or not kind.split("/", 1)[1]:
+        return None
+    return MEDIA_KINDS.get(kind) or MEDIA_KINDS.get(kind.split("/", 1)[0] + "/")
+
+
+def part_kind(part):
+    """The kind of a media part `{media_type, data, name}`, read from its media type alone."""
+    return media_kind(part.get("media_type") if isinstance(part, dict) else None)
+
+
+# The input types of a model whose connection's settings declare no `media` for it: the images every connection carries today.
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
+MEDIA_TYPE_RE = re.compile(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
+# The line a WebSurf result gets for a screenshot the model takes no input of.
+IMAGE_WITHHELD = "The image is withheld, not attached: {model} takes no {media_type}."
+
+
+def model_inputs(connection, model):
+    """The media types `model` of `connection` takes as input -- each an exact type or a `kind/*` pattern -- as the `media` of its entry in the
+    connection's settings declares them; `IMAGE_TYPES` for a model declaring none."""
+    settings = connection.settings() if hasattr(connection, "settings") else {}
+    entry = next((entry for entry in settings.get("models") or () if isinstance(entry, dict) and entry.get("id") == model), {})
+    inputs = entry["media"].get("input") if isinstance(entry.get("media"), dict) else None
+    return tuple(str(media_type).strip().lower() for media_type in inputs) if isinstance(inputs, (list, tuple)) else IMAGE_TYPES
+
+
+def media_refusal(part, connection, model):
+    """None where `model` of `connection` accepts the media part -- its exact media type one of the model's input types, or matched by a `kind/*`
+    pattern of them -- else the refusal naming the part, its media type, the model and the types it takes; an unreadable type is refused as unknown."""
+    takes, given = model_inputs(connection, model), part if isinstance(part, dict) else {}
+    raw = given.get("media_type")
+    media_type = raw.strip().lower() if isinstance(raw, str) and MEDIA_TYPE_RE.fullmatch(raw.strip().lower()) else None
+    if media_type is not None and (media_type in takes or media_type.split("/", 1)[0] + "/*" in takes):
+        return None
+    name = str(given.get("name") or "").strip() or "a part"
+    return f"{name}: {media_type or 'an unknown media type'} is not accepted by {model} — it takes {', '.join(takes) or 'none'}"
+
+
+def media_split(parts, connection, model):
+    """(accepted, refused) of the media `parts` for `model` of `connection`, each in order."""
+    refused = [part for part in parts if media_refusal(part, connection, model) is not None]
+    return [part for part in parts if all(part is not other for other in refused)], refused
+
+
+# The media the Claude Code connector takes, as its settings declare it for every model: four image types in, nothing out (a PDF stays undeclared).
+CLAUDE_MEDIA = {"input": ("image/png", "image/jpeg", "image/gif", "image/webp"), "output": ()}
+
+
 def message_content(text, images=()):
-    """The content of a user message: the plain text, or, with `images`, its text block followed by one base64 image block each."""
+    """The content of a user message: the plain text, or, with `images`, its text block followed by one base64 image block each; a part
+    that is no image of a type `CLAUDE_MEDIA` declares raises `connection_error`."""
+    for image in images:
+        media_type = str(image.get("media_type") or "").strip().lower()
+        if part_kind(image) != "image" or media_type not in CLAUDE_MEDIA["input"]:
+            raise connection_error(f"{image.get('name') or 'a part'}: {media_type or 'an unknown type'} is not taken by Claude Code -- "
+                                   f"it takes {', '.join(CLAUDE_MEDIA['input'])}")
     if not images:
         return text
     return [{"type": "text", "text": text},
-            *({"type": "image", "source": {"type": "base64", "media_type": image["media_type"], "data": image["data"]}} for image in images)]
+            *({"type": "image", "source": {"type": "base64", "media_type": image["media_type"].strip().lower(), "data": image["data"]}} for image in images)]
 
 
 class wire_chunks:
@@ -1259,7 +1325,8 @@ class claude_code_connector:
 
     def settings(self):
         return {"label": self.label, "library": self.library_delivery,
-                "models": [{"id": model, "name": model.removeprefix("claude-"), "efforts": list(self.model_efforts.get(model, ()))} for model in self.models],
+                "models": [{"id": model, "name": model.removeprefix("claude-"), "efforts": list(self.model_efforts.get(model, ())),
+                            "media": {kind: list(types) for kind, types in CLAUDE_MEDIA.items()}} for model in self.models],
                 "efforts": list(self.efforts), "default": {"model": self.default_model, "effort": self.default_effort},
                 "modes": [{"id": mode, "label": label, "hint": hint, "default": default, "advanced": advanced}
                           for mode, (label, hint, default, advanced, _, _) in self.modes.items()]}

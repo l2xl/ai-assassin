@@ -1033,12 +1033,12 @@ def test_the_reply_line_waits_under_every_item_outside_the_tab_order_with_its_hi
     hint = f"getComputedStyle({LEAF_BLOCK}.querySelector('.chat-input'), '::placeholder').color"
     assert page.eval(hint) == "rgba(0, 0, 0, 0)"  # the hint is there for the hover, invisible at rest
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-input').focus()")
-    assert page.eval(rest) == [[True, REST_HINT, -1, 0], [True, OPEN_HINT, 0, 9]]  # send and hide, one of them shown, setup, four permissions, the advanced list, the behaviour
+    assert page.eval(rest) == [[True, REST_HINT, -1, 0], [True, OPEN_HINT, 0, 10]]  # send and hide, one of them shown, setup, four permissions, the advanced list, the behaviour, the attach mark
     page.wait(f"{hint} === {json.dumps(css_color(page, '--dim'))}")
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")
     assert page.eval(rest) == [[True, REST_HINT, -1, 0], [True, REST_HINT, -1, 0]]
     edit_leaf(page, "It shall leaf, edited.")
-    assert page.eval(rest)[1] == [True, OPEN_HINT, 0, 9]  # the save mark joins the strip while editing
+    assert page.eval(rest)[1] == [True, OPEN_HINT, 0, 10]  # the save mark joins the strip while editing, the send pill leaving
 
 
 @pytest.mark.syngate("AI_CHAT-REPLY-HINT")

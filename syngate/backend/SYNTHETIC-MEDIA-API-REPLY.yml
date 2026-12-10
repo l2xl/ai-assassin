@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-MEDIA-API]
+order: 20
+test: ~
+---
+API audio reply
+of a model declaring an audio output type is asked for with `modalities: ["text", "audio"]` and the connection's `audio` setting, the audio the stream returns reported as a `media` step of the turn holding it as one part, and its transcript the reply's text where the answer holds no content; a model declaring no output type is asked for text alone.

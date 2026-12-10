@@ -9,7 +9,7 @@ import pytest
 
 import assassin_ui
 import synthetic
-from ai_scratcher import filelib
+from ai_scratcher import filelib, medialib
 from test_assassin_ui import app, server  # noqa: F401 -- the server fixtures of the page tests
 from test_assassin_ui_api import Scripted, calls, turn
 
@@ -76,7 +76,8 @@ def test_list_and_read_calls_of_a_turn_are_always_allowed_and_come_back_as_the_n
     assert (outcome["reply"], outcome.get("applied", [])) == ("Read.", [])  # a read is no change the chat reports
     outcome = turn(base, app, "ROOT", "Read the key.", modes=[])
     assert outcome["applied"] == [f"- read {assassin_ui.SETTINGS_FILE} refused: {assassin_ui.SETTINGS_FILE} is not readable"] and "s3cret" not in str(scripted.heard)
-    assert set(assassin_ui.UNREADABLE) == {assassin_ui.SETTINGS_FILE, assassin_ui.CHATS_FILE, assassin_ui.LEGACY_CHATS_FILE, assassin_ui.wirelog.WIRE_DIR}
+    assert set(assassin_ui.UNREADABLE) == {assassin_ui.SETTINGS_FILE, assassin_ui.CHATS_FILE, assassin_ui.LEGACY_CHATS_FILE, assassin_ui.wirelog.WIRE_DIR,
+                                           medialib.MEDIA_DIR}  # the stored chats and parts, the wire log and the settings stay out of reach
     app.root.joinpath(assassin_ui.CHATS_FILE).write_text("{}")
     with pytest.raises(assassin_ui.ApiError, match="is not readable"):  # the stored chats hold what a chat was told to forget
         app._file({"tool": "read", "path": assassin_ui.CHATS_FILE})

@@ -1,0 +1,6 @@
+---
+parents: [SYNTHETIC-MEDIA-API]
+test: ~
+---
+Declared API model media
+is reported with every model in the connection's settings as `media: {input, output}` — the model entry's own declaration, else the connection's, else the input types `image/png`, `image/jpeg`, `image/gif` and `image/webp` and no output type — and a model declaring a video input type or an image or video output type fails its dispatch as a settings problem of the connection, before any request.

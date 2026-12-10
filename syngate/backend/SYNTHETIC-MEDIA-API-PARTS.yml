@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-MEDIA-API]
+order: 10
+test: ~
+---
+API content parts
+carry the input parts of a turn's user message by their kind, each from its bytes as given: an image as `image_url`, a document as `file` and a `wav` or `mp3` audio as `input_audio`; a part no content part carries — a video, another audio type, a type of no kind — fails the dispatch as a connection error naming it, before any request.

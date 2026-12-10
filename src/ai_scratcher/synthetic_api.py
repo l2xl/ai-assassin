@@ -13,6 +13,7 @@ REST, `GET /api/synthetic/…`, each stamped with the synthetic `version`:
     services                   the model services' state and alert (`services_state`)
     wire/<UID>/<n>?after=<n>   {entries, last}: the session's wire log entries numbered past `after`, read at once -- `<UID>/legacy` too
     wire/blob/<sha256>         {blob, json} or {blob, text}: a payload blob by its digest, as JSON where it parses as JSON
+    media/<sha256>             a message part's bytes by digest under its media type, from the media store -- served by the server itself, not as JSON
 
 Subscriptions: `{}` gets the `chat` events of every session, `{"session": <address>}` the `chat`, `step` and `wire` events of that session;
 either gets the `services` events. Every event but `services` carries the `session` address it is of.
@@ -27,9 +28,11 @@ either gets the `services` events. Every event but `services` carries the `sessi
 A subscription's snapshot event holds {chats, live, services} for `{}`, {chat: the session whole or null, wire: its last entry number} for a session.
 
 Commands -- a session is named by `session`, its address, or by `uid`, the item whose live session it is:
-    send            {session|uid, text[, interrupt][, retry][, statement][, fresh][, name][, connector, model, effort, modes, recommendations]}
+    send            {session|uid, text[, media][, interrupt][, retry][, statement][, fresh][, name][, connector, model, effort, modes, recommendations]}
                     -> {session, turn} a turn started | {session, delivered: turn} written into the running round | {session, queued: n};
-                    `name` begins an off-context session of that agent from the session -> {session, turn, from}
+                    `name` begins an off-context session of that agent from the session -> {session, turn, from}; `media` names the
+                    message's files by upload handle, [{handle, media_type, name}, …], each kept in the media store under the type told,
+                    else the one its name's suffix tells
     stop            {turn[, send]} -> {ok[, unqueued: [text, …]]}: the queue withdrawn, or with `send` sent as the next turn
     release         {turn, answer} -> {ok}
     withdraw        {session|uid, index} -> {withdrawn: text}
@@ -45,10 +48,11 @@ Commands -- a session is named by `session`, its address, or by `uid`, the item 
     services-retry  {} -> {} at once, the check's outcome a `services` event"""
 
 import json
+import mimetypes
 import sys
 import threading
 
-from . import pruning
+from . import medialib, pruning
 from .backend_api import ApiError
 
 NAME = "synthetic"
@@ -129,13 +133,33 @@ def _setup_keys():
     return assassin_ui.SETUP_KEYS
 
 
+def _media(context, message):
+    """The references of the parts the `send` command names by upload handle -- `media: [{handle, media_type, name}, …]` --, each taken from
+    the uploads and kept in the media store under the media type told, else the one its name's suffix tells."""
+    named = message.get("media") or []
+    if not isinstance(named, list) or not all(isinstance(entry, dict) and isinstance(entry.get("handle"), str) for entry in named):
+        raise ApiError(400, "'media' names the message's files by upload handle: [{handle, media_type, name}, …]")
+    refs = []
+    for entry in named:
+        name = entry["name"] if isinstance(entry.get("name"), str) and entry["name"].strip() else None
+        told = entry.get("media_type") if isinstance(entry.get("media_type"), str) and entry["media_type"].strip() else None
+        data = context.app.hub.take_upload(entry["handle"])
+        try:
+            refs.append(context.app.media.put(data, told or mimetypes.guess_type(name or "")[0], name))
+        except medialib.media_error as err:
+            raise ApiError(400, f"{name or 'a file'}: {err}") from None
+    return refs
+
+
 def _send(context, message):
-    """`send`: `start_turn` with the message -- queued while a turn runs, `interrupt` stopping it -- answered with where it went."""
+    """`send`: `start_turn` with the message and the parts it names by upload handle -- queued while a turn runs, `interrupt` stopping it --
+    answered with where it went."""
     if not isinstance(message.get("text"), str):
         raise ApiError(400, "'text' is the message")
     _named(message)
     data = {key: message[key] for key in ("session", "uid", "text", "interrupt", "retry", "statement", "fresh", "name", *_setup_keys()) if key in message}
-    started = context.app.start_turn({**data, "queue": True})
+    media = _media(context, message)
+    started = context.app.start_turn({**data, **({"media": media} if media else {}), "queue": True})
     chat = started.get("chat") or {}
     return {"session": started.get("session") or chat.get("address"),
             **{key: started[key] for key in ("turn", "delivered", "queued", "withdrawn", "from") if key in started}}

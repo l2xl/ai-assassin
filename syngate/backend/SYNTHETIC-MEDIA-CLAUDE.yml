@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-MEDIA]
+order: 10
+test: ~
+---
+Claude Code media
+is what the Claude Code connector takes: its settings declare for every model the input types `image/png`, `image/jpeg`, `image/gif` and `image/webp` and no output type, each such part going as a base64 image block of the stream-json user message, and a part of any other type failing the dispatch as a connection error.

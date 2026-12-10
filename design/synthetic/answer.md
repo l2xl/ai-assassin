@@ -8,6 +8,8 @@ them, a connection only carries them.
   (`synthetic.answer_schema`, built from the tool definitions of the prompt library), `text` and
   `calls` not exclusive: an answer carrying calls is read as calls whatever its kind, and an empty
   list is no call — the schema admits it, since a model refused `calls: []` would add a call to pass.
+  A `kind: calls` answer with no `calls` field reads as the empty list: refused back to the model, not
+  ended on as a text reply with the work it announced never done.
 - **Reply.** The `text` of a `kind: text` answer. It ends the turn and there is one per turn: what
   the chat shows last, what a delegating turn receives as its subagent's report, what the history
   of a new session keeps.

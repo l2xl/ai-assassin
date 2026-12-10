@@ -27,6 +27,10 @@ import wirelog
 from test_assassin_ui import app, call, server  # noqa: F401 -- the server fixtures of the page tests
 
 
+# The media a model declaring none reports: the image types as input, no output.
+IMAGE_MEDIA = {"input": ["image/png", "image/jpeg", "image/gif", "image/webp"], "output": []}
+
+
 def chunk(content=None, reasoning=None, usage=None):
     """One `data:` payload of the stream: a delta of content and/or reasoning, or the closing usage chunk."""
     delta = {**({"content": content} if content is not None else {}), **({"reasoning_content": reasoning} if reasoning is not None else {})}
@@ -145,10 +149,11 @@ def test_the_connections_section_of_the_server_settings_sets_up_each_connection_
                                  "models": ["gpt-5.5", {"id": "glm-5.3", "name": "GLM 5.3", "efforts": []}, {"id": "kimi-k3", "efforts": ["high"]}]},
                          "local": {"base_url": fake.url, "api_key_env": "TEST_API_KEY", "efforts": ["low"], "models": ["qwen"]}})
     connectors = offered(base, app)
-    assert connectors["mix"]["models"] == [{"id": "gpt-5.5", "name": "gpt-5.5", "efforts": ["low", "medium", "high"]},
-                                           {"id": "glm-5.3", "name": "GLM 5.3", "efforts": []}, {"id": "kimi-k3", "name": "kimi-k3", "efforts": ["high"]}]
+    assert connectors["mix"]["models"] == [{"id": "gpt-5.5", "name": "gpt-5.5", "efforts": ["low", "medium", "high"], "media": IMAGE_MEDIA},
+                                           {"id": "glm-5.3", "name": "GLM 5.3", "efforts": [], "media": IMAGE_MEDIA},
+                                           {"id": "kimi-k3", "name": "kimi-k3", "efforts": ["high"], "media": IMAGE_MEDIA}]
     assert connectors["mix"]["default"] == {"model": "glm-5.3", "effort": None} and connectors["mix"]["label"] == "MixRoute"
-    assert connectors["local"]["models"] == [{"id": "qwen", "name": "qwen", "efforts": ["low"]}] and connectors["local"]["label"] == "local"
+    assert connectors["local"]["models"] == [{"id": "qwen", "name": "qwen", "efforts": ["low"], "media": IMAGE_MEDIA}] and connectors["local"]["label"] == "local"
     assert connectors["local"]["default"] == {"model": "qwen", "effort": "low"}
     app.connectors["mix"].dispatch("seed", "Hi.", model="gpt-5.5")
     assert fake.requests[-1]["authorization"] == "Bearer sk-file" and fake.requests[-1]["path"] == "/v1/chat/completions"
@@ -329,8 +334,8 @@ def test_the_query_setting_offers_the_servers_model_listing_with_its_load_states
     fake.listing = {"object": "list", "data": [{"id": "Qwen-A", "object": "model", "status": {"value": "loaded"}},
                                                {"id": "Qwen-B", "object": "model", "status": {"value": "unloaded", "args": []}}]}
     settings = connector.settings()
-    assert settings["models"] == [{"id": "Qwen-A", "name": "Qwen-A", "efforts": ["low", "medium", "high"], "state": "loaded"},
-                                  {"id": "Qwen-B", "name": "Qwen-B", "efforts": ["low", "medium", "high"], "state": "unloaded"}]
+    assert settings["models"] == [{"id": "Qwen-A", "name": "Qwen-A", "efforts": ["low", "medium", "high"], "state": "loaded", "media": IMAGE_MEDIA},
+                                  {"id": "Qwen-B", "name": "Qwen-B", "efforts": ["low", "medium", "high"], "state": "unloaded", "media": IMAGE_MEDIA}]
     assert settings["default"] == {"model": "Qwen-A", "effort": "medium"} and connector.available()
     listed = [request for request in fake.requests if request["method"] == "GET"]
     assert listed[-1]["path"] == "/v1/models" and listed[-1]["authorization"] == "Bearer sk-test"
@@ -341,7 +346,26 @@ def test_the_query_setting_offers_the_servers_model_listing_with_its_load_states
     assert gone.settings()["models"] == [] and not gone.available()
     fake.listing = {"data": [{"id": "gpt-5.5", "object": "model", "owned_by": "openai"}]}
     plain = api_connection.api_connection("plain", config=lambda: {"base_url": fake.url, "models": "query"})
-    assert plain.settings()["models"] == [{"id": "gpt-5.5", "name": "gpt-5.5", "efforts": []}]
+    assert plain.settings()["models"] == [{"id": "gpt-5.5", "name": "gpt-5.5", "efforts": [], "media": IMAGE_MEDIA}]
+
+
+@pytest.mark.syngate("OPEN-AI-API-QUERY-KEPT")
+def test_a_failing_listing_keeps_offering_the_last_one_and_asks_again_at_the_next_call(connection, monkeypatch):
+    fake, connector, entry = connection
+    entry.update(models="query")
+    fake.listing = {"data": [{"id": "gpt-6.2-sol", "object": "model", "owned_by": "openai"}]}
+    assert connector.models == ("gpt-6.2-sol",)
+    monkeypatch.setattr(api_connection, "LISTING_TTL", 0.0)  # every call asks the server
+    fake.listing = None  # the listing now fails
+    asked = len([request for request in fake.requests if request["method"] == "GET"])
+    assert connector.models == ("gpt-6.2-sol",) and connector.available()  # the model a turn chose stays known
+    assert connector.models == ("gpt-6.2-sol",)
+    assert len([request for request in fake.requests if request["method"] == "GET"]) == asked + 3  # the failure is not kept: each of the three calls asked again
+    fake.listing = {"data": [{"id": "gpt-6.2-astra", "object": "model"}]}
+    assert connector.models == ("gpt-6.2-astra",)  # a listing given replaces the kept one
+    fresh = api_connection.api_connection("fresh", config=lambda: {"base_url": fake.url, "models": "query"})
+    fake.listing = None
+    assert fresh.models == () and not fresh.available()  # no listing given yet: no model
 
 
 @pytest.mark.syngate("AI_CONNECTION-MODEL-STRENGTHS")
@@ -350,7 +374,8 @@ def test_the_settings_report_the_strengths_line_of_each_model_configured_with_on
     entry["models"] = ["gpt-5.5", {"id": "deep", "name": "Deep", "strengths": "  hard design,\n long refactors  "}, {"id": "blank", "strengths": " "},
                        {"id": "odd", "strengths": 7}]
     models = {model["id"]: model for model in connector.settings()["models"]}
-    assert models["deep"] == {"id": "deep", "name": "Deep", "efforts": ["low", "medium", "high"], "strengths": "hard design, long refactors"}
+    assert models["deep"] == {"id": "deep", "name": "Deep", "efforts": ["low", "medium", "high"], "strengths": "hard design, long refactors",
+                              "media": IMAGE_MEDIA}
     assert all("strengths" not in models[model] for model in ("gpt-5.5", "blank", "odd"))
     fake.listing = {"data": [{"id": "Qwen-A"}]}
     entry["models"] = "query"
@@ -665,7 +690,7 @@ def test_an_http_error_a_stream_error_and_a_missing_key_fail_as_connection_error
 def test_a_model_listed_with_its_own_key_goes_with_that_key_and_the_page_never_sees_it(connection):
     fake, connector, entry = connection
     entry["models"] = [{"id": "auto", "efforts": [], "api_key": "sk-route"}, "gpt-5.5", {"id": "fallback", "api_key": ""}]
-    assert connector.settings()["models"][0] == {"id": "auto", "name": "auto", "efforts": []}
+    assert connector.settings()["models"][0] == {"id": "auto", "name": "auto", "efforts": [], "media": IMAGE_MEDIA}
     assert "sk-route" not in json.dumps(connector.settings())
     connector.dispatch("seed", "Hi.", model="auto", effort="high")
     assert fake.requests[-1]["authorization"] == "Bearer sk-route" and fake.requests[-1]["body"]["model"] == "auto"
@@ -683,14 +708,14 @@ def test_the_settings_report_the_family_and_tier_a_configured_model_declares_and
                        {"id": "alone", "family": "gpt"}, {"id": "flag", "family": "gpt", "tier": True}, {"id": "orphan", "tier": 2},
                        {"id": "bad", "family": 7, "tier": "high"}, {"id": "plain"}, "bare"]
     models = {model["id"]: model for model in connector.settings()["models"]}
-    assert models["big"] == {"id": "big", "name": "big", "efforts": ["low", "medium", "high"], "family": "deepseek", "tier": 3}
+    assert models["big"] == {"id": "big", "name": "big", "efforts": ["low", "medium", "high"], "family": "deepseek", "tier": 3, "media": IMAGE_MEDIA}
     assert (models["small"]["family"], models["small"]["tier"]) == ("deepseek", 1.5) and models["big"]["tier"] > models["small"]["tier"]
     assert models["alone"]["family"] == "gpt" and "tier" not in models["alone"] and "tier" not in models["flag"]  # a tier is a number, not a flag
     for none in ("orphan", "bad", "plain", "bare"):
         assert "family" not in models[none] and "tier" not in models[none]  # a tier is placed within a family, so none without one
     entry.update(models="query")
     fake.listing = {"data": [{"id": "Qwen-A", "object": "model"}]}
-    assert connector.settings()["models"] == [{"id": "Qwen-A", "name": "Qwen-A", "efforts": []}]
+    assert connector.settings()["models"] == [{"id": "Qwen-A", "name": "Qwen-A", "efforts": [], "media": IMAGE_MEDIA}]
 
 
 @pytest.mark.syngate("OPEN-AI-API-PREAMBLE")

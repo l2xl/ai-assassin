@@ -4,8 +4,10 @@ A turn is one streamed `POST <base_url>/chat/completions` request per round of t
 
 - **Messages.** The seed context is the `system` message, at the head of every request, so the
   current statements are always the ones sent. The session's earlier messages follow, then the
-  user's text as the last `user` message. With images (a WebSurf screenshot) that message's content
-  is the text part followed by one `image_url` part each, its URL a `data:` URL of the base64 data.
+  user's text as the last `user` message. With media parts — the user's attachments or a WebSurf
+  screenshot — that message's content is the text part followed by one content part each, of the
+  part's kind as the media design names it (`image_url`, `file`, `input_audio`), its data a `data:`
+  URL or the base64 bytes; a part the model's declared `media` does not take never reaches the request.
 - **Effort.** The chosen effort goes as `reasoning_effort` only when the model lists it, so a model
   without efforts is never sent one.
 - **Library.** The connection declares `text` library delivery: the default prompt with the skills

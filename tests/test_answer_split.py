@@ -102,11 +102,16 @@ def test_an_empty_call_list_is_admitted_by_the_schema_ends_a_text_answer_and_ref
     query = {"tool": "query", "uid": "@"}
     assert synthetic.parse_reply({"kind": "text", "text": "Done.", "calls": []}) == ("chat", "Done.")  # an empty list is no call
     assert synthetic.parse_reply({"kind": "calls", "calls": [query]}) == ("calls", [query])
-    with pytest.raises(synthetic.protocol_error, match="non-empty"):
-        synthetic.parse_reply({"kind": "calls", "calls": []})
+    for none in ({"kind": "calls", "calls": []}, {"kind": "calls", "text": "Reading the items first."}):  # a missing list is the empty one
+        with pytest.raises(synthetic.protocol_error, match="non-empty"):
+            synthetic.parse_reply(none)
     for text in (True, False):
         assert "minItems" not in synthetic.answer_schema(synthetic.LIBRARY, text=text)["properties"]["calls"]  # `calls: []` passes the schema
     app.connectors = {"echo": (scripted := Scripted({"kind": "calls", "calls": []}, {"kind": "text", "text": "Done.", "calls": []}))}
     outcome = turn(base, app, "ROOT", "Show the status.")
     assert outcome["reply"] == "Done." and len(outcome["applied"]) == 1 and "non-empty" in outcome["applied"][0]
     assert len(scripted.heard) == 2 and scripted.heard[1]["text"].startswith("Your last answer was refused")  # the empty text answer ended the turn
+    app.connectors = {"echo": (scripted := Scripted({"kind": "calls", "text": "Reading the items first."}, {"kind": "text", "text": "Done."}))}
+    outcome = turn(base, app, "ROOT", "Show the status.")
+    assert outcome["reply"] == "Done." and len(outcome["applied"]) == 1 and "non-empty" in outcome["applied"][0]  # not ended on the announcement
+    assert len(scripted.heard) == 2 and scripted.heard[1]["text"].startswith("Your last answer was refused")

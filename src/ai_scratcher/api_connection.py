@@ -5,6 +5,7 @@
 """The OpenAI-compatible API connections of the server settings' `connections` section -- MixRoute, a self-hosted llama.cpp server,
 as many side by side as configured (`design/connections/open_ai_api.md`)."""
 
+import base64
 import http.client
 import json
 import os
@@ -32,7 +33,7 @@ LOAD_RETRIES = 2
 TIMEOUT = 600
 # Seconds a queried model listing is kept, and the most a listing request may take: the page asks for it at every poll.
 LISTING_TTL = 5.0
-LISTING_TIMEOUT = 5
+LISTING_TIMEOUT = 8  # a gateway under load answers its listing in 1.5 to 3 s idle and well past 5 s while it serves a long request
 # The load states of a llama.cpp router in which a model needs no load request.
 RUNNING_STATES = ("loaded", "loading", "sleeping")
 # The owner a llama.cpp server names for its models in its listing.
@@ -52,6 +53,14 @@ CHUNK_EVERY = 0.25
 JSON_TYPES = {str: "string", bool: "boolean", int: "integer", float: "number"}
 SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 JSON_FENCE_RE = re.compile(r"\A```[a-z]*[ \t]*\n(.*)\n[ \t]*```\Z", re.DOTALL)
+# The media a model takes and answers with where neither its entry nor the connection declares `media`: the image types, no output.
+DEFAULT_MEDIA = {"input": ("image/png", "image/jpeg", "image/gif", "image/webp"), "output": ()}
+# The `format` an `input_audio` part names for the audio types it carries; another audio type has none.
+AUDIO_FORMATS = {"audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav", "audio/mpeg": "mp3", "audio/mp3": "mp3"}
+# The audio setting a request asking for audio goes with where the connection's `audio` names none, and the media type of each format the
+# answer's audio may come in.
+AUDIO_SETTING = {"voice": "alloy", "format": "wav"}
+AUDIO_TYPES = {"wav": "audio/wav", "mp3": "audio/mpeg", "flac": "audio/flac", "opus": "audio/opus", "aac": "audio/aac", "pcm16": "audio/pcm"}
 
 
 class load_refused(connection_error):
@@ -162,11 +171,44 @@ def default_sessions_dir(name):
 
 
 def openai_content(text, images=()):
-    """The content of an OpenAI-style user message: the plain text, or, with `images`, its text part followed by one `data:` URL image part each."""
+    """The content of an OpenAI-style user message: the plain text, or, with media parts -- `images` --, its text part followed by the content part of each."""
     if not images:
         return text
-    return [{"type": "text", "text": text},
-            *({"type": "image_url", "image_url": {"url": f"data:{image['media_type']};base64,{image['data']}"}} for image in images)]
+    return [{"type": "text", "text": text}, *(content_part(part) for part in images)]
+
+
+def content_part(part):
+    """The chat completions content part carrying a media part by its kind, its bytes as given; a part none carries raises `connection_error`."""
+    kind, media_type, name = synthetic.part_kind(part), str(part.get("media_type") or "").strip().lower(), part.get("name")
+    if kind == "image":
+        return {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{part['data']}"}}
+    if kind == "document":
+        return {"type": "file", "file": {"filename": name or "document.pdf", "file_data": f"data:{media_type};base64,{part['data']}"}}
+    if kind == "audio" and media_type in AUDIO_FORMATS:
+        return {"type": "input_audio", "input_audio": {"data": part["data"], "format": AUDIO_FORMATS[media_type]}}
+    raise connection_error(f"{name or 'a part'}: no chat completions content part carries {media_type or 'a part of no media type'}")
+
+
+def declared_media(value, fallback=None):
+    """{input, output} a `media` declaration gives, each the tuple of the types it lists; one it lacks or that is no list is the `fallback`'s
+    (`DEFAULT_MEDIA`)."""
+    fallback, value = fallback or DEFAULT_MEDIA, value if isinstance(value, dict) else {}
+    return {field: tuple(entry.strip().lower() for entry in value[field] if isinstance(entry, str) and entry.strip())
+            if isinstance(value.get(field), list) else tuple(fallback[field]) for field in ("input", "output")}
+
+
+def media_problem(media):
+    """The declared type no request carries -- a video input type, an image or video output type --; None where there is none."""
+    return next((entry for field, kinds in (("input", ("video",)), ("output", ("image", "video"))) for entry in media[field]
+                 if synthetic.media_kind(entry) in kinds), None)
+
+
+def joined_audio(pieces):
+    """The base64 of the audio whose pieces, each in base64, a stream returned; `connection_error` for a piece that is no base64."""
+    try:
+        return base64.b64encode(b"".join(base64.b64decode(piece, validate=True) for piece in pieces)).decode()
+    except ValueError:
+        raise connection_error("the answer's audio is no base64") from None
 
 
 def json_answer(content):
@@ -260,28 +302,29 @@ class api_connection:
         return label if isinstance(label, str) and label.strip() else self.name
 
     def setup(self):
-        """(settings entry, {model id: {name, efforts, key, state, strengths}}) as the settings read now give them, a `query` entry's models listed by
-        its server, each with the `budgets` of its efforts."""
+        """(settings entry, {model id: {name, efforts, key, state, strengths, media}}) as the settings read now give them, a `query` entry's models listed by
+        its server, each with the `budgets` of its efforts; a model's `media` is its entry's declaration, else the connection's, else `DEFAULT_MEDIA`."""
         config = self.read_config()
         efforts = config.get("efforts")
         efforts = tuple(effort for effort in efforts if isinstance(effort, str)) if isinstance(efforts, list) else EFFORTS
+        media = declared_media(config.get("media"))
         listed = config.get("models")
         if listed == "query":
-            return config, self.queried(config)
+            return config, {model: {**spec, "media": media} for model, spec in self.queried(config).items()}
         models = {}
         for entry in listed if isinstance(listed, list) else ():
             if isinstance(entry, str) and entry:
-                models[entry] = {"name": entry, "efforts": efforts, "key": None, "state": None}
+                models[entry] = {"name": entry, "efforts": efforts, "key": None, "state": None, "media": media}
             elif isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]:
                 own = entry.get("efforts")
                 models[entry["id"]] = {"name": str(entry.get("name") or entry["id"]), "key": entry.get("api_key"), "state": None, "strengths": strengths_line(entry.get("strengths")),
                                        "efforts": tuple(effort for effort in own if isinstance(effort, str)) if isinstance(own, list) else efforts,
-                                       **declared_place(entry)}
+                                       "media": declared_media(entry.get("media"), media), **declared_place(entry)}
         return config, models
 
     def queried(self, config):
         """{model id: spec} of the server's `GET <base_url>/models`, each with the load state it reports and the efforts, with their budgets,
-        `queried_budgets` offers it, derived from the settings at every call; a listing that fails offers no model."""
+        `queried_budgets` offers it, derived from the settings at every call; a listing that fails offers the last one read, else no model."""
         states, local = self.listed(config)
         budgets = self.queried_budgets(config, local)
         return {model: {"name": model, "efforts": tuple(budgets), "budgets": dict(budgets), "key": None, "state": state} for model, state in states.items()}
@@ -297,7 +340,8 @@ class api_connection:
 
     def listed(self, config):
         """({model id: load state or None}, whether the server is a llama.cpp one -- it reports a load state or names `llamacpp` the owner of a
-        model) of the server's `GET <base_url>/models`; kept `LISTING_TTL` seconds, a listing that fails being an empty one."""
+        model) of the server's `GET <base_url>/models`; kept `LISTING_TTL` seconds. A listing that fails keeps offering the last one
+        read for the same base URL, key and CA, unkept so that the next call asks again; with none it is an empty one, kept like any."""
         key = self.api_key(config)
         stamp = (self.base_url(config), key, json.dumps(config.get("ca")))
         with self._lock:
@@ -309,14 +353,16 @@ class api_connection:
             request = urllib.request.Request(stamp[0] + "/models", headers={"Accept": "application/json", **self.auth(key)})
             try:
                 with self.open(request, LISTING_TIMEOUT, config) as response:
-                    listing = json.loads(response.read())
-                for entry in listing.get("data") or () if isinstance(listing, dict) else ():
+                    body = json.loads(response.read())
+                for entry in body.get("data") or () if isinstance(body, dict) else ():
                     if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]:
                         status = entry.get("status")
                         state = status.get("value") if isinstance(status, dict) and isinstance(status.get("value"), str) else None
                         states[entry["id"]] = state
                         local = local or state is not None or entry.get("owned_by") == LOCAL_OWNER
             except (OSError, ValueError, connection_error):
+                if kept == stamp and listing[0]:
+                    return listing
                 states, local = {}, False
         with self._lock:
             self._listing = (stamp, time.monotonic(), (states, local))
@@ -389,7 +435,7 @@ class api_connection:
         effort = config.get("default_effort") if config.get("default_effort") in efforts else "medium" if "medium" in efforts else next(iter(efforts), None)
         return {"label": self.label_of(config), "library": self.library_delivery,
                 "models": [{"id": model_id, "name": spec["name"], "efforts": list(spec["efforts"]), **{field: spec[field] for field in ("family", "tier") if field in spec}, **({"state": spec["state"]} if spec["state"] else {}),
-                 **({"strengths": spec["strengths"]} if spec.get("strengths") else {})}
+                 **({"strengths": spec["strengths"]} if spec.get("strengths") else {}), "media": {field: list(types) for field, types in spec["media"].items()}}
                            for model_id, spec in models.items()],
                 "efforts": list(self.efforts), "default": {"model": model, "effort": effort}, "modes": [dict(mode) for mode in self.modes.values()]}
 
@@ -536,9 +582,10 @@ class api_connection:
         except (OSError, ValueError) as err:
             lines.put(connection_error(f"{label} is unreachable: {getattr(err, 'reason', None) or err}"))
 
-    def stream(self, config, key, body, timeout, halted, on_step, started, note=None):
+    def stream(self, config, key, body, timeout, halted, on_step, started, note=None, heard=None):
         """(content, finish reason, usage) of one streamed request, its reasoning announced as a growing step and the prompt progress a
         llama.cpp router reports as a growing prompt step; a stop fails it at once, the connection shut down even before an answer began.
+        The pieces of the audio the answer streams, and of its transcript, go into the `data` and `transcript` lists of `heard` when given.
         The wire log records the request -- its body as sent, its headers and the `note` of its response format and attempt --, the `data:`
         lines as received in chunks, and its response or, for a refusal, its status and body, then the failure."""
         url, origin = self.base_url(config) + "/chat/completions", f"connection {self.name}"
@@ -604,6 +651,11 @@ class api_connection:
                             on_step(reasoning)
                     if isinstance(delta.get("content"), str):
                         content.append(delta["content"])
+                    audio = delta.get("audio")
+                    if heard is not None and isinstance(audio, dict):
+                        for field in ("data", "transcript"):
+                            if isinstance(audio.get(field), str) and audio[field]:
+                                heard.setdefault(field, []).append(audio[field])
         except connection_error as err:
             flush()
             if getattr(err, "status", None) is not None:
@@ -641,6 +693,9 @@ class api_connection:
                 env = config.get("api_key_env")
                 raise connection_error(f"{label} has no API key: set `connections.{self.name}.api_key` in the server settings"
                                        + (f" or the environment variable {env}" if isinstance(env, str) and env else ""))
+            media = (models.get(model) or {}).get("media") or declared_media(config.get("media"))
+            if bad := media_problem(media):
+                raise connection_error(f"{label} declares {bad} for {model}, which no request carries: a settings problem -- mend the `media` of `connections.{self.name}`")
             if halted():
                 raise connection_error("turn stopped")
             history = self.read_session(session) if session else []
@@ -656,6 +711,11 @@ class api_connection:
             if any(spec["state"] for spec in models.values()):
                 # a llama.cpp router reads a long prompt silently: its progress keeps the request alive and shows on the page
                 body["return_progress"] = True
+            heard = {} if any(synthetic.media_kind(entry) == "audio" for entry in media["output"]) else None
+            if heard is not None:
+                setting = config.get("audio") if isinstance(config.get("audio"), dict) else {}
+                body["modalities"] = ["text", "audio"]
+                body["audio"] = {**AUDIO_SETTING, **{name: value for name, value in setting.items() if isinstance(value, str) and value}}
             schema = None
             if config.get("structured", True) is not False:
                 library = synthetic.read_library(library)
@@ -677,7 +737,7 @@ class api_connection:
                     for attempt in range(retries + 1):
                         try:
                             reply, finish, usage = self.stream(config, key, body, timeout, halted, on_step, started,
-                                                               {"format": FORMATS[form] or "none", "attempt": attempt})
+                                                               {"format": FORMATS[form] or "none", "attempt": attempt}, heard)
                             break
                         except load_refused:
                             if attempt == retries or halted():
@@ -693,6 +753,12 @@ class api_connection:
                 self.formats[model] = form
         finally:
             self.halted.discard(ident)
+        if heard and heard.get("data"):
+            spoken = body["audio"]["format"]
+            on_step({"kind": "media", "parts": [{"media_type": AUDIO_TYPES.get(spoken, f"audio/{spoken}"), "data": joined_audio(heard["data"]), "name": f"reply.{spoken}"}],
+                     "at": round(time.monotonic() - started, 2)})
+        if heard and heard.get("transcript") and not reply.strip():
+            reply = "".join(heard["transcript"])
         on_step({"kind": "usage", "seconds": round(time.monotonic() - started, 2), "cost_usd": None,
                  "input_tokens": (usage or {}).get("prompt_tokens"), "output_tokens": (usage or {}).get("completion_tokens"),
                  "at": round(time.monotonic() - started, 2)})

@@ -29,7 +29,7 @@ skills: [call_tool, call_tool_structured, call_tool_text]
 - **The starting chat covers the lists.** An agent names no `modes` and never runs with less than
   its lists: what the chat that starts it must have, and what happens where it lacks it, is the
   cover of the run in [subagents.md](subagents.md).
-- **Connection and model** are not the prompt's: the settings give every agent a model locator — `agents` of the
+- **Connection and model** are not the prompt's: without an explicit setup on the agent call, the settings select the model locator — `agents` of the
   `orchestrator` section, a default and an entry by name — pointing to
   a model of any configured connection, so the same agent is served locally or by a provider.
 - **`examples`** are the phrasings the orchestrator's agent match shortlists the agent by; an agent without them is never matched from a message.

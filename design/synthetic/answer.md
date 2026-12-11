@@ -25,7 +25,11 @@ A malformed answer — invalid JSON, a call block cut off before its closing fen
 a missing field, calls written as native tool-use markup with no call block, a text answer carrying
 no text — is refused to the
 model itself as its next prompt, naming what is wrong, within the rounds of the turn; nothing of it
-is applied.
+is applied. Before executing the first call, the harness checks every call against the tool definitions offered for that round, including an off-context agent’s tool selection. An undeclared field or a value of the wrong shape refuses the whole batch. Once execution starts, a permission or project-state refusal stops the batch but leaves earlier results in place. A bare tool object or array, a broken answer object, and standalone native markup
+(including DSML) are format mistakes, not alternate ways to run a call. The model must send a
+fresh answer; the harness does not repair punctuation or infer arguments. Quoted examples stay
+text: only a top-level `syngate` block of a plain reply is a call block. A decoded text answer
+without calls is already the reply; its text is not parsed for another answer.
 
 ## Carriers
 

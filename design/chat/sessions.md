@@ -75,7 +75,10 @@ session's own item is refused, since the turn making it is the work.
 The call is answered with the session's address and its delegation report: `- agent AREA-010
 (session AREA-010/4): <report>`; a `background` one with `started in the background (session
 AREA-010/4)`. The calling session's log holds the agent step — its item, the session's address,
-the prompt and the report — as a link to the session, never a copy of its steps.
+the prompt and the report when available — as a link to the session, never a copy of its steps.
+While a foreground launch, explicit wait or follow-up awaits a child, the parent can take newer
+user input. The report resumes the current conversation once, after any request in flight, as a
+delegation result rather than user input. Background completion alone starts no parent request.
 
 Two more forms of the agent call address a session the calling session began, by its address —
 any other session is refused:

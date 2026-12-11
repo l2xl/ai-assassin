@@ -5,9 +5,10 @@ default: true
 delivery: text
 ---
 # Text answer
-Your answer is the content of your message: the object `{"kind": "text", "text": "…"}` for a reply, or `{"kind": "calls", "calls": [...], "text": "…"}` for calls, the `text` optional beside them. Where your connection does not take the message as that object, write it plain: the reply as it is, or the list of calls in a single fenced block tagged `syngate`, the prose around that block being the text said beside them:
-```syngate
-[{"tool": "query", "uid": "@"},
- {"tool": "skill", "name": "syngate"}]
-```
-Calls written as native tool-use markup are not run: the answer is refused.
+Write the answer as the content of your message, not as native tool-use markup.
+
+## Structured
+Write one JSON object. For a reply, use `kind: text` and put the reply in `text`. For calls, use `kind: calls` with the complete batch in `calls`; `text` is optional commentary beside the batch. Example:
+
+## Plain
+Write a reply as plain prose. For calls, put the entire JSON array in one fenced `syngate` block. Any prose outside the fence is optional commentary. Example:

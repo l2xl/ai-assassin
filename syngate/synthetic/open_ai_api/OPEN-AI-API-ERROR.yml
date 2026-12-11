@@ -5,4 +5,4 @@ test: b2fd76cc0414928ca64f2c152df617e09729b985ea60517e16cef3f61fcdc3b3
 review: 1db5f8795e1fe9f2f22daf24feae0f1537f9834432fabc423fd3a04bfb0c5898
 ---
 Error reporting
-fails a turn as a connection error naming the connection, the HTTP status and the API's message.
+fails HTTP refusals and error events with the connection, available HTTP status and a bounded, sanitized provider diagnostic including any code and message. A complete SSE event joins its data lines; an error after partial calls returns no answer, while an empty answer retains its own diagnostic.

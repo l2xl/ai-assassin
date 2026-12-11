@@ -5,7 +5,11 @@
 """A skill naming a delivery enters the system prompts of the connections of that library delivery alone: the answer written as the message
 content is told to text delivery, the structured answer through the answer tool to native delivery."""
 
+import json
+
 import pytest
+
+import api_connection
 
 import syngatelib
 import synthetic
@@ -63,15 +67,35 @@ def test_a_skill_naming_a_delivery_enters_only_the_prompts_of_connections_of_tha
 
 
 @pytest.mark.syngate("SYNTHETIC-SKILL-CALL-TEXT")
-def test_the_text_answer_skill_is_a_default_skill_of_text_delivery_stating_the_answer_object_or_the_plain_answer_with_its_fenced_block():
-    skill = synthetic.SKILLS["call_tool_text"]
-    assert skill.default and skill.delivery == "text" and skill.text.startswith("# Text answer\n")
-    for phrase in ("content of your message", '{"kind": "text", "text": "…"}', '{"kind": "calls", "calls": [...], "text": "…"}', "write it plain",
-                   "single fenced block tagged `syngate`", "```syngate\n[{\"tool\": \"query\", \"uid\": \"@\"}", "prose around that block", "tool-use markup"):
-        assert phrase in skill.text
-    assert "call_tool_block" not in synthetic.SKILLS and synthetic.ANSWER_TOOL not in skill.text
+def test_each_attempt_teaches_the_effective_carrier_and_examples_use_the_commit_agents_tools(tmp_path, monkeypatch):
     library = synthetic.read_library()
-    assert skill.text in synthetic.default_prompt(library) and skill.text not in synthetic.native_prompt(library)
+    agent = library['commit']
+    context = synthetic.agent_prompt(agent, library)
+    config = {'base_url': 'https://unused.invalid', 'models': ['m']}
+    conn = api_connection.api_connection('example', config=lambda: config, sessions_dir=tmp_path)
+    seen = []
+
+    def stream(config, key, body, *args):
+        prompt = body['messages'][0]['content'].split('# Text answer\n')[1].split('\n# ')[0]
+        if form := body.get('response_format'):
+            schema = form['json_schema']['schema']
+            assert 'optional commentary' in schema['properties']['text']['description']
+            assert '```syngate' not in prompt
+            example = api_connection.without_nulls(json.loads(next(line for line in prompt.splitlines() if line.startswith('{"kind": "calls"'))))
+            seen.append('structured')
+        else:
+            example = prompt[prompt.index('```syngate'):]
+            seen.append('plain')
+        assert synthetic.parse_reply(example, synthetic.agent_calls(agent, library)) == ('calls', [
+            {'tool': 'git', 'command': 'status'}, {'tool': 'git', 'command': 'diff'}])
+        if form:
+            raise api_connection.format_refused('unsupported')
+        return 'Done.', 'stop', {}
+
+    monkeypatch.setattr(conn, 'stream', stream)
+    for _ in range(2):
+        conn.dispatch(context, 'Commit.', model='m', agent=agent, library=library)
+    assert seen == ['structured', 'structured', 'plain', 'plain']
 
 
 @pytest.mark.syngate("SYNTHETIC-SKILL-CALL-STRUCTURED")

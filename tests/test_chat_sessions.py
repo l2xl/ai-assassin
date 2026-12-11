@@ -280,6 +280,44 @@ def test_an_agent_call_naming_a_session_it_began_tells_its_state_turn_count_and_
     with pytest.raises(synthetic.protocol_error, match="wait must be true or false"):
         synthetic.parse_reply(calls({**status, "wait": "yes"}))
 
+    child, parent = "LEAF-001/3", app.chats["ROOT/1"]
+    release, finish, second_open = threading.Event(), threading.Event(), threading.Event()
+    report = "The held child finished."
+
+    def held_child(text):
+        assert release.wait(30)
+        return {"kind": "text", "text": report}
+
+    def second_request(text):
+        second_open.set()
+        assert finish.wait(30)
+        return {"kind": "text", "text": "Second answer."}
+
+    echo = Keyed(("Explicit wait.", calls({"tool": "agent", "uid": "LEAF-001", "prompt": "Held child.", "background": True})),
+                 ("Held child.", held_child), ("started in the background", calls({"tool": "agent", "session": child, "wait": True})),
+                 ("First question.", {"kind": "text", "text": "First answer."}), ("Second question.", second_request),
+                 (report, {"kind": "text", "text": "Report received."}))
+    app.connectors = {"echo": echo}
+    data = {**SETUP, "session": parent.address, "modes": ["tree"]}
+    started = app.start_turn({**data, "text": "Explicit wait."})["turn"]
+    try:
+        until(lambda: any(s.get("session") == child and s.get("report") is None for s in app.turn_snapshot(started).get("steps", ())))
+        app.start_turn({**data, "queue": True, "text": "First question."})
+        until(lambda: "First answer." in texts(parent))
+        app.start_turn({**data, "queue": True, "text": "Second question."})
+        assert second_open.wait(5)
+        release.set()
+        until(lambda: any(report in entry["text"] for entry in parent.queue))
+        assert not any(report in entry["text"] for entry in echo.heard)
+        finish.set()
+        until(lambda: "Report received." in texts(parent) and not parent.running)
+        deliveries = [entry for entry in echo.heard if report in entry["text"]]
+        assert len(deliveries) == 1 and child in deliveries[0]["text"] and deliveries[0]["session"] == parent.session
+        assert not any(m["role"] == "user" and report in m["text"] for m in parent.log)
+    finally:
+        release.set()
+        finish.set()
+
 
 @pytest.mark.syngate("SYNTHETIC-TOOL-AGENT-MESSAGE")
 def test_an_agent_call_naming_a_session_it_began_with_a_prompt_sends_it_as_the_sessions_next_message_its_next_turn_or_queued_into_the_running_one(server):
@@ -310,3 +348,24 @@ def test_an_agent_call_naming_a_session_it_began_with_a_prompt_sends_it_as_the_s
     for asked, why in (("Too long.", f"at most {assassin_ui.DELEGATION_PROMPT_LIMIT} characters"), ("Not mine.", "ROOT/1 is no session this session began")):
         outcome = turn(base, app, "ROOT", asked, modes=["tree"])
         assert outcome["reply"] == "Refused." and why in outcome["applied"][0] and child.turns == 4
+
+    parent, release = app.chats["ROOT/1"], threading.Event()
+
+    def held(text):
+        assert release.wait(30), "child was never released"
+        return {"kind": "text", "text": "Released."}
+
+    echo.rules[:0] = [("Hold the child.", calls(more("Stay here.", background=True))), ("Stay here.", held),
+                      ("started in the background", calls(more("Follow up."))),
+                      ("Answer me first.", {"kind": "text", "text": "Answered first."}),
+                      ("reply to Follow up.", {"kind": "text", "text": "Followup received."})]
+    call(base, app, "/api/turn", {**SETUP, "session": parent.address, "text": "Hold the child.", "modes": ["tree"]})
+    try:
+        until(lambda: any(entry["text"] == "Follow up." for entry in child.queue))
+        call(base, app, "/api/turn", {**SETUP, "session": parent.address, "text": "Answer me first.", "queue": True})
+        until(lambda: "Answered first." in texts(parent))
+        assert "Released." not in texts(child) and "Followup received." not in texts(parent)
+    finally:
+        release.set()
+    until(lambda: "Followup received." in texts(parent))
+    assert texts(child)[-4:] == ["Stay here.", "Released.", "Follow up.", "reply to Follow up."]

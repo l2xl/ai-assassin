@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-ANSWER]
+order: 520
+test: ~
+---
+Call batch validation
+refuses the entire answer before execution if any call names an unavailable tool or supplies fields outside that tool’s declared schema, so a corrected batch can run without repeating effects.

@@ -513,7 +513,7 @@ def test_the_answer_schema_goes_as_response_format_and_a_json_object_answered_is
     assert connector.dispatch("seed", "Hi.", model="gpt-5.5")[0] == {"kind": "text", "text": "Fenced."}
     inside = "Here.\n```syngate\n" + json.dumps(calls["calls"]) + "\n```"
     fake.answer = [chunk(content=json.dumps({"kind": "text", "text": inside}))]
-    assert synthetic.split_reply(connector.dispatch("seed", "Hi.", model="gpt-5.5")[0]) == ("Here.", calls["calls"])  # a call block in the text field
+    assert synthetic.split_reply(connector.dispatch("seed", "Hi.", model="gpt-5.5")[0]) == (inside, None)  # a fenced example inside explicit text is not a second carrier
     fake.answer = [chunk(content="Just prose.")]
     assert connector.dispatch("seed", "Hi.", model="gpt-5.5")[0] == "Just prose."
     block = '```syngate\n[{"tool": "query", "uid": "@"}]\n```'
@@ -668,6 +668,17 @@ def test_an_http_error_a_stream_error_and_a_missing_key_fail_as_connection_error
     fake.answer = [chunk(content="Part"), {"error": {"message": "rate limit exceeded"}}]
     with pytest.raises(synthetic.connection_error, match="rate limit exceeded"):
         connector.dispatch("seed", "Hi.", model="gpt-5.5")
+    partial = json.dumps(chunk(content='{"kind":"calls","calls":[{"tool":"list"}]}'))
+    fake.answer = (200, f'data: {partial}\n\nevent: error\r\ndata: {{"code":"quota",\r\ndata: "message":"try again\\nsk-test ' + 'x' * 2000 + '"}\r\n\r\n', 'text/event-stream')
+    with pytest.raises(synthetic.connection_error, match=r'MixRoute.*200.*quota.*try again') as failed:
+        connector.dispatch("seed", "Hi.", model="gpt-5.5")
+    assert len(str(failed.value).split(': ', 1)[1]) <= 1024 and 'sk-test' not in str(failed.value) and '\n' not in str(failed.value)
+    assert not list(connector.sessions_dir.glob('*.json'))
+    fake.answer = (200, 'data: {"choices":\ndata: [{"delta":{"content":"OK"}}]}\n\n', 'text/event-stream')
+    assert connector.dispatch("seed", "Hi.", model="gpt-5.5")[0] == 'OK'
+    fake.answer = []
+    with pytest.raises(synthetic.connection_error, match='MixRoute answered without content'):
+        connector.dispatch("seed", "Hi.", model="gpt-5.5")
     entry.update(api_key="", api_key_env="TEST_API_KEY")
     sent = len(fake.requests)
     with pytest.raises(synthetic.connection_error, match=r"connections\.gpt\.api_key.*TEST_API_KEY"):
@@ -719,8 +730,8 @@ def test_the_settings_report_the_family_and_tier_a_configured_model_declares_and
 
 
 @pytest.mark.syngate("OPEN-AI-API-PREAMBLE")
-def test_prose_a_gateway_joins_ahead_of_the_json_answer_is_its_text_and_the_object_ending_the_content_is_the_answer(connection):
-    fake, connector, _ = connection
+def test_prose_a_gateway_joins_ahead_of_the_json_answer_is_its_text_and_the_object_ending_the_content_is_the_answer(connection, server, monkeypatch, tmp_path):
+    fake, connector, entry = connection
     calls = [{"tool": "query", "uid": "@"}]
     notes = "I’ll check the item first.The token repository isn’t in the tree yet, so I’ll look."
     fake.answer = [chunk(content=notes), chunk(content=json.dumps({"calls": [{**calls[0], "diff": None}], "kind": "calls", "text": None}))]
@@ -731,6 +742,24 @@ def test_prose_a_gateway_joins_ahead_of_the_json_answer_is_its_text_and_the_obje
     for prose in ("A set {a, b} is fine.", "Ends with {not json}", 'Quotes {"kind": "text"} mid-sentence, then goes on.'):
         fake.answer = [chunk(content=prose)]
         assert connector.dispatch("seed", "Hi.", model="gpt-5.5")[0] == prose  # an object must end the content and hold `kind`
+    base, app = server
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    write_settings(app, {"gpt": entry})
+    envelopes = [json.dumps({"kind": "calls", "calls": [{"tool": "add", "uid": uid, "description": uid}]}) for uid in ("FIRST", "SECOND")]
+    fake.answers = [[chunk(content=notes + envelopes[0]), chunk(content=envelopes[1])], [chunk(content='{"kind":"text","text":"Corrected."}')]]
+    outcome = call(base, app, "/api/chat", {"uid": "ROOT", "connector": "gpt", "model": "gpt-5.5", "modes": ["tree"], "text": "Check."})[1]
+    assert outcome["reply"] == "Corrected." and not {"FIRST", "SECOND"}.intersection(app._load())
+    corrective = fake.chats()[-1]["body"]["messages"][-1]["content"]
+    assert "No calls ran" in corrective and "competing" in corrective
+    block = '```syngate\n[{"tool":"query","uid":"@"}]\n```'
+    for mixed in (block + "\n" + envelopes[0], envelopes[0] + "\n" + block):
+        fake.answer = [chunk(content=mixed)]
+        with pytest.raises(synthetic.protocol_error, match="competing"):
+            synthetic.parse_reply(connector.dispatch("seed", "Check.", model="gpt-5.5")[0])
+    verdict = synthetic.prompt("judge", "agent", "", False, "", schema={"type": "object"})
+    raw = {"kind": "finding", "text": '```syngate\n[]\n```'}
+    fake.answer = [chunk(content=json.dumps(raw))]
+    assert connector.dispatch("seed", "Judge.", model="gpt-5.5", agent=verdict)[0] == raw
 
 
 @pytest.mark.syngate("SYNTHETIC-WIRE-API-CONNECTION")

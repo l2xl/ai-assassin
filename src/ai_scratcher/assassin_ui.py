@@ -628,7 +628,7 @@ class Chat:
     @classmethod
     def _conversation(cls, stored):
         setup, started = stored.get("setup"), stored.get("started")
-        setup = {key: value for key, value in (setup.items() if isinstance(setup, dict) else ()) if key in SETUP_KEYS}
+        setup = {key: value for key, value in (setup.items() if isinstance(setup, dict) else ()) if key in (*SETUP_KEYS, "agent_route")}
         session, owner = stored.get("session"), stored.get("session_connector")  # a record from before owners belongs to the setup's connector
         return {"started": started if isinstance(started, (int, float)) and not isinstance(started, bool) else None,
                 "log": [cls._message(m) for m in stored.get("log") or () if isinstance(m, dict) and isinstance(m.get("role"), str) and isinstance(m.get("text"), str)],
@@ -1678,6 +1678,8 @@ class AssassinApp:
                 chat = self._session(str(data["session"])) if data.get("session") else self._chat(uid)
             uid = chat.uid or self._address(chat)
             plain = not (data.get("statement") or data.get("retry") or data.get("fresh") or data.get("agent"))
+            if waiting is not None and chat.running:
+                return {"queued": len(chat.queue)}  # the newer turn owns the queue now
             if chat.running and plain and (data.get("queue") or data.get("interrupt")) and text.strip():
                 chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
                 running, queued = chat.turn.id, None
@@ -1707,7 +1709,7 @@ class AssassinApp:
                 self._numbered(chat)  # the session takes its number with its first message
                 new, at = not chat.log, len(chat.log)  # the log ahead of this turn's messages
                 if waiting is not None:
-                    chat.log += [{"role": "user", "text": str(m["text"]), **({"agent": m["agent"]} if m.get("agent") else {}),
+                    chat.log += [{"role": "harness" if m.get("report_from") else "user", "text": str(m["text"]), **({"agent": m["agent"]} if m.get("agent") else {}),
                                   **({"media": m["media"]} if m.get("media") else {})} for m in waiting]
                 elif not data.get("statement") and not data.get("retry"):
                     chat.log.append({"role": "user", "text": text, **({"agent": data["agent"]} if data.get("agent") else {}), **({"media": media} if media else {})})
@@ -1717,6 +1719,8 @@ class AssassinApp:
                     chat.started = time.time()
                 chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
                 turn = chat.next_turn(chat.setup.get("connector"), self._notify, parent)  # the number now, the preparation on its thread
+                if waiting:
+                    self._taken(chat, waiting, turn)
                 started = self._changed(chat)
         if offered is not None:
             with offered.feeding:  # a round opening meanwhile writes the queue in after this one, never ahead of it
@@ -1754,7 +1758,7 @@ class AssassinApp:
             while True:
                 with self._chat_lock:
                     entry = chat.queue[0] if chat.turn is turn and chat.queue else None
-                if entry is None or entry.get("media") or not self._deliver(chat, turn, entry["text"], entry.get("agent")):  # parts wait for the next round
+                if entry is None or entry.get("report_from") or entry.get("media") or not self._deliver(chat, turn, entry["text"], entry.get("agent")):  # parts wait for the next round
                     return
                 with self._chat_lock:
                     chat.queue = [q for q in chat.queue if q is not entry]  # one withdrawn meanwhile left already
@@ -1818,7 +1822,7 @@ class AssassinApp:
         table, defaults = self.mode_table(), self.chat_defaults()  # read outside the lock: a connector may answer slowly
         item = self._load().get(uid)
         current = item.description.strip() if item else None
-        route = self.agent_of(chat.agent)[1] if chat.agent else None
+        route = self.agent_of(chat.agent, chat.setup.get("agent_route"))[1] if chat.agent else None
         parts = self._parts(data.get("media"))  # the parts of this turn's messages, which go with its first round
         with self._chat_lock:
             if data.get("fresh"):
@@ -1943,11 +1947,7 @@ class AssassinApp:
         texts = [m["text"] for m in waiting]
         try:
             sender = next((m["agent"] for m in waiting if m.get("agent")), None)  # harness text of an agent is never matched again
-            started = self.start_turn({**chat.setup, "text": "\n\n".join(texts), **({"agent": sender} if sender else {})}, chat=chat, waiting=waiting)
-            if started.get("withdrawn"):
-                return
-            taker = chat.turn if chat.turn is not None and chat.turn.id == started.get("turn") else None
-            self._taken(chat, waiting, taker, error=None if taker else "the message was queued again, under a blocking alert")
+            self.start_turn({**chat.setup, "text": "\n\n".join(texts), **({"agent": sender} if sender else {})}, chat=chat, waiting=waiting)
         except ApiError as err:
             with self._chat_lock:
                 texts = [m["text"] for m in waiting if any(m is q for q in chat.queue)] if "chat" not in err.extra else texts
@@ -2242,10 +2242,10 @@ class AssassinApp:
         uid, text, session, applied, calls = data.get("uid"), str(data.get("text") or ""), data.get("session"), [], []
         message, keep = text, data["keep"] if isinstance(data.get("keep"), dict) else {}  # the message the files are measured for, the session's kept start
         history = [message for message in (data.get("history") or ()) if isinstance(message, dict)]
-        agent, known, connector, model, effort = None, synthetic.CALLS, data.get("connector"), data.get("model"), data.get("effort")
+        agent, connector, model, effort = None, data.get("connector"), data.get("model"), data.get("effort")
         if data.get("agent_name"):
-            agent, route = self.agent_of(str(data["agent_name"]))
-            known, connector, model, effort = synthetic.agent_calls(agent, self.library), route["connection"], route["model"], route["effort"]
+            agent, route = self.agent_of(str(data["agent_name"]), data.get("agent_route"))
+            connector, model, effort = route["connection"], route["model"], route["effort"]
         offers = {mode["id"] for mode in getattr(self.sync_connections().get(connector), "settings", lambda: {})().get("modes", ())}
         modes = [mode for mode in data.get("modes") or () if mode in HARNESS_MODES or mode in offers]  # a stored mode the connector dropped is not sent
         tree, patch, interactive = "tree" in modes, "patch" in modes, "websurf" in modes
@@ -2269,11 +2269,17 @@ class AssassinApp:
                 if waiting:
                     chat.queue = []
                     self._taken(chat, waiting, turn)
+            users = []
             for message in waiting:
+                if message.get("report_from"):
+                    text += "\n\n" + message["text"]
+                    turn.add_step({"kind": "context", "text": message["text"], "at": turn.elapsed()})
+                    continue
+                users.append(message["text"])
                 wirelog.record("message", "user", "orchestrator", {"text": message["text"], "queued": True})
                 turn.add_step({"kind": "user", "text": message["text"], **({"media": message["media"]} if message.get("media") else {}), "at": turn.elapsed()})
                 images.extend(self._parts(message.get("media")))  # its parts go with the round its text does
-            return text + QUEUED_NOTE.format(text="\n\n".join(m["text"] for m in waiting)) if waiting else text
+            return text + QUEUED_NOTE.format(text="\n\n".join(users)) if users else text
 
         def batch_step(lines, batch=(), inputs=(), final=True):
             """Announce the calls step of the batch: as the answer arrives and with every result while it runs -- the calls not answered yet its
@@ -2328,9 +2334,10 @@ class AssassinApp:
                 if turn:
                     turn.taking = True
                 try:
+                    library = synthetic.read_library(self.library)
                     reply, session = synthetic.query(self.sync_connections(), self._load(), uid, text, connector, model,
                                                      effort, agent=agent, modes=[mode for mode in modes if mode not in HARNESS_MODES], session=session,
-                                                     history=history, root=self.root, on_step=on_step, stopped=halted if turn else None, library=self.library,
+                                                     history=history, root=self.root, on_step=on_step, stopped=halted if turn else None, library=library,
                                                      images=images, context=context, on_open=(lambda: self._feed(turn)) if turn else None)
                 finally:
                     if turn:
@@ -2350,7 +2357,8 @@ class AssassinApp:
             if halted():
                 raise stopped()
             try:
-                kind, payload = synthetic.parse_reply(reply, known)
+                offered = library if agent is None else synthetic.agent_library(agent, library)
+                kind, payload = synthetic.parse_reply(reply, schemas=synthetic.call_schemas(offered))
             except synthetic.protocol_error as err:
                 refusal = f"answer refused: {err}"  # the AI hears it as its next prompt and answers again, within the rounds of the turn
                 wirelog.failure("orchestrator parse", err, answers=dispatched, payload=reply)
@@ -2554,12 +2562,15 @@ class AssassinApp:
             if handover:
                 text, handover = delivered(handover(applied)), None
 
-    def agent_of(self, name):
+    def agent_of(self, name, override=None):
         """(agent, locator) of the agent `name` of the library and the model locator -- connection, model, effort -- its role is served by now:
-        the one in use of `agents.<name>`, else of `agents.default`; an unknown agent or one given no model locator is an `ApiError`."""
+        a listed override if supplied, otherwise the one in use for `agents.<name>` or `agents.default`; a missing or invalid route is an `ApiError`."""
         agent = synthetic.load_agents(self.library).get(name)
         if agent is None:
             raise ApiError(404, f"unknown agent '{name}'")
+        if override is not None:
+            self._recommend({**override, "reason": "subagent setup"}, None, None)
+            return agent, override
         section = self.settings("orchestrator")
         locator = synthetic.agent_locator(section, name)
         if locator is None:
@@ -2599,13 +2610,13 @@ class AssassinApp:
         except (services.service_error, ValueError, synthetic.connection_error, synthetic.query_error):
             return None
 
-    def _cover(self, turn, name, modes, chat=None):
+    def _cover(self, turn, name, modes, chat=None, resolved=None):
         """The `modes` of the starting chat -- that of `turn`, or the `chat` named where the turn at hand is the agent's own -- once it covers the
         lists of the off-context agent `name`: every tool and skill its lists name offered by the
         library at hand, and every permission its tools need (`AGENT_TOOL_MODES`) on and available to the agent's route -- a permission the chat has
         off asked in the chat of the starting `turn` as the recommendation to switch it on, a granted one on for the chat from then on. An agent that
         names a verdict schema needs nothing. A tool, skill or permission the chat lacks, or one denied, is an `ApiError` forbidding the whole run."""
-        agent, route = self.agent_of(name)
+        agent, route = resolved or self.agent_of(name)
         missing = [entry for entry in (*agent.tools, *agent.skills) if entry not in synthetic.agent_library(agent, self.library)]
         if missing:
             raise ApiError(403, f"the agent {name} is forbidden here: {', '.join(missing)} is not offered by this chat")
@@ -2974,7 +2985,7 @@ class AssassinApp:
         """Every agent call of a batch (SYNTHETIC-TOOL-AGENT), each on a session of its own: one naming an item begins a new session of it
         (`_delegated`), one naming an agent of the library an off-context session of that agent (`_named`), and one naming by `session` a
         session the calling session began tells its status or sends it the prompt as its next message (`_addressed`). The sessions run in
-        parallel and are awaited -- a stop of the parent `turn` starts none more and stops the running ones -- each answered with its
+        parallel and are awaited unless newer input takes the parent back to its conversation; `_watch` then delivers the report. A stop of the parent `turn` starts none more and stops the running ones, each answered with its
         delegation report naming the session, its cumulative change joining the parent's `change`, and told in the parent's steps by an
         agent step naming the session, never by its steps; a call marked `background` is answered at once instead and not awaited -- see
         `_watch`. Every line joining `results` joins its call to `inputs`. -> (error, line, call) of the call refused, which starts none
@@ -3023,6 +3034,17 @@ class AssassinApp:
                     if turn.stopped:
                         self.stop_turn(taker.id)
         for chat, taker, step, shift, call in awaited:
+            if own is not None:
+                def ready():
+                    run = taker if isinstance(taker, Turn) else taker.get("turn")
+                    return run.outcome is not None if run else taker["event"].is_set()
+
+                with self._chat_lock:
+                    self._chat_lock.wait_for(lambda: ready() or own.queue or turn.stopped)
+                    if own.queue and not turn.stopped and not ready():
+                        answer(f"- agent {chat.uid or chat.agent} (session {chat.address}): still running; report will follow", call)
+                        self._watch(own, chat, taker, foreground=True)
+                        continue
             try:
                 run = self._taker(taker, turn)
                 if turn and run not in turn.children:
@@ -3079,12 +3101,15 @@ class AssassinApp:
         name = str(call["name"])
         if prompt is None:
             raise ApiError(400, f"a named agent call carries the request for the agent {name} as its prompt")
-        agent, _ = self.agent_of(name)
+        override = {key: call.get(key) for key in ("connection", "model", "effort")} if "connection" in call or "model" in call else None
+        agent, route = self.agent_of(name, override)
         if synthetic.is_verdict(agent):
             raise ApiError(400, f"the agent {name} is a verdict agent: the harness runs it, never an agent call")
-        covered = self._cover(turn, name, list(data.get("modes") or ()))  # before any turn of the agent starts: a denial forbids the whole run
+        covered = self._cover(turn, name, list(data.get("modes") or ()), resolved=(agent, route))  # before any turn of the agent starts: a denial forbids the whole run
         with self._chat_lock:
             chat = self._off(name, turn.id if turn else "user", own or self._chat(anchor))
+            if override is not None:
+                chat.setup["agent_route"] = route
         key = self.start_turn({"text": prompt, "modes": covered, "agent": turn.id if turn else anchor}, parent=turn, chat=chat)["turn"]
         return chat, self._turn(key), prompt, None
 
@@ -3109,6 +3134,8 @@ class AssassinApp:
                 raise ApiError(403, f"{address} is no session this session began")
             if prompt is None:
                 if call.get("wait") and chat.running:
+                    if not call.get("background"):
+                        chat.turn.foreground_wait = True
                     return chat, chat.turn, "", None
                 return chat, None, "", self._status(chat)
             if chat.uid is not None and len(prompt) > DELEGATION_PROMPT_LIMIT:
@@ -3146,10 +3173,8 @@ class AssassinApp:
             raise ApiError(409, taker["error"] or "the message was not taken")
         return taker["turn"]
 
-    def _watch(self, parent, chat, taker):
-        """Let the `parent` session go on without the turn of the session `chat` a background agent call awaits -- `taker`, that turn or the
-        box of the message queued for it: when the turn ends, its report joins the parent's log as an agent report message linking the
-        session, without its transcript, and waits in the parent's unreported reports to head the next message sent to the model."""
+    def _watch(self, parent, chat, taker, foreground=False):
+        """Deliver the outcome of `taker` to its parent: a deferred foreground report queues a continuation; a background report waits for the next message."""
         if isinstance(taker, Turn):
             with self._chat_lock:
                 parent.background.append(taker)
@@ -3169,6 +3194,20 @@ class AssassinApp:
             with self._chat_lock:
                 if child in parent.background:
                     parent.background.remove(child)
+                if self.chats.get(parent.address) is not parent:
+                    return
+                if foreground:
+                    text = (f"Report from delegation {chat.address}; follow the latest user instructions.\n"
+                            f"- agent {chat.uid or chat.agent} (session {chat.address}): {delegation_report(outcome)}")
+                    entry = {"text": text, "report_from": chat.address, "agent": chat.address}
+                    parent.queue.append(entry)
+                    self._bump()
+                    if not parent.running and parent.asked is None:
+                        self._resend(parent, list(parent.queue))
+                    return
+                if getattr(child, "foreground_wait", False):  # the explicit wait owns delivery of this turn's report
+                    self._bump()
+                    return
                 parent.log.append({"role": "ai", "agent_report": chat.uid or chat.agent, "session": chat.address, "text": outcome.get("reply", outcome.get("error"))})
                 parent.reports.append(f"Report of the background subagent {who} (session {chat.address}):\n{delegation_report(outcome)}\n\n")
                 self._bump()

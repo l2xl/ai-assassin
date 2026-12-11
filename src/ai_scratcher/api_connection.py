@@ -7,6 +7,7 @@ as many side by side as configured (`design/connections/open_ai_api.md`)."""
 
 import base64
 import http.client
+import io
 import json
 import os
 import queue
@@ -76,6 +77,32 @@ def refusal(kind, message, status, body):
     err = kind(message)
     err.status, err.body = status, body
     return err
+
+
+def attempt_context(context, offered, form, schema):
+    """Render the text-answer skill in the composed context for the carrier of this request, without changing the saved seed."""
+    skill = offered.get('call_tool_text')
+    if skill is None or skill.text not in context:
+        return context
+    head, _, forms = skill.text.partition('\n## Structured\n')
+    structured, _, plain = forms.partition('\n## Plain\n')
+    if not structured or not plain:
+        return context
+    known = synthetic.library_calls(offered)
+    examples = [{'tool': 'git', 'command': 'status'}, {'tool': 'git', 'command': 'diff'}, {'tool': 'query', 'uid': '@'},
+                {'tool': 'list'}, {'tool': 'log'}, {'tool': 'grep', 'command': '-n TODO'}]
+    calls = [call for call in examples if call['tool'] in known and all(key in call for key in known[call['tool']])][:2]
+    if form:
+        answer = {'kind': 'text', 'text': 'Done.'}
+        if calls:
+            if form == 'strict':
+                fields = schema['properties']['calls']['items']['properties']
+                calls = [{key: call.get(key) for key in fields} for call in calls]
+            answer = {'kind': 'calls', 'calls': calls, 'text': 'I’ll check.'}
+        rendered = structured.strip() + '\n' + json.dumps(answer, ensure_ascii=False)
+    else:
+        rendered = plain.strip() + ('\n```syngate\n' + json.dumps(calls) + '\n```' if calls else '\nDone.')
+    return context.replace(skill.text, head.rstrip() + '\n' + rendered + '\n', 1)
 
 
 def flat_calls(schema):
@@ -211,14 +238,14 @@ def joined_audio(pieces):
         raise connection_error("the answer's audio is no base64") from None
 
 
-def json_answer(content):
+def json_answer(content, verdict=False):
     """The structured answer a content holds -- a JSON object, bare or in one fenced block, or an answer object ending the content behind
     prose, that prose joined ahead of its text -- else None."""
     fenced = JSON_FENCE_RE.match(content.strip())
     try:
         answer = json.loads(fenced.group(1) if fenced else content)
     except ValueError:
-        return trailing_answer(content.strip())
+        return None if verdict else trailing_answer((fenced.group(1) if fenced else content).strip())
     return answer if isinstance(answer, dict) else None
 
 
@@ -226,16 +253,30 @@ def trailing_answer(content):
     """The answer object -- one holding `kind` -- that ends `content` behind prose, the prose joined ahead of its text; else None. A gateway
     joins the progress notes a model streams before its answer into the same content."""
     decoder = json.JSONDecoder()
+    consumed, previous = 0, False
     for start in (match.start() for match in re.finditer(r'\{\s*"', content)):
-        if start == 0:
+        if start < consumed:
             continue
         try:
             answer, end = decoder.raw_decode(content, start)
         except ValueError:
             continue
-        if end == len(content) and isinstance(answer, dict) and "kind" in answer:
+        consumed = end  # a nested object belongs to this value, not to the response as a whole
+        if "kind" not in answer:
+            continue
+        if synthetic.CALL_BLOCK_RE.search(content, end):
+            return synthetic.malformed_answer(content, "competing answer envelope and call block: send one answer")
+        if end == len(content):
+            if previous:
+                return synthetic.malformed_answer(content, "competing answer envelopes: send one answer object")
             prose = content[:start].strip()
-            return {**answer, "text": " ".join(part for part in (prose, answer.get("text") or "") if part)}
+            if synthetic.CALL_BLOCK_RE.search(prose):
+                return synthetic.malformed_answer(content, "competing call block and answer envelope: send one answer")
+            text = answer.get("text")
+            if text is not None and not isinstance(text, str):
+                return synthetic.malformed_answer(content, "the answer's text must be a string")
+            return {**answer, "text": " ".join(part for part in (prose, text) if part)}
+        previous = True
     return None
 
 
@@ -247,14 +288,18 @@ def declared_place(entry):
     return {"family": family.strip(), **({"tier": tier} if isinstance(tier, (int, float)) and not isinstance(tier, bool) else {})}
 
 
-def api_message(label, body, status):
-    """The message of an API error body -- `error.message`, or the body itself -- naming the connection and the status."""
+def api_message(label, body, status, key=None):
+    """The bounded, single-line provider diagnostic of an HTTP or streamed error."""
     try:
-        error = json.loads(body).get("error")
-        message = error.get("message") if isinstance(error, dict) else error
-    except (ValueError, AttributeError):
-        message = None
-    return f"{label} {status}: {message or body.strip() or 'no message'}"
+        parsed = wirelog.redact(json.loads(body))
+        error = parsed.get("error", parsed) if isinstance(parsed, dict) else parsed
+        detail = ": ".join(str(error[k]) for k in ("code", "message") if error.get(k) is not None) if isinstance(error, dict) else ""
+        detail = detail or (error if isinstance(error, str) else json.dumps(error, ensure_ascii=False))
+    except ValueError:
+        detail = body
+    detail = wirelog.redact_text(detail.replace(key, wirelog.REDACTED) if key else detail)
+    detail = " ".join("".join(c if c.isprintable() else " " for c in detail).split())
+    return f"{label} {status}: {detail[:1021] + '...' if len(detail) > 1024 else detail or 'no message'}"
 
 
 def strengths_line(value):
@@ -556,7 +601,7 @@ class api_connection:
     # -- turn -------------------------------------------------------------
 
     def read_stream(self, config, opener, request, timeout, lines, cancelled, seen=None):
-        """Put every `data:` payload of the streamed answer into `lines`, then None, the response status into `seen`; a failure goes in as
+        """Put every complete SSE (event name, data) into `lines`, then None, the response status into `seen`; a failure goes in as
         its `connection_error`, a refusal for a model that did not load as `load_refused`, one of the response format as `format_refused`,
         a refusal carrying its status and body."""
         label = self.label_of(config)
@@ -564,16 +609,25 @@ class api_connection:
             with opener.open(request, timeout=timeout) as response:
                 if seen is not None:
                     seen["status"] = getattr(response, "status", None)
-                for raw in response:
+                event, data = "", []
+                for raw in io.TextIOWrapper(response, encoding="utf-8-sig", errors="replace"):
                     if cancelled.is_set():
                         return
-                    line = raw.decode("utf-8", "replace").strip()
-                    if line.startswith("data:"):
-                        lines.put(line[5:].strip())
+                    line = raw.removesuffix("\n")
+                    if not line:
+                        if data or event == "error":
+                            lines.put((event, "\n".join(data)))
+                        event, data = "", []
+                        continue
+                    field, _, value = line.partition(":")
+                    if field == "event":
+                        event = value.removeprefix(" ")
+                    elif field == "data":
+                        data.append(value.removeprefix(" "))
             lines.put(None)
         except urllib.error.HTTPError as err:
             text = err.read().decode("utf-8", "replace")
-            message = api_message(label, text, err.code)
+            message = api_message(label, text, err.code, request.get_header("Authorization", "").removeprefix("Bearer "))
             refused = (load_refused if LOAD_REFUSED_RE.search(message) else format_refused if err.code in (400, 422) and FORMAT_REFUSED_RE.search(message)
                        else connection_error)
             lines.put(refusal(refused, message, err.code, text))
@@ -610,11 +664,18 @@ class api_connection:
                     line = lines.get(timeout=0.1)
                 except queue.Empty:
                     line = ""
-                if isinstance(line, str) and line:
-                    received.append(f"data: {line}")
+                event = ""
+                if isinstance(line, tuple):
+                    event, line = line
+                    if event:
+                        received.append(f"event: {event}")
+                    received.extend(f"data: {part}" for part in line.split("\n"))
                 flush(due=True)
                 if halted():
                     raise connection_error("turn stopped")
+                status = f"{seen['status']} stream error" if seen.get("status") is not None else "stream error"
+                if event == "error":
+                    raise connection_error(api_message(self.label_of(config), line, status, key))
                 if line == "":
                     continue
                 if isinstance(line, connection_error):
@@ -627,8 +688,8 @@ class api_connection:
                     continue
                 if not isinstance(chunk, dict):
                     continue
-                if chunk.get("error"):
-                    raise connection_error(api_message(self.label_of(config), json.dumps({"error": chunk["error"]}), "stream error"))
+                if chunk.get("error") is not None:
+                    raise connection_error(api_message(self.label_of(config), line, status, key))
                 usage = chunk["usage"] if isinstance(chunk.get("usage"), dict) else usage
                 progress = chunk.get("prompt_progress")
                 if isinstance(progress, dict) and isinstance(progress.get("total"), int):
@@ -716,23 +777,27 @@ class api_connection:
                 setting = config.get("audio") if isinstance(config.get("audio"), dict) else {}
                 body["modalities"] = ["text", "audio"]
                 body["audio"] = {**AUDIO_SETTING, **{name: value for name, value in setting.items() if isinstance(value, str) and value}}
+            library = synthetic.read_library(library)
+            offered = library if agent is None else synthetic.agent_library(agent, library, 'text')
             schema = None
             if config.get("structured", True) is not False:
-                library = synthetic.read_library(library)
                 if agent is not None and synthetic.is_verdict(agent):
                     schema = agent.schema  # a verdict agent's answer is its own JSON, not the answer format
                 else:
                     schema = {name: value for name, value in (synthetic.answer_schema(library) if agent is None else synthetic.agent_schema(agent, library)).items()
                               if name != "description"}
                 if agent is None or not synthetic.is_verdict(agent):
-                    schema["properties"] = {**schema["properties"], "text": {**synthetic.STRING, "description": "The reply, only with kind text; leave it out with kind calls"}}
+                    schema["properties"] = {**schema["properties"], "text": {**synthetic.STRING, "description": "The reply with kind text, or optional commentary beside the batch with kind calls"}}
             timeout = config.get("timeout") if isinstance(config.get("timeout"), (int, float)) and config["timeout"] > 0 else TIMEOUT
             retries = config.get("load_retries") if type(config.get("load_retries")) is int and config["load_retries"] >= 0 else LOAD_RETRIES
             form = self.formats.get(model, 0) if schema else len(FORMATS) - 1
             while True:
                 body.pop("response_format", None)
-                if FORMATS[form]:
-                    body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": strict_schema(flat_calls(schema)) if FORMATS[form] == "strict" else schema}}
+                effective = FORMATS[form]
+                shape = strict_schema(flat_calls(schema)) if effective == 'strict' else schema
+                if effective:
+                    body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": shape}}
+                body['messages'][0]['content'] = attempt_context(context, offered, effective, shape)
                 try:
                     for attempt in range(retries + 1):
                         try:
@@ -768,8 +833,6 @@ class api_connection:
             raise connection_error(f"{label} answered without content")
         session = session or uuid.uuid4().hex
         self.write_session(session, [*history, asked, {"role": "assistant", "content": reply}])
-        answer = without_nulls(json_answer(reply)) if config.get("structured", True) is not False else None
-        if answer is not None and not answer.get("calls") and "```syngate" in str(answer.get("text") or ""):
-            # the schema is not enforced on every model behind a gateway: calls written as a block in the text field make a plain answer
-            answer, reply = None, str(answer["text"])
+        verdict = agent is not None and synthetic.is_verdict(agent)
+        answer = without_nulls(json_answer(reply, verdict)) if config.get("structured", True) is not False else None
         return (reply if answer is None else answer), session

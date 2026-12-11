@@ -14,7 +14,8 @@ import pytest
 import assassin_ui
 import syngatelib
 import synthetic
-from ai_scratcher import recommend
+from ai_scratcher import gitlib, recommend
+from test_git import repo  # noqa: F401 -- disposable Git work tree
 from test_assassin_ui import app, call, server  # noqa: F401 -- the app and server fixtures of the page tests
 from test_recommend_turn import held_turn
 
@@ -53,7 +54,7 @@ class Heard:
         return {"label": self.label, "models": [{"id": model, "name": model} for model in self.models], "efforts": list(self.efforts), "modes": []}
 
     def dispatch(self, context, text, model=None, effort=None, modes=(), session=None, on_step=None, stopped=None, agent=None):
-        self.heard.append({"context": context, "text": text, "model": model, "agent": agent.name if agent else None})
+        self.heard.append({"context": context, "text": text, "model": model, **({"session": session} if session else {}), "agent": agent.name if agent else None})
         return (self.answers.pop(0) if self.answers else {"kind": "text", "text": "done"}), "session-h"
 
 
@@ -82,6 +83,24 @@ def _library_agent(app, name, front, text="# Agent\nDo it.\n"):
     folder.mkdir(exist_ok=True)
     (folder / f"{name}.md").write_text(f"---\nkind: agent\n{front}---\n{text}")
     app.library = {**synthetic.read_library(app.library), name: synthetic.read_prompt(folder / f"{name}.md")}
+
+
+@pytest.mark.syngate("SYNTHETIC-ANSWER-VALIDATION")
+def test_invalid_batch_runs_nothing_before_corrected_batch(app):
+    _library_agent(app, "editor", "tools: [syngate_api]\n")
+    app.library.pop("shell")
+    for agent in (None, "editor"):
+        uid = "AGENT-NEW" if agent else "ITEM-NEW"
+        add = {"tool": "add", "uid": uid, "description": "Draft"}
+        read = {"tool": "query", "uid": uid}
+        unavailable = {"tool": "list"} if agent else {"tool": "shell", "command": "pwd"}
+        bad = [{**read, "path": "unused"}, {"tool": "edit", "uid": uid, "sources": [1]}, unavailable]
+        heard = Heard(*(_calls(add, call) for call in bad), _calls(add, read))
+        _routed(app, {"editor": {"connection": "heard", "model": "model-a"}}, heard=heard)
+        data = {"uid": "ROOT", "text": "Add draft", "modes": ["tree"], "connector": "heard", "model": "model-a"}
+        outcome = app.run_agent(agent, data) if agent else app.chat(data)
+        assert all("No calls ran" in step["text"] for step in heard.heard[1:4])
+        assert outcome["calls"] == [add, read] and f"- added {uid} under ROOT" in heard.heard[4]["text"]
 
 
 def _shipped(name):
@@ -235,10 +254,24 @@ def test_the_explore_agent_has_the_reading_tools_alone_and_reports_the_places_fo
 
 
 @pytest.mark.syngate("SYNTHETIC-AGENT-COMMIT")
-def test_the_commit_agent_lists_the_git_tool_alone_and_commits_from_the_diff_under_a_one_line_subject_without_a_body():
+def test_the_commit_agent_checks_final_status_and_accounts_for_remaining_changes(repo):
     agent = _shipped("commit")
     assert agent.tools == ("git",) and set(synthetic.agent_calls(agent)) == {"git", "grep"} and agent.examples
-    assert all(words in agent.text for words in ("git diff", "from its diff", "one-line subject", "without a body"))
+    assert all(words in agent.text for words in ("git diff", "from its diff", "one-line subject", "without a body",
+                                                "git status --short", "explain why", "transport failure"))
+    root, _, _ = repo
+    (root / "GUIDE.md").write_text("# Updated guide\n")
+    (root / "later.txt").write_text("out of scope\n")
+
+    def run(command):
+        return gitlib.run(root, gitlib.guard(command)[0])
+
+    assert run("add GUIDE.md") == "exit 0"
+    assert run("commit -m 'Update guide'").startswith("exit 0\n")
+    assert run("status --short") == "exit 0\n?? later.txt"
+    assert run("log -1 --format=%B").splitlines() == ["exit 0", "Update guide"]
+    (root / "later.txt").unlink()
+    assert run("status --short") == "exit 0"
 
 
 @pytest.mark.syngate("SYNTHETIC-AGENT-TEST")
@@ -387,7 +420,7 @@ def test_an_agent_runs_on_the_model_locator_of_its_name_else_on_the_default_one(
     assert synthetic.agent_locator({"agents": route}, "commit") == {"connection": "first", "model": "model-a", "effort": None}
     assert synthetic.agent_locator({}, "commit") is None
     _routed(app, route, first=(first := Heard()), second=(second := Heard()))
-    app.run_agent("explore", {"uid": "ROOT", "text": "Where?", "connector": "first", "model": "model-a"})
+    app.run_agent("explore", {"uid": "ROOT", "text": "Where?"})
     app.run_agent("commit", {"uid": "ROOT", "text": "Commit."})
     assert [(entry["agent"], entry["model"]) for entry in second.heard] == [("explore", "model-b")]
     assert [(entry["agent"], entry["model"]) for entry in first.heard] == [("commit", "model-a")]
@@ -425,3 +458,21 @@ def test_an_agent_call_may_name_a_connection_and_model_of_the_listing_for_its_su
     assert outcome["reply"] == "ok" and [(entry["text"], entry["model"]) for entry in second.heard] == [(brief, "model-b")]
     assert "not in the models listing" in first.heard[2]["text"]
     assert [entry["model"] for entry in first.heard if entry["text"].endswith(brief)] == ["model-a"]
+
+    class ShellRoute(Heard):
+        modes = ("bash",)
+
+        def settings(self):
+            return {**super().settings(), "modes": [synthetic.BASH_MODE]}
+
+    _library_agent(app, "reader", "tools: [files, shell]\n")
+    launch = {"tool": "agent", "name": "reader", "prompt": "Read.", "connection": "requested", "model": "model-b"}
+    parent = ShellRoute(_calls(launch), _calls({"tool": "agent", "session": "reader/1", "prompt": "Again."}),
+                   _calls({**launch, "model": "unlisted"}), {"kind": "text", "text": "finished"})
+    requested, default = ShellRoute(_calls({"tool": "list"})), Routed()
+    _routed(app, {"default": {"connection": "default", "model": "model-a"}}, caller=parent, requested=requested, default=default)
+    key = app.start_turn({"uid": "ROOT", "text": "Delegate.", "connector": "caller", "model": "model-a", "modes": ["tree", "bash"]})["turn"]
+    assert app._turn(key).snapshot(wait=None)["reply"] == "finished"
+    assert [(r["agent"], r["model"], r.get("session")) for r in requested.heard] == [("reader", "model-b", s) for s in (None, "session-h", "session-h")]
+    assert not any(r["agent"] == "reader" for r in default.heard)
+    assert "not in the models listing" in parent.heard[-1]["text"]

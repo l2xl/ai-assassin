@@ -6,6 +6,8 @@ test: b8bb2f52131d337e97ef4292b3690c65c9675770c60d708297a1aafcf96fd03a
 review: 7ad0809d9dc387d73f305495317cd133ba114e2cc6120b3174b819f28f4e0e56
 ---
 Agent tool
-begins a new session of the named item with the given prompt, the reports coming back as the next prompt, each naming its session.
+starts an independent child session and identifies it to the parent; a foreground delegation awaits the outcome for the task, not for the conversation: the parent can answer new user input before the child finishes, then automatically takes its report once, in the current conversation.
+
+Parent requests run one at a time without cancelling an in-flight request. A report arriving meanwhile waits for the next request, identified by its delegation rather than attributed to the user; newer user instructions still govern the task.
 
 [design/tools/agent.md](design/tools/agent.md)

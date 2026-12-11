@@ -747,6 +747,20 @@ def test_the_agent_calls_of_a_batch_run_in_parallel_each_a_new_session_of_its_it
     stopped = app.turn_snapshot(parent, wait=5)
     assert (stopped["status"], stopped["applied"], stopped["error"]) == (409, ["- agent LEAF-002 (session LEAF-002/3): turn stopped"], "turn stopped")
 
+    connection.release.clear()
+    connection.prompts.clear()
+    connection.answers = [calls(dict(other, prompt="Hold")), {"kind": "text", "text": "Answered first."}, {"kind": "text", "text": "Received."}]
+    waiting = app.start_turn({**setup, "uid": "ROOT", "text": "Await another."})["turn"]
+    assert _awaited(lambda: "LEAF-002/4" in app.chats and app.chats["LEAF-002/4"].running)
+    app.start_turn({**setup, "uid": "ROOT", "text": "Newer question.", "queue": True})
+    try:
+        assert app.turn_snapshot(waiting, wait=2).get("reply") == "Answered first."
+        assert app.chats["LEAF-002/4"].running and "Newer question." in connection.prompts[-1][0]
+    finally:
+        connection.release.set()
+    assert _awaited(lambda: app.chats["ROOT/1"].log[-1]["text"] == "Received.")
+    assert "LEAF-002/4" in connection.prompts[-1][0] and "Held." in connection.prompts[-1][0]
+
     connection.prompts.clear()
     connection.answers = [calls({"tool": "agent", "uid": "@", "prompt": "Me"}), {"kind": "text", "text": "Alone then."}]
     itself = app.turn_snapshot(app.start_turn({**setup, "uid": "ROOT", "text": "Delegate to yourself."})["turn"], wait=5)

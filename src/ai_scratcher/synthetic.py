@@ -270,7 +270,10 @@ ROUNDS_WARNING = 3
 ROUNDS_LEFT = "\nRounds of calls left in this turn: {left} — answer in text before they run out."
 ROUNDS_OUT = "answer refused: the turn ran out of its {rounds} rounds (`websurf.rounds` of the server settings sets the bound of a turn that surfs)"
 RUN_TAIL = 40
-ANSWER_REFUSED = "Your last answer was refused, none of it was applied: {error}\nAnswer again in the answer format."
+ANSWER_REFUSED = "Your last answer was refused. No calls ran: {error}\nAnswer again in the answer format."
+# A calls answer that carries no call: a model that writes its plan into `text` and stops there is told where the calls go, since the bare rule gave it nothing to mend.
+NO_CALLS = ("tree calls must be a non-empty JSON list of objects: your `kind: calls` answer gave none -- the tool calls go in its `calls` field "
+            "(the text said beside them is no call), each an object whose `tool` names a tool; to end the turn answer `kind: text` with the reply")
 # A text answer ends the turn as its reply, so one with no text would end it on nothing.
 EMPTY_ANSWER = "a text answer carries no text: write the reply that ends the turn, or hand over calls"
 RESULTS_PREAMBLE = "Results of the calls in your last answer:\n"
@@ -289,12 +292,17 @@ def _call_schema(tool, spec):
             "required": ["tool", *required], "additionalProperties": False}
 
 
+def call_schemas(library):
+    """The canonical call shapes keyed by tool, before any carrier-specific schema adaptation."""
+    return {name: _call_schema(name, spec) for entry in library.values() if entry.kind == "tool" for name, spec in (entry.calls or {}).items()}
+
+
 def answer_schema(library, text=True):
     """The structured answer as the JSON schema a connection hands its model, built from the call definitions of the library's tools --
     their texts as the description of the answer -- so the shape of a call is enforced by the model side rather than by the parser alone.
     Without `text` it has no field for the text: the schema of a carrier whose model writes its text outside the answer."""
     tools = [entry for entry in library.values() if entry.kind == "tool"]
-    shapes = list({name: _call_schema(name, spec) for entry in tools for name, spec in (entry.calls or {}).items()}.values())  # one shape per call, as `library_calls` keeps it
+    shapes = list(call_schemas(library).values())
     return {"type": "object", "description": "\n".join(entry.text for entry in tools),
             "properties": {"kind": {"enum": ["text", "calls"] if shapes else ["text"]}, **({"text": STRING} if text else {}),
                            **({"calls": {"type": "array", "items": {"anyOf": shapes}}} if shapes else {})},  # a text answer may give `calls: []`: refused by the schema, the model would add a call to pass
@@ -667,11 +675,64 @@ class protocol_error(ValueError):
     pass
 
 
+class malformed_answer(str):
+    """A carrier's raw answer retained for the log, with the reason the parser must refuse it."""
+
+    def __new__(cls, content, reason):
+        answer = super().__new__(cls, content)
+        answer.reason = reason
+        return answer
+
+
 def call_target(anchor, call):
     """What a call addresses, as its refusal names it: the item, `@` standing for the anchored one, or the skill."""
     if "uid" not in call:
         return call["name"]
     return anchor if call["uid"] == "@" else call["uid"]
+
+
+FENCE_LINE_RE = re.compile(r'^ {0,3}(`{3,}|~{3,})([^\n]*)$', re.MULTILINE)
+
+
+def plain_blocks(reply):
+    """The text and top-level syngate blocks of a plain answer; a fence shown inside another fence is documentation."""
+    fence, start, body, cursor, blocks, text = None, None, 0, 0, [], []
+    for line in FENCE_LINE_RE.finditer(reply):
+        mark, info = line.group(1), line.group(2).strip()
+        if fence is None:
+            fence = mark
+            if mark == '```' and info == 'syngate':
+                start, body = line.start(), line.end()
+        elif not info and mark.startswith(fence):
+            if start is not None:
+                text.append(reply[cursor:start])
+                blocks.append(reply[body:line.start()])
+                cursor, start = line.end(), None
+            fence = None
+    if start is not None:
+        raise protocol_error("tree calls are cut off before their closing fence")
+    return ''.join([*text, reply[cursor:]]), blocks
+
+
+def call_shape_error(raw):
+    """The format mistake of standalone call-shaped JSON on the plain carrier, or None for ordinary text."""
+    if not raw.startswith(('{', '[')):
+        return None
+    try:
+        value, end = json.JSONDecoder().raw_decode(raw)
+    except ValueError:
+        return BROKEN_ANSWER if CALL_SHAPE_RE.match(raw) else None
+    rest = raw[end:].lstrip()
+    if rest and not CALL_SHAPE_RE.match(rest) and not rest.startswith('```syngate'):
+        return None  # e.g. a JSON example followed by an explanation
+    if isinstance(value, dict):
+        if 'tool' in value:
+            return BARE_CALL
+        if 'kind' in value or 'calls' in value:
+            return BROKEN_ANSWER
+    elif isinstance(value, list) and any(isinstance(call, dict) and 'tool' in call for call in value):
+        return BARE_CALL
+    return None
 
 
 def split_reply(reply):
@@ -680,18 +741,26 @@ def split_reply(reply):
     being its text with leaked tool markup taken out. Malformed JSON in a block is refused, and so are calls written as native tool-use
     markup with no block, which would otherwise end the turn as text. A structured `kind: calls` answer leaving `calls` out carries
     the empty list, so it is refused as a calls answer giving none rather than ending the turn on its text."""
+    if isinstance(reply, malformed_answer):
+        raise protocol_error(reply.reason)
     if isinstance(reply, dict):
+        if "tool" in reply:
+            raise protocol_error(BARE_CALL)
+        if (reply.get("kind") not in ("text", "calls") or reply.keys() - {'kind', 'calls', 'text'}
+                or reply.get('text') is not None and not isinstance(reply['text'], str)):
+            raise protocol_error(BROKEN_ANSWER)
         calls = reply.get("calls")
-        if reply.get("kind") == "text" and not calls:
-            if LEAKED_CALL_RE.search(str(reply.get("text") or "")):
-                raise protocol_error(LEAKED_CALL)
+        if reply.get("kind") == "text" and (calls is None or calls == []):
             return reply.get("text") or "", None
         return reply.get("text") or "", [] if calls is None and reply.get("kind") == "calls" else calls
-    blocks = CALL_BLOCK_RE.findall(reply)
-    if "```syngate" in CALL_BLOCK_RE.sub("", reply):
-        raise protocol_error("tree calls are cut off before their closing fence")
+    if not isinstance(reply, str):
+        raise protocol_error(BARE_CALL if isinstance(reply, list) else BROKEN_ANSWER)
+    raw = reply.lstrip()
+    if error := call_shape_error(raw):
+        raise protocol_error(error)
+    text, blocks = plain_blocks(reply)
     if not blocks:
-        if LEAKED_CALL_RE.search(reply):
+        if LEAKED_CALL_RE.match(raw):
             # a model trained on native tool use may write its calls that way: ending the turn on them as text would leave them unrun
             raise protocol_error(LEAKED_CALL)
         return reply, None
@@ -704,10 +773,49 @@ def split_reply(reply):
         if not isinstance(parsed, list):
             raise protocol_error("tree calls must be a non-empty JSON list of objects")
         calls += parsed
-    return TOOL_MARKUP_RE.sub("", CALL_BLOCK_RE.sub("", reply)).strip(), calls
+    return TOOL_MARKUP_RE.sub("", text).strip(), calls
 
 
-def parse_reply(reply, known=CALLS):
+def field_error(value, schema, path):
+    """The first mismatch against the library's call schema vocabulary, naming the field to correct."""
+    if schema is True:
+        return None
+    if schema is False:
+        return f"{path}: unexpected field"
+    unsupported = schema.keys() - {'anyOf', 'enum', 'const', 'type', 'required', 'properties', 'items', 'additionalProperties',
+                                   'description', 'title', 'default', 'examples', '$comment'}
+    if unsupported:
+        return f"{path}: unsupported schema keyword {min(unsupported)}"
+    if 'anyOf' in schema and all(field_error(value, shape, path) for shape in schema['anyOf']):
+        return f"{path}: does not match any allowed shape"
+    for choices in ([schema['const']] if 'const' in schema else None, schema.get('enum')):
+        if choices is not None and not any(value == choice and isinstance(value, bool) == isinstance(choice, bool) for choice in choices):
+            return f"{path}: value not allowed"
+    kind = schema.get('type')
+    types = {'string': str, 'array': list, 'object': dict, 'boolean': bool, 'integer': int, 'number': (int, float), 'null': type(None)}
+    def matches(name):
+        if name == 'integer' and isinstance(value, float):
+            return value.is_integer()
+        return isinstance(value, types.get(name, ())) and not (name in ('integer', 'number') and isinstance(value, bool))
+
+    if kind and not any(matches(name) for name in (kind if isinstance(kind, list) else [kind])):
+        return f"{path}: expected {kind}"
+    if isinstance(value, list) and 'items' in schema:
+        for index, item in enumerate(value):
+            if error := field_error(item, schema['items'], f'{path}[{index}]'):
+                return error
+    if isinstance(value, dict):
+        for key in schema.get('required', ()):
+            if key not in value:
+                return f"{path}: missing {key}"
+        for key, item in value.items():
+            shape = schema.get('properties', {}).get(key, schema.get('additionalProperties', True))
+            if error := field_error(item, shape, f'{path}.{key}'):
+                return error
+    return None
+
+
+def parse_reply(reply, known=None, *, schemas=None):
     """("chat", text) for a plain answer, ("calls", [call, ...]) for the tree calls of an answer, the text said beside them split off by
     `split_reply` (`query` hands it to the chat as a message). Every call is checked against `known`, the calls the answer may carry with
     their required fields, those of the tool library by default; a plain answer carrying no text is refused."""
@@ -716,11 +824,17 @@ def parse_reply(reply, known=CALLS):
         if not str(text).strip():
             raise protocol_error(EMPTY_ANSWER)
         return "chat", text
-    if not isinstance(calls, list) or not calls or not all(isinstance(call, dict) for call in calls):
+    if isinstance(calls, list) and not calls:
+        raise protocol_error(NO_CALLS)
+    if not isinstance(calls, list) or not all(isinstance(call, dict) for call in calls):
         raise protocol_error("tree calls must be a non-empty JSON list of objects")
+    if known is None:
+        if schemas is None:
+            schemas = call_schemas(load_prompts())
+        known = {tool: [field for field in shape['required'] if field != 'tool'] for tool, shape in schemas.items()}
     for call in calls:
         tool = call.get("tool")
-        if tool not in known:
+        if not isinstance(tool, str) or tool not in known:
             raise protocol_error(f"unknown tree call {tool!r}")
         missing = [name for name in known[tool] if not (isinstance(call.get(name), str) and call[name].strip())]
         if missing:
@@ -739,6 +853,8 @@ def parse_reply(reply, known=CALLS):
                                    or any(isinstance(call.get(field), list) for field in ("sources", "tests"))
                                    or "setup" in call and (call["setup"] is None or isinstance(call["setup"], dict))):
             raise protocol_error(f"edit: missing {' or '.join(EDITABLE)}")
+        if schemas is not None and (error := field_error(call, schemas[tool], tool)):
+            raise protocol_error(error)
     return "calls", calls
 
 
@@ -1490,8 +1606,12 @@ class claude_code_connector:
 # Native tool-use markup a model trained on it may leak around a fenced call block when its tools come as text.
 TOOL_MARKUP_RE = re.compile(r"</?(?:antml:)?(?:function_calls|invoke|parameter)\b[^>]*>")
 # Such markup naming a tool with no call block beside it: the calls the model meant, written where the harness does not read them.
-LEAKED_CALL_RE = re.compile(r"<(?:antml:)?invoke\s+name=\"[^\"]+\"")
-LEAKED_CALL = "tool calls written as native tool-use markup (<invoke name=…>) are not run: write them as JSON in one ```syngate block"
+LEAKED_CALL_RE = re.compile(r"<(?:[｜|]DSML[｜|]\s*|antml:)?(?:invoke\s+name\s*=|function_calls\b)", re.I)
+CALL_SHAPE_RE = re.compile(r'\[?\s*\{\s*"(?:tool|kind|calls)"\s*:')
+CALL_GUIDANCE = 'use one answer object such as {"kind":"text","text":"Done."}, or put the JSON call list in its calls field with kind "calls"; in plain delivery use one ```syngate block'
+LEAKED_CALL = "native tool-use markup is not a call carrier: " + CALL_GUIDANCE
+BARE_CALL = "bare tool calls have no answer envelope: " + CALL_GUIDANCE
+BROKEN_ANSWER = "expected one valid answer object: " + CALL_GUIDANCE
 
 
 # The built-in connectors; the OpenAI-compatible API connections come from the server settings (`api_connection`).

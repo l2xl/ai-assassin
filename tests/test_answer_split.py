@@ -67,17 +67,34 @@ def test_calls_written_as_native_tool_markup_without_a_call_block_are_refused_ba
     base, app = server
     with pytest.raises(synthetic.protocol_error, match="tool-use markup"):
         synthetic.parse_reply(LEAKED)
-    with pytest.raises(synthetic.protocol_error, match="tool-use markup"):
-        synthetic.parse_reply({"kind": "text", "text": "Checking." + LEAKED})
+    dsml = '<｜DSML｜function_calls>\n<｜DSML｜invoke name="query">\n</｜DSML｜invoke>\n</｜DSML｜function_calls>'
+    bare = {"tool": "query", "uid": "@"}
+    broken = '{"kind":"calls","calls":[{"tool":"query"} {"tool":"query"}]}'
+    malformed = (LEAKED, dsml, bare, json.dumps(bare), json.dumps([bare]), json.dumps(bare) * 2, broken,
+                 {"calls": [bare]}, {"kind": "typo", "calls": [bare]}, {"kind": "text", "text": [bare]},
+                 {"kind": "text", "text": "Note.", "typo": [bare]})
+    for attempt in malformed:
+        with pytest.raises(synthetic.protocol_error, match="syngate|answer object"):
+            synthetic.parse_reply(attempt)
+    for note in ('Write `<invoke name="query">` only as an example.', '```xml\n' + dsml + '\n```',
+                 'Example: ' + json.dumps(bare), json.dumps(bare) + ' illustrates a bare call.', '> ' + dsml, 'Use ` ```syngate ` to open the block.'):
+        assert synthetic.parse_reply(note) == ("chat", note)
+    example = '````markdown\n```syngate\n' + json.dumps([bare]) + '\n```\n````'
+    assert synthetic.parse_reply(example) == ('chat', example)
+    for note in (LEAKED, dsml, broken, json.dumps(bare), example):
+        assert synthetic.parse_reply({"kind": "text", "text": note}) == ("chat", note)
     block = '```syngate\n[{"tool": "query", "uid": "@"}]\n```'
+    with pytest.raises(synthetic.protocol_error, match='bare tool calls'):
+        synthetic.parse_reply(json.dumps(bare) + '\n' + block)
     assert synthetic.parse_reply('<invoke name="query">\n</invoke>\n' + block)[0] == "calls"  # beside a call block the markup is only stripped
     assert synthetic.parse_reply("Write `<invoke>` in a prompt and the model may answer with it.") == (
         "chat", "Write `<invoke>` in a prompt and the model may answer with it.")  # a mention in prose is no markup
-    app.connectors = {"echo": (scripted := Scripted(LEAKED, block, {"kind": "text", "text": "Read it."}))}
+    app.connectors = {"echo": (scripted := Scripted(dsml, block, {"kind": "text", "text": "Read it."}))}
     outcome = turn(base, app, "ROOT", "Show the status.")
     assert outcome["applied"][0].startswith("- answer refused: ") and outcome["reply"] == "Read it."
     assert scripted.heard[1]["text"].startswith("Your last answer was refused") and "syngate" in scripted.heard[1]["text"]
-    assert len(scripted.heard) == 3  # the refusal, then the call block's query, then the text answer
+    assert 'No calls ran' in scripted.heard[1]['text']
+    assert outcome['calls'] == [bare] and len(scripted.heard) == 3
 
 
 @pytest.mark.syngate("SYNTHETIC-ANSWER-EMPTY")

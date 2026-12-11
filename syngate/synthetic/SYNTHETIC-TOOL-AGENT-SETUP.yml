@@ -4,4 +4,4 @@ test: 628b4ccc95384e15d6012fcb7a209eba3cdabbf3ae75df7b0c544af6304652a2
 review: ffa40b637679d5ae998828a69fe30ff0f432e1bb3ec927d4002bf2bdb0f5fca7
 ---
 Subagent setup
-is the connection and model of the models listing an agent call may name for its subagent to run on, the delegating chat's own setup standing without it.
+honors an explicitly requested listed connection and model for both named and item-bound agents throughout permission checks and dispatch; an invalid explicit setup is refused without default routing. Without an override a named agent uses its configured route and an item-bound agent inherits the caller’s setup.

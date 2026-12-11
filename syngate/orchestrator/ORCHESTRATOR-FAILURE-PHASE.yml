@@ -1,0 +1,7 @@
+---
+parents: [ORCHESTRATOR-FAILURE]
+order: 10
+test: ~
+---
+Failed turn
+ends at the phase whose fault it met — turn preparation, model ranking, agent match, file measuring, LLM query, answer format, security scan or tool execution — its outcome naming the phase and the diagnosis, and its error message in the log naming the phase.

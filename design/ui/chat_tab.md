@@ -4,7 +4,7 @@
 
 A chat session is rendered by one component of the page, whatever shows it: the log with its
 turn blocks, call lines, queued messages, recommendation and alert messages, the reply line with
-its hint, clear mark and mention hint, the strip — chat pill, setup pill, permission switches,
+its hint and failure pill, clear mark and mention hint, the strip — chat pill, setup pill, permission switches,
 behaviour control — and the message marks. The component is given a session's address and the
 element it mounts in, and holds no knowledge of where that element stands. Two places mount it:
 

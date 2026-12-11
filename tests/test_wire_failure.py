@@ -14,6 +14,7 @@ from ai_scratcher import pruning
 import wirelog
 from test_assassin_ui import app  # noqa: F401 -- the app fixture
 from test_assassin_ui_api import SETUP, Scripted
+from conftest import ranked
 
 
 def turn_of(app, uid, text):
@@ -81,18 +82,16 @@ def test_a_turn_stopped_by_the_user_is_a_stop_failure_and_one_stopped_by_an_engi
 @pytest.mark.syngate("SYNTHETIC-WIRE-ERROR", "service")
 def test_a_model_service_failing_in_a_turn_is_a_service_failure_naming_the_locator_moved_to_or_none(tmp_path):
     first, second = {"connection": "a", "model": "m"}, {"connection": "b", "model": "m"}
-    passing = {"b"}
+    faults = {"a": "timed out", "b": "down"}
 
-    def probe(role, locator):
-        if locator["connection"] not in passing:
-            raise services.service_error("refused")
+    def call(locator):
+        raise services.service_error(faults[locator["connection"]])
     log = wirelog.store(tmp_path)
-    health = services.health(lambda: [("embed", [first, second])], probe)
     with wirelog.bind(log, "ITEM/1", "ITEM/1:1"):
-        assert health.failed("embed", services.service_error("timed out")) == second
-        passing.clear()
-        assert health.failed("embed", services.service_error("down")) is None
-    health.failed("embed", services.service_error("unbound"))  # no turn bound: no chat's failure
+        with pytest.raises(services.service_failure):
+            services.serve("embed", [first, second], call)
+    with pytest.raises(services.service_failure):
+        services.serve("embed", [first], call)  # no turn bound: no chat's failure
     moved, failed = log.entries("ITEM/1")
     assert [entry["stage"] for entry in (moved, failed)] == ["service embed", "service embed"]
     assert log.payload(moved) == {"message": "timed out", "locator": first, "moved_to": second}
@@ -124,7 +123,7 @@ def test_a_pruning_failure_swallowed_after_the_reply_joins_the_entries_of_its_tu
 
     def broken(name, data):
         raise RuntimeError("the judge broke")
-    monkeypatch.setattr(synthetic, "agent_locator", lambda section, name: {"connection": "echo", "model": "model-a"} if name == pruning.AGENT else None)
+    ranked(app, {pruning.AGENT: {"connection": "echo", "model": "model-a"}})
     monkeypatch.setattr(app, "_run_verdict", broken)
     app.connectors = {"echo": Spanless({"kind": "text", "text": "a reply worth judging"})}
     key, _ = turn_of(app, "LEAF-001", "Say something.")

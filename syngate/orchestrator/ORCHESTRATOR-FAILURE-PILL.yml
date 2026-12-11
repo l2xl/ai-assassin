@@ -1,0 +1,7 @@
+---
+parents: [ORCHESTRATOR-FAILURE, AI-CHAT]
+order: 410
+test: ~
+---
+Failure pill
+stands beside the reply line's input while the chat's last turn failed, naming the phase, and leaves with the next turn's start; the input and the send stay enabled throughout.

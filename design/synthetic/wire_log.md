@@ -51,8 +51,8 @@ One recorder, `wirelog`, serves all three. A layer never takes a log argument. T
 binds the recorder to the turn (session address and turn address) for the thread running it. Every
 thread it starts for that turn (a background prune verdict) carries the binding over explicitly; a
 delegated or an off-context session is a session of its own and binds its own. A layer that finds no binding
-records nothing: server-level probes at start-up and the alert's rechecks belong to no chat and stay
-out of the log. They are told on the server's error output, as now.
+records nothing: a call made outside any turn belongs to no chat and stays out of the log. It is
+told on the server's error output, as now.
 
 One round therefore shows up at two layers on purpose. The Orchestrator's `dispatch` entry says what
 the harness asked. The connection's `request` entries say what the provider was actually sent:
@@ -158,8 +158,9 @@ one, the request it answers. These cases are covered:
   socket error. A load refusal and a format refusal each get their own failure before the retry's
   new request.
 - a malformed answer (`orchestrator parse`): the `protocol_error` and the answer as received.
-- a model service failing in the middle of a turn (`service <role>`): what failed, and the locator
-  the health moved on to, or none.
+- a model service call failing on a locator (`service <role>`, `agent <name>`): what failed, and the
+  locator the call moves on to, or none.
+- a turn failing at a phase (`orchestrator <phase>`): the phase and the diagnosis the turn ends with.
 - a verdict agent whose answer cannot be read (`agent <name>`): the answer as received.
 - a turn ended by a stop, a harness bug or an engine restart (`orchestrator stop`,
   `orchestrator interrupted`, `orchestrator restart`).

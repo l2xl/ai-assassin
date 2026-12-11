@@ -1,0 +1,7 @@
+---
+parents: [ORCHESTRATOR-FAILURE]
+order: 60
+test: ~
+---
+Pruning failure
+marks the user's message of the ended turn with the pruning phase and its diagnosis, the turn's reply kept.

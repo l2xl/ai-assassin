@@ -1,0 +1,7 @@
+---
+parents: [ORCHESTRATOR-FAILURE]
+order: 50
+test: ~
+---
+Failure note
+heads the next turn of the conversation with every message whose turn failed since the last note, its phase and its diagnosis, told once; a message the turn sends again is not named.

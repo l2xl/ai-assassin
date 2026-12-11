@@ -220,6 +220,10 @@ body.tree-folded #tree-edge { display: none; }
 .chat-msg.ai, .chat-msg.error, .chat-msg.stopped { justify-content: flex-end; }
 .chat-msg.ai .msg-body { max-width: 92%; background: var(--accent-soft); }
 .chat-msg.error { color: var(--red); } .chat-msg.error .msg-body { background: var(--red-soft); }
+.msg-failure { float: right; margin: 0 0 0.3rem 0.6rem; padding: 0 0.5rem; border: 1px solid currentColor; border-radius: 999px; background: var(--red-soft); color: var(--red); font: inherit; font-size: 0.85em; line-height: 1.55; cursor: pointer; }
+.msg-failure:hover, .msg-failure:focus-visible { background: color-mix(in oklab, var(--red) 18%, transparent); }
+.msg-failure-text { clear: both; margin: 0.4rem 0 0; padding: 0.4rem 0.6rem; border-left: 2px solid var(--red); background: var(--red-soft); color: var(--red); white-space: pre-wrap; font-size: 0.85em; }
+.pill.chat-failure { color: var(--red) !important; --tint: var(--red-soft) !important; border-color: currentColor; }
 .chat-msg.stopped { color: var(--dim); } .chat-msg.stopped .msg-body { border-top: 1px solid var(--line); border-radius: 0; }
 .chat-msg.stopped .msg-body::before { content: "■ stopped — "; }
 .chat-msg.note { padding: 0.35rem 0; }
@@ -838,17 +842,6 @@ const runtime = component("runtime", { keys: ["job", "since_offset"], match: (ar
 const synthetic = component("synthetic", { keys: ["session"],
   match: (args, event) => event.event === "services" || ("session" in args ? event.session === args.session : event.event === "chat") });
 
-// The blocking alert's retry (ORCHESTRATOR-SERVICES-RETRY): the failed model services are checked again; its outcome comes as the next
-// `services` event, which tells it by a toast -- a cleared alert reaches every chat by its `chat` events.
-async function retryServices() {
-  state.retrying = true;
-  try { await synthetic.command("services-retry"); } catch (err) { state.retrying = false; toast(`the retry failed: ${err.message}`); }
-}
-function servicesTold({ alert }) {
-  if (!state.retrying) return;
-  state.retrying = false;
-  toast(alert ? `still blocked — ${alert}` : "the model services answer again", alert ? "" : "info");
-}
 
 // A toast goes by itself, by a click, and waits under the pointer.
 function toast(message, cls = "") {
@@ -1592,7 +1585,7 @@ async function reloadChats() {
 }
 function chatsEvent(event) {
   if (event.event === "snapshot") return takeChats({ version: event.version, chats: event.chats, live: event.live });
-  if (event.event === "services") { state.setup = event.setup || null; servicesTold(event); renderSoon(); return; }
+  if (event.event === "services") { state.setup = event.setup || null; renderSoon(); return; }
   if (event.event !== "chat") return;
   state.chatsVersion = Math.max(state.chatsVersion, event.version);
   sessionEvent(event);
@@ -1627,7 +1620,7 @@ function takeSession({ session: address, version, chat: told, gone }, read = tru
   const whole = { ...chat, address, log: known ? log : held?.log ?? [], ...steps };
   if (chat.uid != null && !live && !chat.turn) {
     state.chats.set(address, { address, uid: chat.uid, number: chat.number, filed: true, started: chat.started, title: logTitle(whole.log) || was?.title || "",
-      messages, origin: chat.origin, state: chat.state, ...(chat.asked != null ? { asked: chat.asked } : {}), ...(chat.services ? { services: true } : {}) });
+      messages, origin: chat.origin, state: chat.state, ...(chat.asked != null ? { asked: chat.asked } : {}) });
     if (known) state.whole.set(address, { ...whole, summed: messages });
     return;
   }
@@ -1710,11 +1703,37 @@ function messageHtml(m, index, busy, last) {
       + `<button type="button" class="msg-drop" title="remove the failed turn from the log">${MARK.remove}</button>`
     : `<button type="button" class="msg-child" title="ask the AI to make the kept text a child item">${MARK.child}</button><button type="button" class="msg-sibling" title="ask the AI to make the kept text the next sibling item">${MARK.sibling}</button>`;
   const [agent, turn] = String(m.agent || "").split(":");
-  const from = m.agent ? `<div class="msg-from" title="${esc(m.prompt || "")}">delegated by ${agent.includes("/") ? sessionLink(agent) : esc(agent)}${turn ? ` (turn ${esc(turn)})` : ""}</div>`
+  const from = m.role === "error" && m.phase ? `<div class="msg-from">failed at ${esc(m.phase)}</div>` : m.agent ? `<div class="msg-from" title="${esc(m.prompt || "")}">delegated by ${agent.includes("/") ? sessionLink(agent) : esc(agent)}${turn ? ` (turn ${esc(turn)})` : ""}</div>`
     : m.agent_report ? `<div class="msg-from">report of ${m.session ? sessionLink(m.session) : uidLink(m.agent_report)}</div>` : m.statement ? '<div class="msg-from">statement changed</div>' : m.notice ? '<div class="msg-from">harness notice</div>' : "";
   return `<div class="chat-msg ${m.role}${m.agent ? " agent" : ""}${m.agent_report ? " agent-report" : ""}${out ? " dropped" : ""}" data-index="${index}">`
     + (m.role === "ai" && m.turn != null ? pruneMark(index, "reply", m) : "")
-    + `<div class="msg-body">${from}${partsHtml(m, busy)}${mediaHtml(m.media)}</div>` + (right ? `<span class="msg-tools right">${right}</span>` : "") + "</div>";
+    + `<div class="msg-body">${failureHtml(m, index)}${from}${partsHtml(m, busy)}${mediaHtml(m.media)}${failureTextHtml(m, index)}</div>` + (right ? `<span class="msg-tools right">${right}</span>` : "") + "</div>";
+}
+// The failure mark of a user's message whose turn failed (ORCHESTRATOR-FAILURE-MARK): at its right, naming the phase, the diagnosis unfolding
+// under the message on a click; the open ones are this tab's, by the message's place in its chat.
+const failureOpen = new Set();
+let renderingChat = "";  // the chat whose log is being rendered, which a message's index is a place in
+const failureKey = (index) => `${renderingChat}#${index}`;
+function failureHtml(m, index) {
+  if (m.role !== "user" || !m.failure) return "";
+  const open = failureOpen.has(failureKey(index));
+  return `<button type="button" class="msg-failure" aria-expanded="${open}" title="${esc(`the turn of this message failed at ${m.failure.phase}: ${m.failure.diagnosis}`)}">⚠ ${esc(m.failure.phase)} failed</button>`;
+}
+function failureTextHtml(m, index) {
+  return m.role === "user" && m.failure && failureOpen.has(failureKey(index)) ? `<pre class="msg-failure-text">${esc(m.failure.diagnosis)}</pre>` : "";
+}
+function toggleFailure(h, row) {
+  const key = `${chatKey(chatAt(h))}#${row.dataset.index}`;
+  if (!failureOpen.delete(key)) failureOpen.add(key);
+  renderSoon();
+}
+// The failure pill's click: the last message whose turn failed brought into view, its diagnosis unfolded.
+function showFailed(host) {
+  const rows = [...host.querySelectorAll(".chat-msg.user")].filter((row) => row.querySelector(".msg-failure"));
+  const row = rows[rows.length - 1];
+  if (!row) return;
+  if (row.querySelector(".msg-failure").getAttribute("aria-expanded") !== "true") row.querySelector(".msg-failure").click();
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 function foldMark(folded, exchange, frozen) {
   const title = exchange ? (folded ? "expand — the text rejoins the exchange" : "fold — the text leaves the exchange") : folded ? "expand" : "fold to the first line";
@@ -1993,7 +2012,7 @@ function decorateChat(el, h) {
     + '<input type="file" class="reply-file" multiple hidden>'
     + '<textarea class="block-text chat-input" spellcheck="true"></textarea>';
   if (chat && state.replies.has(key)) { if (!box.lastChild.value) box.lastChild.value = state.replies.get(key); state.replies.delete(key); }
-  box.lastChild.placeholder = state.setup ? state.setup : kept?.services ? `blocked — ${kept.asked} · a message sent now waits queued` : kept?.turn ? "Waiting AI response" : chat ? "Type message · Ctrl/⌘+Enter sends" : "Type a message to start new chat";
+  box.lastChild.placeholder = state.setup ? state.setup : kept?.turn ? "Waiting AI response" : chat ? "Type message · Ctrl/⌘+Enter sends" : "Type a message to start new chat";
   box.lastChild.tabIndex = chat || editing ? 0 : -1;
   if (!chat) {
     setHtml(box.querySelector(".reply-media"), "");
@@ -2004,6 +2023,7 @@ function decorateChat(el, h) {
   }
   const connector = state.model.connectors[chat.connector], advanced = advancedModes(chat.connector), running = busy(chat), several = Object.keys(state.model.connectors).length > 1;
   const at = `${chatKey(chat)}:`;
+  renderingChat = chatKey(chat);
   setHtml(box.querySelector(".chat-log"), chat.log.map((m, i) => m.role === "link" ? linkLineHtml(m, i) : m.role === "user" ? messageHtml(m, i, running, i === chat.log.length - 1)
     : turnHtml(m.steps, at + i, m.text, i) + (m.role === "ai" && !m.text.trim() && !m.media?.length ? "" : messageHtml(m, i, running, i === chat.log.length - 1))
       + activityHtml(m.steps, at + i)).join("")  // a turn that ended on its calls says nothing more: its blocks are the answer
@@ -2016,8 +2036,9 @@ function decorateChat(el, h) {
       : '<button type="button" class="pill chat-stop" title="stop the turn now — nothing more of it is applied">■ stop</button>')
     : h.tab ? "" : `<button type="button" class="pill chat-hide" title="${editing ? "done — the statement is saved, the editor and the chat closed (Esc); Ctrl/⌘+Enter sends it"
       : none ? "cancel — nothing was sent, the chat is hidden" : "hide the chat here — ▾ lists it again, nothing is lost"}">${none ? "cancel" : "▴ done"}</button>`;
-  const retryPill = kept?.services ? `<button type="button" class="pill chat-services-retry" title="blocked — ${esc(kept.asked)}: check the failed model services again; once every role answers the alert clears and the queued messages are sent">↻ retry services</button>` : "";
-  setHtml(tools, sendPill + statePill + retryPill + (editing ? `<span class="pill save-mark" data-uid="${esc(h.uid)}"></span>` : "")
+  // The failure pill (ORCHESTRATOR-FAILURE-PILL): the chat's last turn failed; the reply line stays free, a send starts the next turn.
+  const failure = !running && kept?.failure, failurePill = failure ? `<button type="button" class="pill chat-failure" title="${esc(`the last turn failed at ${failure.phase}: ${failure.diagnosis}`)} — click to show the message">⚠ ${esc(failure.phase)} failed</button>` : "";
+  setHtml(tools, sendPill + statePill + failurePill + (editing ? `<span class="pill save-mark" data-uid="${esc(h.uid)}"></span>` : "")
     + `<span class="pill chat-pill${running ? " busy" : ""}">`
     + `<button type="button" class="chat-setup" title="${several ? "connector" : esc(connector.label)} · model · effort — click to change">`
     + [several && connector.label, connector.models.find((m) => m.id === chat.model)?.name ?? chat.model, effortsOf(chat.connector, chat.model).includes(chat.effort) && chat.effort]
@@ -3918,7 +3939,8 @@ mainPanel.addEventListener("click", (event) => {
   else if (target.closest(".chat-hide")) closeChat(h);
   else if (target.closest(".finding-accept, .finding-drop")) settleFinding(chat, Number(target.closest(".finding").dataset.finding), target.closest(".finding-accept") ? "accept" : "drop");
   else if (target.closest(".rec-accept, .rec-deny")) answerRecommendation(chat, Boolean(target.closest(".rec-accept")));
-  else if (target.closest(".chat-services-retry")) retryServices();
+  else if (target.closest(".chat-failure")) showFailed(target.closest(".chat-host"));
+  else if (target.closest(".msg-failure")) toggleFailure(h, target.closest(".chat-msg"));
   else if (target.closest(".chat-stop")) stopTurn(chat);
   else if (target.closest(".queue-send")) stopTurn(chat, true);
   else if (target.closest(".chat-send")) sendChat(h, null, false, null, "queue");

@@ -6,6 +6,11 @@
 listing and removing a preset and printing its routes -- docker and the servers scripted, none of them run."""
 
 import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from zipfile import ZipFile
 
 import pytest
 import yaml
@@ -23,6 +28,26 @@ services:
   judge:
     ports: ["127.0.0.1:19002:8080"]
     labels: ["ai-assassin.serve=chat", "ai-assassin.model=tiny-chat"]
+"""
+
+
+# A preset of one llama.cpp router serving its models behind one port, a model of the card served by its GPU variant alone.
+ROUTED = """
+name: assassin-routed
+x-assassin:
+  description: A routed test preset
+  models:
+    big-embed: {serve: embedding, gpu: true, memory-mb: 800, family: big}
+    tiny-embed: {serve: embedding, family: tiny}
+services:
+  router:
+    ports: ["127.0.0.1:19005:8080"]
+    labels: {ai-assassin.serve: router}
+"""
+GPU_VARIANT = """
+services:
+  router:
+    deploy: {resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}}
 """
 
 
@@ -177,12 +202,14 @@ def test_down_removes_the_containers_and_keeps_the_volume(tmp_path):
 
 
 @pytest.mark.syngate("LOCAL-MODELS-ROUTES")
-def test_routes_are_the_settings_reaching_the_preset(capsys):
-    routes = local_models.routes(local_models.read_preset(local_models.presets()["cuda-4gb"]))
-    assert routes["connections"]["cuda-4gb-embed"] == {"label": "cuda-4gb embed", "base_url": "http://127.0.0.1:18081/v1", "models": ["bge-m3"], "serves": "embedding"}
-    assert routes["orchestrator"] == {"embed": {"connection": "cuda-4gb-embed", "model": "bge-m3"},
-                                      "rerank": {"connection": "cuda-4gb-rerank", "model": "bge-reranker-v2-m3"}}
-    assert local_models.main(["routes", "cuda-4gb"]) == 0
+def test_routes_are_the_settings_reaching_the_preset(tmp_path, capsys, monkeypatch):
+    routes = local_models.routes(local_models.read_preset(write_preset(tmp_path)))
+    assert routes["connections"]["test-embed"] == {"label": "test embed", "base_url": "http://127.0.0.1:19001/v1", "models": ["tiny-embed"], "serves": "embedding"}
+    assert set(routes) == {"connections"}  # no orchestrator route: the model ranking routes every role
+    routed = local_models.routes(local_models.read_preset(write_preset(tmp_path, "routed", text=ROUTED)))["connections"]
+    assert list(routed) == ["routed"] and [model["id"] for model in routed["routed"]["models"]] == ["tiny-embed"]  # a router's models: one connection
+    monkeypatch.setattr(local_models, "card_memory", lambda sh=None: None)
+    assert local_models.main(["--root", str(tmp_path), "routes", "test"]) == 0
     assert json.loads(capsys.readouterr().out) == routes
 
 
@@ -199,13 +226,81 @@ def test_routes_list_efforts_and_reasoning_budgets_of_chat_models_alone(tmp_path
         assert not {"efforts", "reasoning_budgets"} & set(connections[f"mix-{role}"])
 
 
-@pytest.mark.syngate("LOCAL-MODELS-CUDA-4GB")
-def test_cuda_4gb_preset_serves_embedding_and_rerank_within_4_gb():
-    preset = local_models.read_preset(local_models.presets()["cuda-4gb"])
-    assert {role: (model["serve"], model["port"], model["gpu"]) for role, model in preset["models"].items()} == {
-        "embed": ("embedding", 18081, True), "rerank": ("reranking", 18082, True)}
-    assert sum(model["memory_mb"] for model in preset["models"].values()) <= 4096
-    assert preset["project"] == "assassin-cuda-4gb" and preset["host"] is None
+@pytest.mark.syngate("LOCAL-MODELS-LOCAL")
+def test_local_preset_serves_a_cpu_embedding_and_rerank_pair_and_the_bge_pair_on_a_4_gb_card_from_one_router():
+    folder = local_models.presets()["local"]
+    cpu, gpu = local_models.read_preset(folder), local_models.read_preset(folder, gpu=True)
+    assert {name: (model["serve"], model["gpu"]) for name, model in cpu["models"].items()} == {
+        "embeddinggemma-300m": ("embedding", False), "jina-reranker-v2-multilingual": ("reranking", False)}
+    assert {name: model["serve"] for name, model in gpu["models"].items() if model["gpu"]} == {"bge-m3": "embedding", "bge-reranker-v2-m3": "reranking"}
+    assert set(cpu["models"]) < set(gpu["models"]) and {model["port"] for model in gpu["models"].values()} == {18090}
+    assert {model["service"] for model in gpu["models"].values()} == {"router"}  # one container serves all four
+    assert sum(model["memory_mb"] for model in gpu["models"].values() if model["gpu"]) <= 4096
+    assert gpu["project"] == cpu["project"] == "assassin-local" and gpu["host"] is None
+    compose = yaml.safe_load((folder / "compose.yaml").read_text())
+    assert "deploy" not in compose["services"]["router"] and compose["services"]["router"]["image"].endswith(":server")  # the CPU variant needs no card
+    for ini, names in (("cpu.ini", set(cpu["models"])), ("gpu.ini", set(gpu["models"]))):
+        sections = {line.strip()[1:-1] for line in (folder / ini).read_text().splitlines() if line.startswith("[") and line.strip() != "[*]"}
+        assert sections == names, ini  # the router's preset lists the models the preset describes, by the same ids
+
+
+def test_wheel_contains_local_router_presets(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    for name in ("pyproject.toml", "README.md", "LICENSE.md"):
+        shutil.copy2(root / name, tmp_path)
+    shutil.copytree(root / "src", tmp_path / "src", ignore=shutil.ignore_patterns("*.egg-info", "__pycache__"))
+    subprocess.run([sys.executable, "-c", "from setuptools.build_meta import build_wheel; build_wheel('dist')"],
+                   cwd=tmp_path, check=True)
+    wheel, = (tmp_path / "dist").glob("*.whl")
+    with ZipFile(wheel) as archive:
+        required = {f"ai_scratcher/model_presets/local/{name}" for name in ("compose.yaml", "compose.gpu.yaml", "cpu.ini", "gpu.ini")}
+        assert not (required - set(archive.namelist()))
+
+
+@pytest.mark.syngate("LOCAL-MODELS-ROUTER")
+def test_a_router_service_serves_the_models_the_preset_lists_behind_its_one_port(tmp_path):
+    preset = local_models.read_preset(write_preset(tmp_path, "routed", text=ROUTED))
+    assert {name: (model["serve"], model["port"], model["service"]) for name, model in preset["models"].items()} == {"tiny-embed": ("embedding", 19005, "router")}
+    host = Host(answering=(19005,))
+    local_models.up(preset, sh=host.sh, fetch=host.fetch)
+    assert host.asked == [("http://127.0.0.1:19005/v1/embeddings", {"model": "tiny-embed", "input": ["probe"]})]  # each model by its id
+    entry = local_models.connection_entry(preset)
+    assert entry["base_url"] == "http://127.0.0.1:19005/v1" and entry["models"] == [{"id": "tiny-embed", "serves": "embedding", "family": "tiny"}]
+
+
+@pytest.mark.syngate("LOCAL-MODELS-GPU-VARIANT")
+def test_the_gpu_variant_is_merged_over_the_compose_file_where_a_card_answers(tmp_path, monkeypatch):
+    folder = write_preset(tmp_path, "routed", text=ROUTED)
+    (folder / "compose.gpu.yaml").write_text(GPU_VARIANT)
+    cpu, gpu = local_models.read_preset(folder), local_models.read_preset(folder, gpu=True)
+    assert list(cpu["models"]) == ["tiny-embed"] and list(gpu["models"]) == ["big-embed", "tiny-embed"] and gpu["models"]["big-embed"]["gpu"]
+    assert local_models.compose_argv(gpu, "up")[2:7] == ["-f", str(folder / "compose.yaml"), "-f", str(folder / "compose.gpu.yaml"), "-p"]
+    assert local_models.compose_argv(cpu, "up")[2:5] == ["-f", str(folder / "compose.yaml"), "-p"]
+    assert local_models.gpu_wanted(folder, Host(memory=4096).sh) and not local_models.gpu_wanted(folder, Host(memory=0).sh)
+    composed = []
+    monkeypatch.setattr(local_models, "up", lambda preset, wait=None: composed.append(preset["gpu"]))
+    monkeypatch.setattr(local_models, "card_memory", lambda sh=None: 4096)
+    assert local_models.main(["--root", str(tmp_path), "up", "routed"]) == 0 and local_models.main(["--root", str(tmp_path), "up", "routed", "--cpu"]) == 0
+    assert composed == [True, False]
+
+
+@pytest.mark.syngate("LOCAL-MODELS-CONNECTION")
+def test_the_local_connection_is_configured_by_the_preset_alone_and_offers_the_models_its_router_lists(tmp_path):
+    folder = write_preset(tmp_path, "local", text=ROUTED)
+    (folder / "compose.gpu.yaml").write_text(GPU_VARIANT)
+    connection = local_models.local_connection(cwd=tmp_path)
+    assert connection.read_config()["base_url"] == "http://127.0.0.1:19005/v1" and connection.name == "local"
+    connection.listed = lambda config: ({"tiny-embed": "loaded"}, True)  # the router lists the CPU model alone
+    told = connection.settings()
+    assert told["models"] == [] and [(model["id"], model["serves"]) for model in told["services"]] == [("tiny-embed", ["embedding"])]
+    assert not connection.available()  # it serves no chat: never in the chats' model menu
+    connection.listed = lambda config: ({}, False)  # the router does not answer: nothing offered
+    assert connection.settings()["services"] == []
+    from ai_scratcher import assassin_ui
+    syngate = tmp_path / "syngate"
+    syngate.mkdir()
+    app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=syngate)
+    assert isinstance(app.sync_connections()["local"], local_models.local_connection) and "local" not in app.settings("connections")
 
 
 @pytest.mark.syngate("LOCAL-MODELS-MI50-HOST")

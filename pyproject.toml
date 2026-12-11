@@ -22,7 +22,7 @@ assassin-status = "ai_scratcher.assassin_status:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-ai_scratcher = ["assassin_ui.html", "markdown.js", "markdown_frame.html", "prompts/*.md", "model_presets/*/compose.yaml"]
+ai_scratcher = ["assassin_ui.html", "markdown.js", "markdown_frame.html", "prompts/*.md", "model_presets/*/compose.yaml", "model_presets/*/compose.gpu.yaml", "model_presets/*/*.ini"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

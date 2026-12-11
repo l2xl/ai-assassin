@@ -1,0 +1,55 @@
+# Model preset local: the orchestrator's embedding and rerank models of this machine, one llama.cpp server in router mode -- one
+# container, one port, every model routed by the `model` of its request. This file runs on the CPU alone; on a machine whose NVIDIA
+# card answers, `compose.gpu.yaml` is merged over it: the CUDA image, the card, and the larger models on the card beside the CPU ones.
+# An independent docker compose project -- `assassin-models up local`, or `docker compose up -d --wait` in this folder.
+name: assassin-local
+
+x-assassin:
+  description: Embedding and rerank models of this machine, on the CPU and, with an NVIDIA card, on the card
+  # The models the router serves, by the id a request names: what each serves, whether it runs on the card -- served only by the GPU
+  # variant -- the card memory it declares, and what the model ranking reads of it.
+  models:
+    bge-m3:
+      serve: embedding
+      gpu: true
+      memory-mb: 800
+      family: bge
+      tier: 2
+      strengths: multilingual embedding, the better ranking; on the card, about 34 short texts a second on a GTX 1650
+    bge-reranker-v2-m3:
+      serve: reranking
+      gpu: true
+      memory-mb: 800
+      family: bge
+      tier: 2
+      strengths: multilingual reranking, the better ranking; on the card, about 32 pairs a second on a GTX 1650
+    embeddinggemma-300m:
+      serve: embedding
+      family: gemma
+      tier: 1
+      strengths: multilingual embedding small enough for the CPU alone, a weaker ranking than bge-m3
+    jina-reranker-v2-multilingual:
+      serve: reranking
+      family: jina
+      tier: 1
+      strengths: multilingual reranking small enough for the CPU alone, a weaker ranking than bge-reranker-v2-m3
+
+services:
+  router:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    restart: unless-stopped
+    command: ["--models-preset", "/presets/cpu.ini", "--models-max", "4", "--host", "0.0.0.0", "--port", "8080"]
+    volumes: ["models:/root/.cache/llama.cpp", "./:/presets:ro"]
+    ports: ["127.0.0.1:18090:8080"]
+    labels: {ai-assassin.serve: router}
+    # A first start downloads the models: failures do not count until the start period is over.
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 900s
+      start_interval: 3s
+
+volumes:
+  models: {}

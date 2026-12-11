@@ -1,0 +1,7 @@
+---
+parents: [LOCAL-MODELS-PRESET]
+order: 15
+test: ~
+---
+Router service
+of a preset serves several models behind its one port, the preset listing each by the id a request names with what it serves, and is reached through one connection named after the preset.

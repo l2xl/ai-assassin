@@ -1,0 +1,10 @@
+# The GPU variant of the preset local, merged over compose.yaml where an NVIDIA card answers: the CUDA build of the same server, the
+# card handed to it, and the model list of gpu.ini -- the bge models on the card beside the CPU ones of cpu.ini.
+services:
+  router:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    command: ["--models-preset", "/presets/gpu.ini", "--models-max", "4", "--host", "0.0.0.0", "--port", "8080"]
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]

@@ -13,7 +13,7 @@ Presets are found in two places, a project's own standing over a shipped one of 
 
 | preset | for | serves |
 |---|---|---|
-| `cuda-4gb` | a 4 GB NVIDIA card | the orchestrator's embedding and rerank models |
+| `local` | this machine: the CPU, and an NVIDIA card where one answers | the orchestrator's embedding and rerank models, behind one router |
 | `mi50-llamacpp` | the two 32 GB AMD Instinct MI50 cards of the user's server, llama.cpp | generic — no model defined |
 | `mi50-strata` | the same cards, the Strata engine | generic — no model defined |
 
@@ -27,8 +27,13 @@ Besides what compose itself needs, the command reads three things of every servi
 - **its one port**, published on `127.0.0.1` alone — the servers carry no key;
 - **its card**: a service reserving a device is one on the card.
 
-The service's name is its **role**: its connection is `<preset>-<role>`, and a role named `embed`
-or `rerank` is routed to the orchestrator's role of that name. The top-level `x-assassin` holds the
+The service's name is its **role**: its connection is `<preset>-<role>`, and the model ranking takes
+it for the orchestrator's role by what its connection serves. A service labelled `ai-assassin.serve:
+router` is a llama.cpp router serving several models behind its one port: the `models` of
+`x-assassin` list them by the id a request names, each with what it serves, its card memory and
+whether it runs on the card, and they are reached through one connection named after the preset.
+A preset may hold a GPU variant, `compose.gpu.yaml`, merged over its compose file where an NVIDIA
+card answers; a model marked `gpu` is served by that variant alone. The top-level `x-assassin` holds the
 preset's `description` and, for a preset served elsewhere, the docker `host`.
 
 A service states its own health check with a long `start_period`: a model's first start downloads
@@ -54,9 +59,9 @@ beside the shipped ones, is found as the `syngate` command finds it.
 - **`down <preset>`** — removes the project's containers. The volume stays, so the next `up`
   downloads nothing.
 - **`routes <preset>`** — prints the settings that reach the preset, to be merged into
-  `assassin_settings.json`: a connection per model and the orchestrator's routes. A connection of a
-  model that serves no chat says what it `serves`, which is to keep it out of the chats' model menu — the key is written today and not read yet, so until then such
-  a connection is still offered. A connection of a chat model lists the efforts `low`, `medium` and `high` with the reasoning budgets 1024, 2048 and 4096 tokens ([api_models.md](../connections/api_models.md)), the same whether llama.cpp or Strata serves it: both read `reasoning_effort` and `reasoning_budget_tokens` of every request and end a model's thinking at the budget.
+  `assassin_settings.json`: a connection per model. A connection of a
+  model that serves no chat says what it `serves`, which keeps it out of the chats' model menu and
+  tells the model ranking which role it can serve. A connection of a chat model lists the efforts `low`, `medium` and `high` with the reasoning budgets 1024, 2048 and 4096 tokens ([api_models.md](../connections/api_models.md)), the same whether llama.cpp or Strata serves it: both read `reasoning_effort` and `reasoning_budget_tokens` of every request and end a model's thinking at the budget.
 
 ## A preset on another machine
 

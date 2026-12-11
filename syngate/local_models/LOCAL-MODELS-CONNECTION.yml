@@ -1,0 +1,8 @@
+---
+parents: [LOCAL-MODELS, ORCHESTRATOR-SERVICES]
+order: 450
+sources: [src/ai_scratcher/local_models.py]
+test: ~
+---
+Local connection
+is the built-in `local` connection, configured by the preset `local` and by no settings, offering the models the preset describes that its router lists now and serving no chat.

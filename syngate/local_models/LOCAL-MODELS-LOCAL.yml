@@ -1,0 +1,11 @@
+---
+parents: [LOCAL-MODELS]
+order: 20
+sources: [src/ai_scratcher/model_presets/local/compose.yaml]
+test: 6635610ce5d3a3ac484a980e22674bf8bd81a42f7eebd9e5cc4c94d9c88ab379
+review: 349165629826653d0a61078b7ef0ba44cbf6e0819a4c8511d5038d7d675b519d
+---
+Local preset
+`local` serves the orchestrator's embedding and rerank models of this machine from one llama.cpp router on the loopback port 18090: a multilingual embedding and rerank model on the CPU, and beside them, in the GPU variant served where an NVIDIA card answers, bge-m3 and bge-reranker-v2-m3 on a 4 GB card.
+
+[design/local_models/local.md](design/local_models/local.md)

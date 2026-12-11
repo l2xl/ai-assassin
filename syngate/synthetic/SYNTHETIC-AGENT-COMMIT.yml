@@ -6,4 +6,4 @@ test: dbe1c75e5e80239050b15e3e529781c628f4412bbddd17fe6b660dfbe2b0284d
 review: 90e11b1817794e39c4b4e0867c271c0fe48738ed3c86884bfe6e02ae47843779
 ---
 Commit agent
-is an agent listing the git tool alone, told to commit the uncommitted changes from their diff under a one-line subject without a body.
+lists the git tool alone and is instructed to commit changes from their diff under one-line subjects without bodies, check final Git status and explain remaining changes before reporting completion.

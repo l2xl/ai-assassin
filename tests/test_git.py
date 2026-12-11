@@ -5,6 +5,7 @@
 """Git integration: the AI's git tool and its guards, the review refused over uncommitted content and committed itself, and the
 commit made with the AI from the status popup."""
 
+import json
 import shutil
 import subprocess
 import sys
@@ -74,6 +75,18 @@ def test_a_git_call_runs_in_the_project_root_without_a_shell_and_its_outcome_com
     assert "\n".join(outcome["applied"]).startswith("- git add notes.md:\nexit 0\n- git commit -m 'Add the notes; $(touch pwned)':\nexit 0\n[main ")
     assert outcome["reply"] == "Committed." and scripted.heard[2]["text"].startswith(synthetic.RESULTS_PREAMBLE + "- git add notes.md:\nexit 0")
     assert git(app.root, "log", "-1", "--format=%s") == "Add the notes; $(touch pwned)\n" and not (app.root / "pwned").exists()  # no shell saw the line
+
+
+@pytest.mark.syngate("SYNTHETIC-TOOL-GIT", "example")
+def test_git_prompt_commit_example_records_its_multiword_subject(repo):
+    root, _, _ = repo
+    example = {"tool": "git", "command": "commit -m 'Update the guide'"}
+    assert f"`{json.dumps(example)}`" in synthetic.LIBRARY["git"].text
+    (root / "GUIDE.md").write_text("# Updated guide\n")
+    git(root, "add", "GUIDE.md")
+    words, records = gitlib.guard(example["command"])
+    assert records and gitlib.run(root, words).startswith("exit 0\n")
+    assert git(root, "log", "-1", "--format=%s") == "Update the guide\n"
 
 
 @pytest.mark.syngate("SYNTHETIC-TOOL-GIT", "offer")

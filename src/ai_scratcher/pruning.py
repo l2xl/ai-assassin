@@ -249,11 +249,12 @@ class prune_input:
                                *([f"[{index}] {stub}" for index, (_, stub) in enumerate(read, 1)] or ["none"]), "", "AI texts of the turn:", *(f"\n[{index}]\n{text}" for index, _, text in texts)]) if texts else ""
 
 
-def judge_texts(ask, turn, steps, reply=""):
+def judge_texts(ask, turn, steps, reply="", failed=None):
     """The verdicts of the prune agent on the ended turn, by key: of every AI text it finds states nothing new -- restating, or superseded by
     a later text of the turn -- and of every reading it finds the turn's conclusions do not rest on, pruned to its stub. `ask` is the injected
     callable taking the handed text and returning the agent's JSON answer -- `{"texts": [{"index", "new"}], "readings": [{"index", "used"}]}`
-    -- so no connection is bound here. No text means no call; a number not handed, a malformed entry or an `ask` that fails prunes nothing."""
+    -- so no connection is bound here. No text means no call; a number not handed, a malformed entry or an `ask` that fails prunes nothing,
+    the fault of a failing one told to `failed`."""
     handed = prune_input(turn, steps, reply)
     if not handed.indices:
         return {}
@@ -261,7 +262,9 @@ def judge_texts(ask, turn, steps, reply=""):
         answer = ask(handed.data)
         answer = answer if isinstance(answer, dict) else json.loads(answer)
         entries, unused = answer.get("texts"), answer.get("readings")
-    except Exception:  # pruning is best effort: an agent that cannot answer leaves the session whole
+    except Exception as err:  # an agent that cannot answer leaves the session whole, its fault told (ORCHESTRATOR-FAILURE-PRUNE)
+        if failed is not None:
+            failed(err)
         return {}
     verdicts = {}
     for entry in entries if isinstance(entries, list) else ():

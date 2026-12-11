@@ -26,12 +26,13 @@ skills: [call_tool, call_tool_structured, call_tool_text]
 
   A call of a tool outside the tool list is refused. A listed skill naming a `delivery` enters
   only on a connection of it, as the prompt library states.
+- **`prefill`** selects read-only data for the first request, not a command to execute or a tool the agent can call. `git-status` supplies the guarded `git status --short` result (or its failure) to a new detached session, never again on a follow-up. `model-inventory` supplies the rank verdict's `connections` from the same listing the harness checks its answer against. Neither changes the system prompt.
 - **The starting chat covers the lists.** An agent names no `modes` and never runs with less than
   its lists: what the chat that starts it must have, and what happens where it lacks it, is the
   cover of the run in [subagents.md](subagents.md).
-- **Connection and model** are not the prompt's: without an explicit setup on the agent call, the settings select the model locator — `agents` of the
-  `orchestrator` section, a default and an entry by name — pointing to
-  a model of any configured connection, so the same agent is served locally or by a provider.
+- **Connection and model** are not the prompt's: without an explicit setup on the agent call, the
+  orchestrator's model ranking gives the agent its model locators, best first, among the models of
+  every configured connection, so the same agent is served locally or by a provider.
 - **`examples`** are the phrasings the orchestrator's agent match shortlists the agent by; an agent without them is never matched from a message.
 
 The agents shipped (least but not last):
@@ -53,11 +54,12 @@ The agents shipped (least but not last):
 An agent whose front matter declares an answer `schema` — and then neither `tools` nor `skills` —
 is a **verdict agent**: it is offered no tools, its answer is the JSON of that schema, and the harness reads it — it is never a reply of the
 chat. What it is given to judge goes in as fenced data. The orchestrator's judgements are these
-agents, each given by the settings a model locator of its own:
+agents, each served by the model locators the ranking gives it:
 
 - **match** — which of the shortlisted agents a message asks for, or none;
 - **prune** — for every AI text of an ended turn, whether it states something the session lacks;
-- **scan** — the findings in external text: each a span, a category and a reason.
+- **scan** — the findings in external text: each a span, a category and a reason;
+- **rank** — for every role of the model services, its model locators best first among the configured connections.
 
 An agent's item states what its prompt holds — its tools, its skills, its schema, what it is told — since
 that is what a test can assert; what a model then does with it is not a statement of the tree.

@@ -1,0 +1,8 @@
+---
+parents: [SYNTHETIC-OFF-CONTEXT-AGENT]
+order: 80
+sources: [src/ai_scratcher/prompts/commit.md, src/ai_scratcher/prompts/rank.md, src/ai_scratcher/services.py]
+test: ~
+---
+Agent startup input
+adds the output of a declared read-only operation to the agent’s first request as data: working-tree status for commit and the offered model inventory for rank, without granting another tool or changing the system prompt.

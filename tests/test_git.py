@@ -20,6 +20,7 @@ import synthetic
 from ai_scratcher import gitlib
 from test_assassin_ui import Page, call, chrome, console, hang_up, watching  # noqa: F401 -- the page fixtures
 from test_assassin_ui_api import SETUP, Scripted, calls, refused, turn
+from conftest import ranked
 
 
 def git(root, *args):
@@ -222,7 +223,7 @@ def test_the_popup_offers_the_commit_with_ai_and_holds_the_review_while_its_foot
     from test_agents import Routed
     app.connectors = {"echo": (scripted := Routed({"kind": "text", "text": "Committed."}))}
     (app.root / ".git" / "info" / "exclude").write_text(f"{app.settings_file.name}\n")  # the server's own settings are no change of the project
-    app.write_settings("orchestrator", {"agents": {"default": {"connection": "echo", "model": "model-a"}}})  # the route of the commit agent
+    ranked(app, {"default": {"connection": "echo", "model": "model-a"}})  # the route of the commit agent
     page = Page(chrome, f"{base}/?token={app.token}")
     page.wait("document.querySelector('#tree [data-path]')")
     popup = "document.querySelector('#doc .block[data-uid=\"LEAF-001\"] legend .status').click()"

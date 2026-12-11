@@ -13,6 +13,7 @@ from test_agents import Heard
 from test_assassin_ui import (EchoConnector, GatedConnector, LEAF_BLOCK, RunningAgentConnector, app, call, chrome, enter_reply,  # noqa: F401 -- fixtures
                               item_page, open_chat, reload, send, server)
 from test_matching import MatchingConnection, embed
+from conftest import ranked
 
 TABS = "[...document.querySelectorAll('#main-panel .tablist [data-chat-tab]')].map((el) => el.dataset.chatTab)"
 SELECTED = "document.querySelector('#main-panel [role=tab][aria-selected=true]')"
@@ -98,7 +99,7 @@ class Matching(MatchingConnection):
 def routed_page(server, chrome, scripted):
     base, app = server
     app.connectors = {"scripted": scripted}
-    app.write_settings("orchestrator", {"agents": {"default": {"connection": "scripted", "model": "model-a"}}})
+    ranked(app, {"default": {"connection": "scripted", "model": "model-a"}})
     app.embed = embed
     return item_page(server, chrome, **{"scripted": scripted})
 
@@ -134,7 +135,7 @@ def test_an_off_context_session_a_turn_started_opens_by_its_link(server, chrome)
     base, app = server
     app.connectors = {"echo": (scripted := Heard({"kind": "calls", "calls": [{"tool": "agent", "name": "explore", "prompt": "Read the tree."}]},
                                                   {"kind": "text", "text": "Explored."}))}
-    app.write_settings("orchestrator", {"agents": {"default": {"connection": "echo", "model": "model-a"}}})
+    ranked(app, {"default": {"connection": "echo", "model": "model-a"}})
     page = item_page(server, chrome, echo=scripted)
     enter_reply(page, "LEAF-001")
     send(page, "LEAF-001", "Look around")

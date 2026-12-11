@@ -2,8 +2,7 @@
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
-"""ORCHESTRATOR-HELD: a turn waiting for the user is held and stays the chat's turn; ORCHESTRATOR-SERVICES-QUEUE: a message under a blocking
-alert waits as the chat's queued message."""
+"""ORCHESTRATOR-HELD: a turn waiting for the user is held and stays the chat's turn."""
 
 import sys
 import time
@@ -127,16 +126,3 @@ def test_a_restart_does_not_wait_for_a_held_turn_and_ends_it_as_stopped(app, tmp
     assert app.check_engine() and len(restarts) == 1
     assert app.turn_snapshot(key)["running"] is False and app.chats["LEAF-001"].log[-1]["role"] == "stopped"
     assert assassin_ui.Chat.restore(app.chats["LEAF-001"].record()).log[-1]["role"] == "stopped"  # written out as stopped
-
-
-@pytest.mark.syngate("ORCHESTRATOR-SERVICES-QUEUE")
-def test_a_message_under_a_blocking_alert_waits_queued_and_is_sent_by_itself_once_every_role_answers(app):
-    scripted = Scripted()
-    app.connectors = {"echo": scripted}
-    app._chat("LEAF-001").asked = "rerank → cuda-4gb-rerank: connection refused"
-    queued = app.start_turn({**SETUP, "uid": "LEAF-001", "text": "Meanwhile."})
-    assert queued["queued"] == 1 and queued["chat"]["queue"] == [{"text": "Meanwhile."}] and queued["chat"]["state"] == "blocked"
-    assert not app.chats["LEAF-001"].running and scripted.heard == []  # not dispatched
-    app.alert_cleared()
-    until(lambda: [m["text"] for m in app.chats["LEAF-001"].log] == ["Meanwhile.", "done"])
-    assert len(scripted.heard) == 1 and scripted.heard[0]["text"].endswith("Meanwhile.") and state(app, "LEAF-001") == {"state": "waiting"}

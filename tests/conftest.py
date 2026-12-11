@@ -26,6 +26,7 @@ for _name in ("syngatelib", "syngate", "assassin_ui", "synthetic", "check_self_a
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "syngate(uid, name=None): bind this test to a leaf binding")
+    config.addinivalue_line("markers", "real_ranking: the app's model ranking asks the rank agent, as the server does")
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -75,3 +76,28 @@ def syngate_tree(tmp_path):
     syngate_dir = tmp_path / "syngate"
     syngate_dir.mkdir()
     return syngate_dir, make_item
+
+
+def ranked(app, roles):
+    """Stand a fixed model ranking on `app` -- role -> a model locator or a list of them, best first -- in place of the rank agent, the
+    ranking kept made anew from it at the next turn. A `default` entry serves every agent of the app's library the entries do not name."""
+    from ai_scratcher import services, synthetic
+    agents = synthetic.load_agents(app.library)
+    named = {role: services.locators(entry) for role, entry in roles.items()}
+    default = named.pop("default", [])
+    app.fixed_ranking = {**{name: list(default) for name in agents if name != services.RANK_AGENT}, **named}
+    app.ranking = None
+
+
+@pytest.fixture(autouse=True)
+def fixed_ranking(request, monkeypatch):
+    """The model ranking of every app is the one `ranked` stood on it -- none by default, every role unserved -- and asks no model, so a stub
+    connection hears the turns alone; a test marked `real_ranking` has its app ask the rank agent, as the server does."""
+    if request.node.get_closest_marker("real_ranking"):
+        return
+    from ai_scratcher import assassin_ui
+
+    def rank_models(self, ranker):
+        roles = {role: list(listed) for role, listed in (getattr(self, "fixed_ranking", None) or {}).items()}
+        return {"roles": roles, "unserved": {}}
+    monkeypatch.setattr(assassin_ui.AssassinApp, "rank_models", rank_models)

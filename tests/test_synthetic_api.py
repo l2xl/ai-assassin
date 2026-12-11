@@ -13,7 +13,8 @@ import urllib.error
 
 import pytest
 
-import services
+from conftest import ranked
+
 import synthetic
 from test_assassin_ui import app, call, server  # noqa: F401 -- the server fixtures of the page tests
 from test_agents import Routed, _library_agent, _routed
@@ -119,30 +120,26 @@ def test_the_session_snapshot_returns_one_session_whole_with_the_running_turns_s
     assert missing.value.code == 404
 
 
-def failing(app, down):
-    """The app's model services health over one embedding role whose probe fails while `down[0]` holds."""
-    def probe(role, locator):
-        if down[0]:
-            raise OSError("connection refused")
-    app.health = services.health(lambda: [("embed", [{"connection": "local", "model": "e5"}])], probe, on_clear=app.services_cleared,
-                                 on_fail=app.services_alert)
+def ranking(app):
+    """Have the app rank its models on a fixed ranking: the scan served by the echo connection's model-a, every other role unserved."""
+    ranked(app, {"scan": {"connection": "echo", "model": "model-a"}})
+    return app.ranked({"connector": "echo", "model": "model-a"})
 
 
 @pytest.mark.syngate("SYNTHETIC-API-SERVICES")
-def test_the_services_snapshot_returns_the_model_services_state_and_their_alert(server):
+def test_the_services_snapshot_returns_the_model_services_state_the_ranking_and_its_failure(server):
     base, app = server
-    failing(app, [True])
     clear = call(base, app, "/api/synthetic/services")[1]
-    assert clear["alert"] is None and clear["services_asked"] is None and clear["chats"] == {}
-    app.health.check()
-    alerted = call(base, app, "/api/synthetic/services")[1]
-    assert alerted["alert"] == "embed → local: connection refused" and alerted["services_asked"] == alerted["alert"]
-    assert alerted["failures"] == {"embed": [{"locator": {"connection": "local", "model": "e5"}, "error": "connection refused"}]}
-    assert alerted == {**app.services_state(), "version": app.hub.version("synthetic")}
+    assert clear["ranking"] is None and clear["failure"] is None and clear["chats"] == {}
+    ranking(app)
+    told = call(base, app, "/api/synthetic/services")[1]
+    assert told["ranking"]["roles"]["scan"] == [{"connection": "echo", "model": "model-a"}] and told["ranking"]["current"] is True
+    assert told["ranking"]["by"] == {"connection": "echo", "model": "model-a"} and told["failure"] is None
+    assert told == {**app.services_state(), "version": app.hub.version("synthetic")}
 
 
 @pytest.mark.syngate("SYNTHETIC-API-SUBSCRIBE")
-def test_a_subscription_hears_every_sessions_chat_events_a_sessions_steps_and_wire_entries_and_the_services_alert(server):
+def test_a_subscription_hears_every_sessions_chat_events_a_sessions_steps_and_wire_entries_and_the_services_ranking(server):
     base, app = server
     gate = threading.Event()
 
@@ -151,6 +148,7 @@ def test_a_subscription_hears_every_sessions_chat_events_a_sessions_steps_and_wi
         gate.wait(10)
         return {"kind": "text", "text": "Found"}
     app.connectors = {"echo": (scripted := Scripted(working, {"kind": "text", "text": "Root reply"}))}
+    ranking(app)  # ranked ahead: the turns use the ranking kept
     every, one = opened(server, all=True), opened(server, session="LEAF-001/1")
     turn = done(one, "send", uid="LEAF-001", text="Find it", **SETUP)["turn"]
     started, _ = until(one, lambda event: event["event"] == "chat" and event["chat"]["turn"] == turn)
@@ -183,13 +181,11 @@ def test_a_subscription_hears_every_sessions_chat_events_a_sessions_steps_and_wi
     with pytest.raises(TimeoutError):
         until(one, lambda event: event.get("session") == "ROOT/1", timeout=0.3)
 
-    failing(app, [True])
-    app.health.check()
-    for sock in (every, one):  # the alert reaches every subscription, beside the chats it blocks
-        alert, passed = until(sock, lambda event: event["event"] == "services")
-        assert alert["alert"] == "embed → local: connection refused" and "session" not in alert
-        blocked = [event["chat"] for event in passed if event["event"] == "chat" and event["session"] == "LEAF-001/1"]
-        assert blocked[-1]["state"] == "blocked" and blocked[-1]["services"] is True and "log" not in blocked[-1]  # the state changed, never the log
+    ranked(app, {"scan": {"connection": "echo", "model": "model-b"}})
+    app.ranked({"connector": "echo", "model": "model-a"})
+    for sock in (every, one):  # a new ranking reaches every subscription
+        told, _ = until(sock, lambda event: event["event"] == "services")
+        assert told["ranking"]["roles"]["scan"] == [{"connection": "echo", "model": "model-b"}] and "session" not in told
 
 
 @pytest.mark.syngate("SYNTHETIC-API-SEND")
@@ -400,22 +396,3 @@ def test_prune_switches_a_step_or_the_reply_of_a_logged_turn_from_the_next_messa
     assert reply["prune_next"] is True and reply["steps"][0]["prune_next"] is True
     assert refusal(sock, "prune", uid="LEAF-001", turn=9, step=1, pruned=True) == (404, "no step 1 of turn 9 in the log of LEAF-001")
     assert refusal(sock, "prune", uid="LEAF-001", turn=1, step=0, pruned=True)[0] == 404
-
-
-@pytest.mark.syngate("SYNTHETIC-API-SERVICES-RETRY")
-def test_services_retry_checks_the_failed_model_services_again(server):
-    base, app = server
-    down = [True]
-    failing(app, down)
-    app.health.check()
-    sock = opened(server, all=True)
-    started = time.monotonic()
-    assert done(sock, "services-retry") == {}  # answered at once, the check's outcome an event
-    still, _ = until(sock, lambda event: event["event"] == "services")
-    assert still["alert"] == "embed → local: connection refused" and time.monotonic() - started < 5
-    down[0] = False
-    assert done(sock, "services-retry") == {}
-    cleared, _ = until(sock, lambda event: event["event"] == "services")
-    assert cleared["alert"] is None and cleared["services_asked"] is None and app.services_asked is None
-    with pytest.raises(TimeoutError):
-        until(sock, lambda event: event["event"] == "services", timeout=0.3)  # told once

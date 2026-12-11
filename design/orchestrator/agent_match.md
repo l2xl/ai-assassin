@@ -11,8 +11,7 @@ A message asking for work that needs no item context is handed to the off-contex
   `{"agent": "<name>" | null}` over the message, the conversation's last exchange and the agents
   in alone — the items are dropped. Only a confirmed agent runs: a message that merely mentions
   testing (`why does the queue test fail?`) stays with the DAG, and so does every doubt. The
-  question is narrow, so it runs on a cheap model: the `orchestrator.agents.match` model locator of the
-  server settings, else Claude Code's `haiku` at `low` effort.
+  question is narrow, so the model ranking gives it a cheap and quick model.
 - **In a session of its own.** The matched message begins an off-context session of the agent and
   is its first message; the session it was typed in keeps a link line naming the agent and that
   session's address, outside its exchange, and runs no turn for that message. The agent's report is the reply of

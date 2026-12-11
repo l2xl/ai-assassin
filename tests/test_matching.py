@@ -14,6 +14,7 @@ import pytest
 import assassin_ui
 import matching
 import synthetic
+from conftest import ranked
 
 
 def agent(name, examples, schema=None, description=""):
@@ -115,7 +116,7 @@ def test_the_matched_message_begins_an_off_context_session_of_the_agent_the_sess
     make_item(syngate_dir, "ROOT", "Root.\n", parents=())
     app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=syngate_dir)
     app.connectors = {"scripted": (connection := MatchingConnection())}
-    app.write_settings("orchestrator", {"agents": {"default": {"connection": "scripted", "model": "model-a"}}})
+    ranked(app, {"default": {"connection": "scripted", "model": "model-a"}})
     app.embed = embed
     setup = {"connector": "scripted", "model": "model-a", "effort": "low", "modes": ["tree"]}  # the test agent's tree calls
     say = lambda text: app.turn_snapshot(app.start_turn({**setup, "uid": "ROOT", "text": text})["turn"], wait=5)
@@ -182,7 +183,7 @@ def returned(tmp_path, make_item, name, closing):
     make_item(root / "syngate", "ROOT", "Root.\n", parents=())
     app = assassin_ui.AssassinApp(root=root, syngate_dir=root / "syngate")
     app.connectors = {"scripted": (connection := ReturnConnection(closing))}
-    app.write_settings("orchestrator", {"agents": {"default": {"connection": "scripted", "model": "model-a"}}})
+    ranked(app, {"default": {"connection": "scripted", "model": "model-a"}})
     app.embed = embed
     setup = {"connector": "scripted", "model": "model-a", "effort": "low", "modes": ["tree"]}
     started = app.start_turn({**setup, "uid": "ROOT", "text": "run the tests"})

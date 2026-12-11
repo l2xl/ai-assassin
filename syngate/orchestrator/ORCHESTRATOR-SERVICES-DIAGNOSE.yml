@@ -6,4 +6,4 @@ test: 20481e56e36dd3b7987ce5b15b5e9ac706167847c677367077c25a93d6f3686c
 review: 6e8ffc0e0a4721e1fa1fed5271da9d350d787f539a3596d3029b321f9457b3e7
 ---
 Stuck chat diagnosis
-reports the blocking alert with each failing role, the model locators tried and their failures, the locator in use of each role, and every chat that is not idle with what it is asked, its queued messages and its running or held turn, both from the server and from the assassin-status command, which can also retry the alert.
+reports the model ranking — each role with its locators, the unserved roles, the model that ranked — the failure of the last ranking, and every chat that is not idle with what it is asked, its queued messages and its running or held turn, both from the server and from the assassin-status command.

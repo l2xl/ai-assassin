@@ -93,9 +93,9 @@ counted apart, in the hundreds. The API is laid out so the page never waits on t
 - **synthetic** — commands `send` (a message: a turn started, queued while one runs, `interrupt` stopping it, `retry`
   resending a failed one), `stop`, `release`, `withdraw` (a queued message), `setup` (a session's connector, model, effort,
   permissions, behaviour), `cuts` (the spans of a message folded out), `remove` (a failed turn's message), `reset`,
-  `erase`, `begin`, `resume`, `prune` (a step or the reply of a logged turn pruned out of the session or returned) and
-  `services-retry`; events `chat` (a session's state), `step` (a step a running turn
-  appended), `wire` (entries the wire log of a subscribed session appended) and `services` (the model services' alert).
+  `erase`, `begin`, `resume` and `prune` (a step or the reply of a logged turn pruned out of the session or returned);
+  events `chat` (a session's state), `step` (a step a running turn appended), `wire` (entries the wire log of a
+  subscribed session appended) and `services` (the model ranking, or the first setup's step, changed).
   A command names its session by `session`, its address, or by `uid`, the item whose live session it is (`begin` and
   `resume` by `uid` alone, `resume` naming the filed one as `session`), a turn by `turn`, a message of the log or the
   queue by `index`; `send` carries `text` and the setup keys, `stop` `send`, `release` `answer`, `cuts` `cuts`, `prune`

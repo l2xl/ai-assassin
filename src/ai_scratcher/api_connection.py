@@ -280,6 +280,17 @@ def trailing_answer(content):
     return None
 
 
+# The kinds of model a connection or a model entry may say it `serves`; a model serving no `chat` is offered to no chat.
+KINDS = ("chat", "embedding", "reranking")
+
+
+def declared_kinds(value, default=("chat",)):
+    """The kinds a `serves` declaration names -- a kind or a list of them -- in order; `default` while it names none."""
+    named = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+    kinds = tuple(dict.fromkeys(kind for kind in named if kind in KINDS))
+    return kinds or tuple(default)
+
+
 def declared_place(entry):
     """{family, tier} a model entry declares: its `family`, a non-empty string, and beside one its `tier`, a number -- nothing otherwise."""
     family, tier = entry.get("family"), entry.get("tier")
@@ -353,18 +364,19 @@ class api_connection:
         efforts = config.get("efforts")
         efforts = tuple(effort for effort in efforts if isinstance(effort, str)) if isinstance(efforts, list) else EFFORTS
         media = declared_media(config.get("media"))
-        listed = config.get("models")
+        listed, serves = config.get("models"), declared_kinds(config.get("serves"))
         if listed == "query":
-            return config, {model: {**spec, "media": media} for model, spec in self.queried(config).items()}
+            return config, {model: {**spec, "media": media, "serves": serves} for model, spec in self.queried(config).items()}
         models = {}
         for entry in listed if isinstance(listed, list) else ():
             if isinstance(entry, str) and entry:
-                models[entry] = {"name": entry, "efforts": efforts, "key": None, "state": None, "media": media}
+                models[entry] = {"name": entry, "efforts": efforts, "key": None, "state": None, "media": media, "serves": serves}
             elif isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]:
                 own = entry.get("efforts")
                 models[entry["id"]] = {"name": str(entry.get("name") or entry["id"]), "key": entry.get("api_key"), "state": None, "strengths": strengths_line(entry.get("strengths")),
                                        "efforts": tuple(effort for effort in own if isinstance(effort, str)) if isinstance(own, list) else efforts,
-                                       "media": declared_media(entry.get("media"), media), **declared_place(entry)}
+                                       "media": declared_media(entry.get("media"), media), "serves": declared_kinds(entry.get("serves"), serves),
+                                       **declared_place(entry)}
         return config, models
 
     def queried(self, config):
@@ -469,19 +481,27 @@ class api_connection:
         return budget if valid_budget(budget) else None
 
     def available(self):
-        """Whether the page offers the connection: it has a base URL, a model to offer and the key it declares."""
+        """Whether the page offers the connection to the chats: it has a base URL, a chat model to offer and the key it declares."""
         config, models = self.setup()
-        return bool(self.base_url(config) and models and (not self.declares_key(config) or self.api_key(config)))
+        return bool(self.base_url(config) and any("chat" in spec["serves"] for spec in models.values())
+                    and (not self.declares_key(config) or self.api_key(config)))
 
     def settings(self):
-        config, models = self.setup()
+        """The connection as the page and the model ranking read it: its chat models under `models`, those serving no chat -- an embedding
+        or reranking model -- under `services`, each with the kinds it `serves`."""
+        config, every = self.setup()
+        models = {model: spec for model, spec in every.items() if "chat" in spec["serves"]}
         model = config.get("default_model") if config.get("default_model") in models else next(iter(models), None)
         efforts = models[model]["efforts"] if model else ()
         effort = config.get("default_effort") if config.get("default_effort") in efforts else "medium" if "medium" in efforts else next(iter(efforts), None)
         return {"label": self.label_of(config), "library": self.library_delivery,
-                "models": [{"id": model_id, "name": spec["name"], "efforts": list(spec["efforts"]), **{field: spec[field] for field in ("family", "tier") if field in spec}, **({"state": spec["state"]} if spec["state"] else {}),
+                "models": [{"id": model_id, "name": spec["name"], **({"serves": list(spec["serves"])} if len(spec["serves"]) > 1 else {}),
+                            "efforts": list(spec["efforts"]), **{field: spec[field] for field in ("family", "tier") if field in spec}, **({"state": spec["state"]} if spec["state"] else {}),
                  **({"strengths": spec["strengths"]} if spec.get("strengths") else {}), "media": {field: list(types) for field, types in spec["media"].items()}}
                            for model_id, spec in models.items()],
+                "services": [{"id": model_id, "name": spec["name"], "serves": list(spec["serves"]), **{field: spec[field] for field in ("family", "tier") if field in spec},
+                              **({"state": spec["state"]} if spec["state"] else {}), **({"strengths": spec["strengths"]} if spec.get("strengths") else {})}
+                             for model_id, spec in every.items() if model_id not in models],
                 "efforts": list(self.efforts), "default": {"model": model, "effort": effort}, "modes": [dict(mode) for mode in self.modes.values()]}
 
     # -- transport --------------------------------------------------------

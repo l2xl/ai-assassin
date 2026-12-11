@@ -149,11 +149,11 @@ def windowed(text, judge):
     return found
 
 
-def scan(texts, judge=None, accepted=(), verdicts=None):
+def scan(texts, judge=None, accepted=(), verdicts=None, fatal=()):
     """The unsettled findings over `texts`, each with the `index` of its text: the hidden characters of the text and, with a `judge` -- the scan
     agent as text -> its answer -- the checked findings of its answer, a judge that fails standing for a malformed one; a finding whose exact
-    wording is `accepted` left out. The verdicts are kept in `verdicts` by the hash of the text, so no text is judged twice; no texts call no
-    judge."""
+    wording is `accepted` left out; a judge failing with one of `fatal` -- no model of the scan answering -- raises it. The verdicts are kept
+    in `verdicts` by the hash of the text, so no text is judged twice; no texts call no judge."""
     verdicts = {} if verdicts is None else verdicts
     found = []
     for index, text in enumerate(texts):
@@ -163,6 +163,8 @@ def scan(texts, judge=None, accepted=(), verdicts=None):
             if judge is not None:
                 try:
                     judged = windowed(text, judge)
+                except fatal:
+                    raise
                 except Exception as err:
                     judged = [malformed_finding(f"the scan agent gave no answer: {err}")]
             verdicts[key] = hidden_findings(text) + judged

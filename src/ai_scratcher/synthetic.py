@@ -66,6 +66,7 @@ class prompt(NamedTuple):
     requires: tuple = ()
     feature: str | None = None
     rank: int | None = None
+    prefill: str | None = None
 
 
 def names_of(value):
@@ -90,7 +91,8 @@ def read_prompt(path):
                   body.strip("\n") + "\n", meta.get("calls") or None, names_of(meta.get("tools")), names_of(meta.get("skills")),
                   meta.get("schema") if isinstance(meta.get("schema"), dict) else None, names_of(meta.get("examples")),
                   meta["delivery"] if meta.get("delivery") in DELIVERIES else None, requirements_of(meta.get("requires")),
-                  str(meta["feature"]) if meta.get("feature") else None, rank_of(meta.get("rank")))
+                  str(meta["feature"]) if meta.get("feature") else None, rank_of(meta.get("rank")),
+                  meta.get("prefill") if meta.get("kind") == "agent" and meta.get("prefill") in ("git-status", "model-inventory") else None)
 
 
 def load_prompts(prompts_dir=None):
@@ -208,18 +210,6 @@ def agent_schema(agent, library=None, text=True):
     """The answer schema of an agent's turn: a verdict agent's own, else the structured answer of the tools its `tools` list names, with
     its `text` field or without as `answer_schema` builds it."""
     return agent.schema if is_verdict(agent) else answer_schema(agent_library(agent, library), text)
-
-
-def agent_locator(section, name):
-    """The model locator of the agent `name` in the `orchestrator` section of the server settings -- the head of the `agents` entry of its name,
-    one locator or a list of them best first, else of the `default` one -- as {connection, model, effort}; None while neither names one."""
-    agents = section.get("agents") if isinstance(section, dict) and isinstance(section.get("agents"), dict) else {}
-    for entry in (agents.get(name), agents.get("default")):
-        for locator in entry if isinstance(entry, list) else [entry]:
-            if isinstance(locator, dict) and all(isinstance(locator.get(key), str) and locator[key].strip() for key in ("connection", "model")):
-                return {"connection": locator["connection"], "model": locator["model"],
-                        "effort": locator.get("effort") if isinstance(locator.get("effort"), str) else None}
-    return None
 
 
 # The shipped library and what derives from it, each re-read from the prompt files whenever it is read: an edit of a prompt reaches the
@@ -673,6 +663,19 @@ class query_error(ValueError):
 
 class protocol_error(ValueError):
     pass
+
+
+# The phases a turn passes, by the name its failure is told with (ORCHESTRATOR-FAILURE-PHASE).
+PREPARATION, RANKING, MATCH, MEASURING, QUERY, FORMAT, SCAN, EXECUTION, PRUNING = PHASES = (
+    "turn preparation", "model ranking", "agent match", "file measuring", "LLM query", "answer format", "security scan", "tool execution", "pruning")
+
+
+class turn_failure(Exception):
+    """A fault the chat's model cannot be told within the turn, which ends at `phase` with the `diagnosis` (ORCHESTRATOR-FAILURE-PHASE)."""
+
+    def __init__(self, phase, diagnosis):
+        self.phase, self.diagnosis = phase, str(diagnosis) or "no diagnosis"
+        super().__init__(self.diagnosis)
 
 
 class malformed_answer(str):

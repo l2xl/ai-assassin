@@ -14,7 +14,6 @@ import pytest
 
 import tiering
 from ai_scratcher import security, segmenting, services
-from test_services import Probe, _served
 from test_assassin_ui import app  # noqa: F401 -- the app fixture of the page tests
 
 PARAGRAPH = "A paragraph of plain words that says something about the alpha item and nothing more. "
@@ -169,9 +168,9 @@ def test_a_large_external_text_is_scanned_in_overlapping_windows_and_the_finding
 
 
 @pytest.mark.syngate("ORCHESTRATOR-TIER-LARGE")
-def test_a_pasted_log_of_tens_of_thousands_of_characters_is_measured_without_a_model_service_failing_or_a_chat_blocked(app):
+def test_a_pasted_log_of_tens_of_thousands_of_characters_is_measured_without_a_model_service_failing(app):
     """The case that blocked every chat: a user message of 26.8k characters -- pytest output, 10.4k tokens -- sent whole to an embedder whose window
-    holds 8192 refused it with a 500, the role was marked failed and the turn held on a retry that sent the same text again."""
+    holds 8192 refused it with a 500, failing the role on the same text at every retry."""
     window_tokens, sent = 8192, []
 
     def strict(texts):
@@ -180,9 +179,6 @@ def test_a_pasted_log_of_tens_of_thousands_of_characters_is_measured_without_a_m
             if len(text) / 2.6 > window_tokens:
                 raise services.service_error("Internal Server Error")
         return bag(texts)
-    probe = Probe()
-    _served(app, probe)
-    app.health.check()
     app.embed = strict
     app.rerank = lambda ask, texts: [float(len(text)) for text in texts]
     log = "\n".join(f"tests/test_services.py::test_case_{number} PASSED" + " [  1%]" * 3 for number in range(600))
@@ -191,9 +187,9 @@ def test_a_pasted_log_of_tens_of_thousands_of_characters_is_measured_without_a_m
     tree, outcome = app._load(), []
     worker = threading.Thread(target=lambda: outcome.append(app._measure(tree, "LEAF-001", message)), daemon=True)
     worker.start()
-    worker.join(10)  # a call held on the alert would wait for ever: the case must end
-    assert outcome, "the measuring is held on the alert of a model service"
+    worker.join(10)
+    assert outcome, "the measuring did not end"
     measured, batches = outcome[0], len(sent)
     assert measured.order and sent and all(len(text) <= segmenting.SEGMENT_CHARS for batch in sent for text in batch)
-    assert not app.health.blocked() and app.health.alert() is None and app._chat("LEAF-001").asked is None
+    assert app._chat("LEAF-001").asked is None and app._chat("LEAF-001").failure is None
     assert app._measure(tree, "LEAF-001", message) == measured and len(sent) == batches  # the vectors are cached: nothing new is sent

@@ -1,0 +1,7 @@
+---
+parents: [ORCHESTRATOR-SERVICES]
+order: 415
+test: ~
+---
+Embedding space
+of a measurement is the model its first answering embedding call was served by: its later embedding calls go to that model alone, never falling back to another's vectors.

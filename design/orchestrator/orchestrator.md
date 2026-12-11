@@ -30,7 +30,8 @@ down to its reference, and a technical message out of the session.
 
 ## The path of a turn
 
-1. **Services.** The model services are configured and answering, or the chat is blocked.
+1. **Model ranking.** The first turn of a configuration has the rank agent give every model service
+   its models; every later turn uses the ranking kept.
 2. **Agent match.** A message that asks for an off-context agent runs it in place of a DAG turn.
 3. **File measuring.** A new session's seed context is built with every item's statement and
    with every file either whole or as its reference, and kept; a later message only adds a file.
@@ -38,6 +39,9 @@ down to its reference, and a technical message out of the session.
    is asked, and a security alert.
 5. **Pruning.** When the turn ends, what it added to the session is judged and the part that adds
    nothing is cut out of it, the full log staying readable through the log tool.
+
+A fault at any step that the chat's model cannot be told within the turn ends the turn there: the
+turn failure names the phase and the diagnosis on the user's message, and nothing blocks the chat.
 
 Which steps a turn passes depends on where it came from:
 
@@ -67,5 +71,5 @@ was accepted. It belongs to no project and is the one file the Orchestrator writ
 chat log. The harness's wire log, a journal of the API-level exchanges the Orchestrator takes part in, is no
 state of it: nothing is read back from it, and the embedding vectors it records stay counts and dimensions.
 
-**Everything else is the server's memory** and is rebuilt by every run: the embedding vectors, the
+**Everything else is the server's memory** and is rebuilt by every run: the model ranking, the embedding vectors, the
 scan verdicts and the miss records.

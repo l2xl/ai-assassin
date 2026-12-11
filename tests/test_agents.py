@@ -18,6 +18,7 @@ from ai_scratcher import gitlib, recommend
 from test_git import repo  # noqa: F401 -- disposable Git work tree
 from test_assassin_ui import app, call, server  # noqa: F401 -- the app and server fixtures of the page tests
 from test_recommend_turn import held_turn
+from conftest import ranked
 
 # Stub `claude`: answers the result event of a stream-json turn, echoing its argv and the system prompt file it was handed.
 STUB_CLAUDE = """
@@ -74,7 +75,7 @@ def _calls(*batch):
 
 def _routed(app, agents, **connectors):
     app.connectors = connectors
-    app.settings_file.write_text(json.dumps({"orchestrator": {"agents": agents}}))
+    ranked(app, agents)
 
 
 def _library_agent(app, name, front, text="# Agent\nDo it.\n"):
@@ -413,19 +414,49 @@ def test_a_verdict_agents_schema_is_the_answer_schema_of_its_cli_call(tmp_path):
     assert json.loads(argv[argv.index("--json-schema") + 1]) == agent.schema
 
 
+@pytest.mark.real_ranking
+@pytest.mark.syngate("SYNTHETIC-AGENT-PREFILL")
+def test_startup_data_is_scoped_to_the_first_request(app, monkeypatch):
+    heard = Heard()
+    app.connectors = {"heard": heard}
+    route = {"connection": "heard", "model": "model-a", "effort": None}
+    data = {"uid": "ROOT", "text": "Inspect changes", "agent_route": route}
+    monkeypatch.setattr(app, "git", True)
+    reads = []
+    def status(root, words):
+        reads.append(tuple(words))
+        return "exit 0\n M draft.txt"
+    monkeypatch.setattr(gitlib, "run", status)
+    app.run_agent("commit", data)
+    app.run_agent("commit", {**data, "session": "session-h"})
+    assert reads == [("status", "--short")]
+    first, later = heard.heard
+    assert "draft.txt" in first["text"] and "draft.txt" not in later["text"] and "Inspect changes" in first["text"]
+    assert first["context"] == later["context"] == synthetic.agent_prompt(_shipped("commit"), app.library)
+    monkeypatch.setattr(app, "git", False)
+    app.run_agent("commit", data)
+    assert assassin_ui.GIT_ABSENT in heard.heard[-1]["text"] and "draft.txt" not in heard.heard[-1]["text"]
+
+    listings = []
+    monkeypatch.setattr(heard, "settings", lambda: listings.append(True) or {"models": [{"id": "offered-only"}]})
+    app.rank_models(route)
+    request = heard.heard[-1]
+    assert listings == [True] and request["agent"] == "rank" and request["text"].count("offered-only") == 1
+    assert request["context"] == _shipped("rank").text and synthetic.agent_calls(_shipped("rank")) == {}
+
+
 @pytest.mark.syngate("SYNTHETIC-AGENT-LOCATOR")
 def test_an_agent_runs_on_the_model_locator_of_its_name_else_on_the_default_one(app):
     route = {"default": {"connection": "first", "model": "model-a"}, "explore": [{"connection": "second", "model": "model-b", "effort": "low"}]}
-    assert synthetic.agent_locator({"agents": route}, "explore") == {"connection": "second", "model": "model-b", "effort": "low"}
-    assert synthetic.agent_locator({"agents": route}, "commit") == {"connection": "first", "model": "model-a", "effort": None}
-    assert synthetic.agent_locator({}, "commit") is None
     _routed(app, route, first=(first := Heard()), second=(second := Heard()))
+    assert app.agent_of("explore")[1] == {"connection": "second", "model": "model-b", "effort": "low"}
+    assert app.agent_of("commit")[1] == {"connection": "first", "model": "model-a", "effort": None}
     app.run_agent("explore", {"uid": "ROOT", "text": "Where?"})
     app.run_agent("commit", {"uid": "ROOT", "text": "Commit."})
     assert [(entry["agent"], entry["model"]) for entry in second.heard] == [("explore", "model-b")]
     assert [(entry["agent"], entry["model"]) for entry in first.heard] == [("commit", "model-a")]
-    app.settings_file.write_text("{}")
-    with pytest.raises(assassin_ui.ApiError, match="no model locator"):
+    ranked(app, {})
+    with pytest.raises(assassin_ui.ApiError, match="no model for the agent explore"):
         app.run_agent("explore", {"uid": "ROOT", "text": "Where?"})
 
 

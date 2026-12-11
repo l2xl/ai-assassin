@@ -35,8 +35,8 @@ file's path, with its size in lines.
      the statements and the default prompt enter beside it. A token counts as four characters.
 - **A large message is measured in segments.** A message is not a statement: a pasted test run or log
   reaches tens of thousands of characters — one of 26.8k measured 10.4k tokens, at 2.6 characters to
-  a token, over the 8192 of the embedding model's window — and sent whole it is refused, the role
-  marked failed and every chat blocked on an alert that a retry cannot clear, the same text being
+  a token, over the 8192 of the embedding model's window — and sent whole it is refused, every
+  locator of the role failing on it and every retry failing the same way, the same text being
   sent again. The dense and rerank signals therefore take the message in segments:
   1. *Cut along the structure.* Blank lines first, then lines, sentences and words, a fixed length
      only where no boundary is left; a segment is bounded in **characters** (2000), never in the

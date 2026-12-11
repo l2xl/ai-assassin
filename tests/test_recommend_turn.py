@@ -18,6 +18,7 @@ from ai_scratcher import recommend
 from test_assassin_ui import app, call, server  # noqa: F401 -- the server fixtures of the page tests
 from test_assassin_ui_api import SETUP, calls, turn
 from test_setup_tool import Big, Listed
+from conftest import ranked
 
 PICK = {"tool": "setup", "connection": "big", "model": "big-1", "reason": "hard"}
 ASKED = recommend.asked_text(recommend.model_recommendation("big", "big-1", "hard"))
@@ -185,7 +186,8 @@ def test_an_off_context_agent_runs_on_the_route_of_the_settings_and_its_setup_ca
     (folder / "picker.md").write_text("---\nkind: agent\ndescription: Picks\ntools: [setup]\n---\n# Picker\nPick a model.\n")
     app.library = {**synthetic.read_library(app.library), "picker": synthetic.read_prompt(folder / "picker.md")}
     app.connectors = {"echo": (echo := Routed(calls(PICK), {"kind": "text", "text": "Picked nothing."})), "big": (big := Big())}
-    app.settings_file.write_text(json.dumps({"orchestrator": {"agents": {"default": {"connection": "echo", "model": "model-a"}}, "recommendations": "auto"}}))
+    app.settings_file.write_text(json.dumps({"orchestrator": {"recommendations": "auto"}}))
+    ranked(app, {"default": {"connection": "echo", "model": "model-a"}})
     outcome = app.run_agent("picker", {"uid": "ROOT", "text": "Pick.", "modes": [], "connector": "big", "model": "big-1"})
     assert outcome["reply"] == "Picked nothing." and outcome["applied"] == [f"- setup big-1 refused: {recommend.OFF_CONTEXT_REFUSED}"], outcome
     assert echo.agents == ["picker", "picker"] and big.heard == []  # the route, not the starting chat's setup, and no switch even under auto

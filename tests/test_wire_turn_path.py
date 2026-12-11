@@ -12,6 +12,7 @@ from ai_scratcher import pruning
 import wirelog
 from test_assassin_ui import app  # noqa: F401 -- the app fixture
 from test_assassin_ui_api import SETUP, Scripted, calls
+from conftest import ranked
 
 
 def turn_of(app, uid, text):
@@ -30,7 +31,7 @@ def test_a_turn_runs_in_the_wire_log_from_its_message_through_its_decisions_disp
     app.write_settings("orchestrator", {"rounds": 1})  # the second round is the closing one: a decision of the Orchestrator
     app.connectors = {"echo": Scripted(calls({"tool": "query", "uid": "@"}), {"kind": "text", "text": "closed"})}
     key, outcome = turn_of(app, "LEAF-001", "Look at yourself.")
-    entries = [entry for entry in path_of(app, "LEAF-001") if not (entry["kind"] == "decision" and "match" in entry["payload"])]
+    entries = [entry for entry in path_of(app, "LEAF-001") if not (entry["kind"] == "decision" and {"match", "ranking"} & set(app.wire.payload(entry)))]
     assert [entry["kind"] for entry in entries] == ["message", "dispatch", "answer", "decision", "dispatch", "answer", "reply"]
     assert {entry["turn"] for entry in entries} == {key}
     assert [entry["n"] for entry in entries] == sorted(entry["n"] for entry in entries)
@@ -69,7 +70,7 @@ def test_a_thread_the_turn_starts_records_under_the_turns_binding(app, monkeypat
     def verdict(name, data):
         heard.append(wirelog.record("request", "orchestrator", f"agent {name}", data))
         return {"texts": []}
-    monkeypatch.setattr(synthetic, "agent_locator", lambda section, name: {"connection": "echo", "model": "model-a"} if name == pruning.AGENT else None)
+    ranked(app, {pruning.AGENT: {"connection": "echo", "model": "model-a"}})
     monkeypatch.setattr(app, "run_verdict", verdict)
     app.connectors = {"echo": Scripted({"kind": "text", "text": "a reply worth judging"})}
     key, _ = turn_of(app, "LEAF-001", "Say something.")

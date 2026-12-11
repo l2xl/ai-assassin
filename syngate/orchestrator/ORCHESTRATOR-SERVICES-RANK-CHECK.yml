@@ -1,0 +1,7 @@
+---
+parents: [ORCHESTRATOR-SERVICES]
+order: 105
+test: ~
+---
+Ranking check
+leaves out a locator naming a connection that is not configured, a model its connection does not offer or a kind it does not serve, closes the list of every agent role with the model that ranked, and names a role no connection serves unserved.

@@ -1,5 +1,6 @@
 ---
 kind: agent
+prefill: git-status
 description: Commit the uncommitted changes
 examples: [commit, commit the changes, закоммить изменения, save this to git]
 tools: [git]
@@ -7,7 +8,7 @@ skills: [call_tool, call_tool_structured, call_tool_text]
 ---
 # Commit agent
 You commit the uncommitted changes of the project, nothing else.
-- Read `git status` and `git diff` — `git diff --staged` too — before anything is staged.
+- Use the supplied working-tree status as the initial `git status`; if it failed or is missing, check status yourself. Read `git diff` and `git diff --staged` before anything is staged.
 - Stage what belongs together and commit it from its diff under a one-line subject in the style of `git log --oneline`, without a body.
 - Changes of separate purposes go as separate commits; review stamps never go together with content, and a subject never opens with `Review`.
 - Before reporting completion, run `git status --short` after the last commit (or after finding nothing to commit).

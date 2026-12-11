@@ -147,20 +147,20 @@ def test_the_connections_section_of_the_server_settings_sets_up_each_connection_
     monkeypatch.setenv("TEST_API_KEY", "sk-env")
     write_settings(app, {"mix": {"label": "MixRoute", "api_key": "sk-file", "base_url": fake.url, "default_model": "glm-5.3", "default_effort": "high",
                                  "models": ["gpt-5.5", {"id": "glm-5.3", "name": "GLM 5.3", "efforts": []}, {"id": "kimi-k3", "efforts": ["high"]}]},
-                         "local": {"base_url": fake.url, "api_key_env": "TEST_API_KEY", "efforts": ["low"], "models": ["qwen"]}})
+                         "from_env": {"base_url": fake.url, "api_key_env": "TEST_API_KEY", "efforts": ["low"], "models": ["qwen"]}})
     connectors = offered(base, app)
     assert connectors["mix"]["models"] == [{"id": "gpt-5.5", "name": "gpt-5.5", "efforts": ["low", "medium", "high"], "media": IMAGE_MEDIA},
                                            {"id": "glm-5.3", "name": "GLM 5.3", "efforts": [], "media": IMAGE_MEDIA},
                                            {"id": "kimi-k3", "name": "kimi-k3", "efforts": ["high"], "media": IMAGE_MEDIA}]
     assert connectors["mix"]["default"] == {"model": "glm-5.3", "effort": None} and connectors["mix"]["label"] == "MixRoute"
-    assert connectors["local"]["models"] == [{"id": "qwen", "name": "qwen", "efforts": ["low"], "media": IMAGE_MEDIA}] and connectors["local"]["label"] == "local"
-    assert connectors["local"]["default"] == {"model": "qwen", "effort": "low"}
+    assert connectors["from_env"]["models"] == [{"id": "qwen", "name": "qwen", "efforts": ["low"], "media": IMAGE_MEDIA}] and connectors["from_env"]["label"] == "from_env"
+    assert connectors["from_env"]["default"] == {"model": "qwen", "effort": "low"}
     app.connectors["mix"].dispatch("seed", "Hi.", model="gpt-5.5")
     assert fake.requests[-1]["authorization"] == "Bearer sk-file" and fake.requests[-1]["path"] == "/v1/chat/completions"
-    app.connectors["local"].dispatch("seed", "Hi.", model="qwen")
+    app.connectors["from_env"].dispatch("seed", "Hi.", model="qwen")
     assert fake.requests[-1]["authorization"] == "Bearer sk-env" and fake.requests[-1]["body"]["model"] == "qwen"
     assert len(list((tmp_path / "state" / "ai-assassin" / "mix").glob("*.json"))) == 1
-    assert len(list((tmp_path / "state" / "ai-assassin" / "local").glob("*.json"))) == 1
+    assert len(list((tmp_path / "state" / "ai-assassin" / "from_env").glob("*.json"))) == 1
     write_settings(app, {"mix": {"api_key": "sk-other", "base_url": fake.url, "models": ["gpt-5.5", "o5"], "default_model": "o5"}})
     assert app.connectors["mix"].settings()["default"] == {"model": "o5", "effort": "medium"}
     app.connectors["mix"].dispatch("seed", "Hi.", model="o5")
@@ -392,12 +392,12 @@ def test_a_router_reports_the_first_model_its_listing_tells_loaded_read_anew_at_
                              {"id": "Qwen-C", "status": {"value": "loaded"}}]}
     assert connector.loaded_model() == "Qwen-B"
     locator = {"connection": "gpu", "model": services.LOADED}
-    services.prober(lambda: {"gpu": connector})("agents.default", locator)
+    assert services.resolve_locator({"gpu": connector}, locator) == {"connection": "gpu", "model": "Qwen-B"}
     fake.listing = {"data": [{"id": "Qwen-A", "status": {"value": "loaded"}}, {"id": "Qwen-B", "status": {"value": "unloaded"}}]}
     assert services.resolve_locator({"gpu": connector}, locator) == {"connection": "gpu", "model": "Qwen-A"}  # no listing kept in between
     fake.listing = {"data": [{"id": "Qwen-A", "status": {"value": "loading"}}, {"id": "Qwen-B", "status": {"value": "unloaded"}}]}
     with pytest.raises(services.service_error, match="no model loaded"):
-        services.prober(lambda: {"gpu": connector})("agents.default", locator)
+        services.resolve_locator({"gpu": connector}, locator)
     fake.listing = {"data": [{"id": "gpt-5.5", "owned_by": "openai"}]}  # no load states told
     with pytest.raises(services.service_error, match="no model loaded"):
         services.resolve_locator({"gpu": connector}, locator)

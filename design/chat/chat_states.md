@@ -1,14 +1,13 @@
 # Chat states
 
 The server tells every state but *unread* — `state` stands beside every chat of the `synthetic` chats snapshot and of its `chat` events, and `asked` while it is
-blocked; the held turns and services alerts that block a chat are the orchestrator's, designed and not yet raised, so a
-chat is blocked today only where something sets its `asked`. A chat is in exactly one state, the first of this list that holds; the mark is the same wherever
+blocked; a chat is blocked only where a held turn sets its `asked`. A chat is in exactly one state, the first of this list that holds; the mark is the same wherever
 the chat is named — the outline row, a hidden chat's `▾`, the indicator of a subagent in the chat
 it was started from.
 
 | state | mark | the chat |
 |---|---|---|
-| **blocked** | `⏸` amber | has a held turn — it waits for the user on an asked recommendation, a security alert or a services alert — or stands under a blocking alert of the model services without a turn |
+| **blocked** | `⏸` amber | has a held turn — it waits for the user on an asked recommendation or a security alert |
 | **working** | spinner | has a turn running — the model answering, a call applied, a scan running |
 | **agents** | hollow spinner | ended its own turn while subagents it started still run in the background |
 | **failed** | `⚠` red | ended its last turn on an error |

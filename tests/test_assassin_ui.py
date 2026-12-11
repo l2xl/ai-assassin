@@ -3185,11 +3185,13 @@ class QueueConnector(EchoConnector):
     def __init__(self, *script):
         super().__init__()
         self.script, self.heard, self.held, self.interrupted = list(script), [], None, False
+        self.entered = {gate: threading.Event() for _, gate in script if gate is not None}
 
     def dispatch(self, context, text, model=None, effort=None, modes=(), session=None, on_step=None, stopped=None):
         self.heard.append((text, session))
         reply, self.held = self.script.pop(0)
         if self.held is not None:
+            self.entered[self.held].set()
             self.held.wait(10)
             if self.interrupted:
                 self.interrupted = False
@@ -3286,6 +3288,8 @@ def test_the_send_pill_of_a_queued_message_stops_the_running_turn_and_sends_the_
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai')")
     send(page, "LEAF-001", "Slow")
     page.wait(f"{LEAF}.querySelector('.block-ai .chat-stop')")
+    # The stop control appears before routing has dispatched: interrupt the scripted reply, not its setup.
+    assert connector.entered[slow].wait(10), connector.heard
     queue(page, "Now")
     pill = f"{LEAF}.querySelector('.chat-msg.user.queued .queue-send')"
     page.wait(pill)
@@ -3299,11 +3303,14 @@ def test_the_send_pill_of_a_queued_message_stops_the_running_turn_and_sends_the_
     assert connector.heard[2] == ("Now", "session-1")  # the session the stopped turn ran in
     send(page, "LEAF-001", "Slower")
     page.wait(f"{LEAF}.querySelector('.block-ai .chat-stop')")
+    assert connector.entered[again].wait(10), connector.heard
     queue(page, "Keep me")
     page.wait(f"{LEAF}.querySelector('.chat-msg.user.queued')")
+    queue(page, "Me too")
+    page.wait(f"{LEAF}.querySelectorAll('.chat-msg.user.queued').length === 2")
     page.eval(f"{LEAF}.querySelector('.block-ai .chat-stop').click()")  # a plain stop sends nothing more: the queue is back in the line
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg.stopped').length === 2 && !{LEAF}.querySelector('.block-ai .chat-stop')")
-    page.wait(f"{LEAF}.querySelector('.chat-input').value === 'Keep me'")
+    page.wait(f"{LEAF}.querySelector('.chat-input').value === 'Keep me\\n\\nMe too'")
     assert page.eval(f"Boolean({LEAF}.querySelector('.chat-msg.user.queued'))") is False and len(connector.heard) == 4 and app.chats["LEAF-001"].queue == []
 
 

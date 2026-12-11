@@ -5,12 +5,12 @@
 """The backend API's `synthetic` component (SYNTHETIC-API, design/ui/ui_api.md): the chats -- their logs, setups, queues and turns --, the
 wire log of every session and the model services, read as REST snapshots and followed and driven over the component's socket. Every query
 and command is a translation onto the app's own operation (`chats_snapshot`, `chat_snapshot`, `services_state`, `wire_entries`, `wire_blob`,
-`start_turn`, `stop_turn`, `release`, `update_chat`, `health.retry`); the component adds addressing, versioning and delivery alone.
+`start_turn`, `stop_turn`, `release`, `update_chat`); the component adds addressing, versioning and delivery alone.
 
 REST, `GET /api/synthetic/…`, each stamped with the synthetic `version`:
     chats                      every session as `chats_snapshot` tells it: {chats, live[, legacy][, setup]}
     chat/<UID>/<n>             one session whole (`chat_snapshot`), the running turn's `steps` so far included
-    services                   the model services' state and alert (`services_state`)
+    services                   the model services' ranking and its failure (`services_state`)
     wire/<UID>/<n>?after=<n>   {entries, last}: the session's wire log entries numbered past `after`, read at once -- `<UID>/legacy` too
     wire/blob/<sha256>         {blob, json} or {blob, text}: a payload blob by its digest, as JSON where it parses as JSON
     media/<sha256>             a message part's bytes by digest under its media type, from the media store -- served by the server itself, not as JSON
@@ -24,7 +24,7 @@ either gets the `services` events. Every event but `services` carries the `sessi
     step      {session, turn, index, step}: the step at `index` of the running `turn`, appended or replaced
     wire      {session, entries}: entries the session's wire log appended, as the wire read gives them
     services  the model services' state as `services_state` tells it with the step of the first setup under way as `setup` (None when
-              none runs): on a change of the alert or of that step, and once a `services-retry` ends
+              none runs): on a change of the ranking, of its failure or of that step
 A subscription's snapshot event holds {chats, live, services} for `{}`, {chat: the session whole or null, wire: its last entry number} for a session.
 
 Commands -- a session is named by `session`, its address, or by `uid`, the item whose live session it is:
@@ -44,13 +44,11 @@ Commands -- a session is named by `session`, its address, or by `uid`, the item 
     begin           {uid} -> {session}
     resume          {uid, session} -> {session}
     prune           {session|uid, turn, step, pruned} -> {session}: the step `step` -- or the reply, `reply` -- of the logged turn `turn` pruned
-                    out of the session, or returned into it, from the chat's next message on
-    services-retry  {} -> {} at once, the check's outcome a `services` event"""
+                    out of the session, or returned into it, from the chat's next message on"""
 
 import json
 import mimetypes
 import sys
-import threading
 
 from . import medialib, pruning
 from .backend_api import ApiError
@@ -72,7 +70,7 @@ def plug(hub):
         r"wire/([A-Za-z0-9_\-]+/(?:\d+|legacy))": _wire},
         commands={"send": _send, "stop": _stop, "release": _release, "withdraw": _withdraw, "setup": _setup, "cuts": _cuts, "remove": _remove,
                   "reset": lambda context, message: _updated(context, message, {"reset": True}), "erase": _erase, "begin": _begin,
-                  "resume": _resume, "prune": _prune, "services-retry": lambda context, message: track.retry()},
+                  "resume": _resume, "prune": _prune},
         snapshot=track.snapshot, match=match)
     app.wire.appended = lambda address, entry: hub.publish(NAME, "wire", {"entries": [entry]}, session=address)
     return track
@@ -247,17 +245,17 @@ def _changed_from(chat, old, prints, marks):
 
 class tracker:
     """What the component last published of the chats -- every session by its address with its state and the prints of its log, the steps of
-    every running turn, the services' alert --, compared with the chats at every change of theirs (`changed`, the app's chats lock held)."""
+    every running turn, the first setup's step --, compared with the chats at every change of theirs (`changed`, the app's chats lock held)."""
 
     def __init__(self, app, hub):
         self.app, self.hub = app, hub
-        self.sessions, self.steps, self.alert, self.setup, self.told = {}, {}, None, None, 0
+        self.sessions, self.steps, self.setup = {}, {}, None
         with app._chat_lock:
             self._compare(publish=False)
 
     def changed(self):
         """Publish what changed of the chats since the last call: a `chat` event per session changed or gone, a `step` event per step of a
-        running turn appended or replaced, a `services` event on a change of the alert; a failure is told and never raised into the change."""
+        running turn appended or replaced, a `services` event on a change of the first setup's step; a failure is told and never raised into the change."""
         try:
             self._compare()
         except Exception as err:
@@ -291,31 +289,20 @@ class tracker:
             if publish:
                 self._publish("chat", {"gone": True}, session=address)
         self.sessions, self.steps = seen, steps
-        if app.services_asked != self.alert or app.setup_step != self.setup:
-            self.alert, self.setup = app.services_asked, app.setup_step
+        if app.setup_step != self.setup:
+            self.setup = app.setup_step
             if publish:
                 self._services()
 
     def _services(self):
-        self.told += 1
         self._publish("services", {**self.app.services_state(), "setup": self.app.setup_step})
 
-    def retry(self):
-        """`services-retry`: check the failed model services again on a thread of its own -> {} at once; the outcome goes out as a `services`
-        event -- the one its change of the alert published, else one of its own."""
-        told = self.told
-
-        def check():
-            try:
-                self.app.health.retry()
-            except Exception as err:
-                print(f"assassin: model services retry: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
-            with self.app._chat_lock:
-                self._compare()
-                if self.told == told:
-                    self._services()
-        threading.Thread(target=check, daemon=True, name="services retry").start()
-        return {}
+    def services_changed(self):
+        """Publish the model services' state anew: the ranking or its failure changed; a failure is told and never raised."""
+        try:
+            self._services()
+        except Exception as err:
+            print(f"assassin: services event not published: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
 
     def snapshot(self, context, args):
         """The whole state a subscription of `args` holds: every session with the services, or the one session whole with its wire log's last number."""

@@ -149,5 +149,6 @@ def test_the_reply_line_takes_files_as_chips_holds_the_send_on_a_refused_one_and
     digest = hashlib.sha256(PNG).hexdigest()
     assert all(f"/api/synthetic/media/{digest}?token=" in src for src in page.eval(f"{shown}.map((img) => img.getAttribute('src'))"))
     assert page.eval(f"{CHIPS}.length") == 0
+    page.wait(f"{BLOCK}.querySelector('.chat-msg.ai')?.textContent.includes('Seen.')")  # loaded log images do not imply dispatch
     assert [[(part["name"], part["media_type"]) for part in parts] for parts in connection.parts] == [[("shot.png", "image/png"), ("pick.png", "image/png")]]
     assert live_chat(base, app, "LEAF-001")["log"][0]["media"] == [reference(PNG, "image/png", "shot.png"), reference(PNG, "image/png", "pick.png")]

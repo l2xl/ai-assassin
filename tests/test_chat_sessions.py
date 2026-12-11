@@ -21,6 +21,7 @@ from test_assassin_ui import app, call, server  # noqa: F401 -- the app and serv
 from test_assassin_ui_api import SETUP, Scripted, calls, refused, turn
 from test_matching import embed
 from wsclient import Socket
+from conftest import ranked
 
 
 class Keyed(Scripted):
@@ -199,7 +200,7 @@ def test_a_verdict_agent_run_has_no_session_and_is_recorded_in_the_wire_log_of_t
             return {"kind": "text", "text": "answered"}, "dag-session"
 
     app.connectors = {"scripted": Judging()}
-    app.write_settings("orchestrator", {"agents": {"default": {"connection": "scripted", "model": "model-a"}, "match": {"connection": "scripted", "model": "model-a"}}})
+    ranked(app, {"default": {"connection": "scripted", "model": "model-a"}, "match": {"connection": "scripted", "model": "model-a"}})
     app.embed = embed
     started = app.start_turn({"connector": "scripted", "model": "model-a", "effort": "low", "uid": "ROOT", "text": "run the tests"})
     assert app.turn_snapshot(started["turn"], wait=5)["reply"] == "answered" and "match" in asked  # judged, and left with the DAG

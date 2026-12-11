@@ -31,6 +31,9 @@ is their genuine spelling rather than a second implementation.
   Catch2 cases by an OR of their tag pairs in one run per test binary. With `--coverage-out` the
   run's records are folded into FILE, **replacing** the previous records of every re-run binding —
   with "any failed record reddens the leaf", an appended re-run could never turn a leaf green again.
+  A fresh unsuccessful record for an addressed binding makes the command report failure and exit
+  unsuccessfully, even if the runner exits successfully. The bundled pytest coverage records skips
+  in setup, the test body and teardown as unsuccessful and keeps the skip reason.
   Runs whichever way the test feature sits: off only means the tree does not *await* tests of its
   items, so the routines tagged for them still run and still record coverage — with the switch off
   the bindings come from the discovered tags, since nothing is declared. Stamping stays `review`'s.

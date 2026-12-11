@@ -298,6 +298,13 @@ class _Recording:
     def unrun(self, uid, name, why):
         self.record(uid, name, False, log=why)
 
+    def failed(self, resolved):
+        """Whether fresh coverage marks an addressed binding unsuccessful, even if its runner exited successfully."""
+        if not self.coverage_out or not self.fresh.is_file():
+            return False
+        records, _ = syngatelib.load_coverage([self.fresh])
+        return any(not record["passed"] for uid, names in resolved.items() for name in names for record in records.get((uid, name), ()))
+
     def __exit__(self, *exc):
         if self.coverage_out:
             if self.outer is None:
@@ -430,6 +437,7 @@ def cmd_test(args):
         unrun.update(unresolved)
         for (uid, name), why in unrun.items():
             recording.unrun(uid, name, why)
+        passed = passed and not recording.failed(resolved)
     for line in errors:
         print(line, file=sys.stderr)
     broken = {uid for uid, _ in unrun}

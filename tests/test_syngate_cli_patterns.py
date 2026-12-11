@@ -3,9 +3,12 @@
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
 """`syngate review` / `syngate clear` accept several UIDs and glob patterns
-(`BUOY-00?`, `BUOY-*`), expanding patterns against the loaded tree."""
+(`BUOY-00?`, `BUOY-*`), expanding patterns against the loaded tree.
+`SYNGATE-TEST-RUN` covers selection and recording of bound test outcomes."""
 
 import argparse
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -133,6 +136,53 @@ def test_a_binding_without_a_routine_is_recorded_as_failed(monkeypatch, tmp_path
         "found: none; routines tagged for PAT-001: [PAT-001][api] scripts/tests/test_pat.py::test_api")
     assert [(r["passed"], r["log"]) for r in records[("PAT-002", "api")]] == [(False, "PAT-002: no binding named api, the item declares [PAT-002]")]
     assert records[("PAT-002", None)][0]["log"] == "binding [PAT-002] must match exactly one routine, found: none"  # the whole item, narrowed or not
+
+
+@pytest.mark.syngate("SYNGATE-TEST-RUN", "pytest_skip")
+@pytest.mark.parametrize("phase", ["setup", "call", "teardown"])
+def test_pytest_skip_supersedes_coverage_and_fails_the_cli(monkeypatch, syngate_tree, phase):
+    syngate_dir, make_item = syngate_tree
+    root = syngate_dir.parent
+    make_item(syngate_dir, "PAT", "branch\n")
+    make_item(syngate_dir, "PAT-001", "x shall y\n", parents=("PAT",), tests={"check": None})
+    tests = root / "tests"
+    tests.mkdir()
+    (tests / "conftest.py").write_bytes(Path(__file__).with_name("conftest.py").read_bytes())
+    (tests / "test_pat.py").write_text('''import os
+import pytest
+
+def skip_at(phase):
+    if os.environ.get("PAT_SKIP_PHASE") == phase:
+        pytest.skip(f"fixture project skipped in {phase}")
+
+@pytest.fixture
+def lifecycle():
+    skip_at("setup")
+    yield
+    skip_at("teardown")
+
+@pytest.mark.syngate("PAT-001", "check")
+def test_pat(lifecycle):
+    skip_at("call")
+''', encoding="utf-8")
+    coverage = root / "coverage.jsonl"
+    prior = {"tags": ["PAT-001", "check"], "passed": True, "name": "stale pass"}
+    unrelated = {"tags": ["PAT-002"], "passed": False, "name": "unrelated failure"}
+    coverage.write_text("".join(json.dumps(record) + "\n" for record in (prior, unrelated)), encoding="utf-8")
+    argv = [sys.executable, "-m", "ai_scratcher.syngate", "test", "PAT-001:check", "--coverage-out", str(coverage)]
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    monkeypatch.setenv("PAT_SKIP_PHASE", phase)
+    done = subprocess.run(argv, cwd=root, capture_output=True, text=True)
+    assert done.returncode == 1 and "test: 1/1 item(s) run -- FAILED" in done.stdout, (done.stdout, done.stderr)
+    records, errors = syngatelib.load_coverage([coverage])
+    skipped = records[("PAT-001", "check")]
+    assert errors == [] and all(record["name"] == "tests/test_pat.py::test_pat" for record in skipped)
+    assert any(not record["passed"] and f"fixture project skipped in {phase}" in record["log"] for record in skipped)
+    assert records[("PAT-002", None)][0]["name"] == "unrelated failure"
+    monkeypatch.delenv("PAT_SKIP_PHASE")
+    done = subprocess.run(argv, cwd=root, capture_output=True, text=True)
+    assert done.returncode == 0 and "test: 1/1 item(s) run -- passed" in done.stdout, (done.stdout, done.stderr)
 
 
 def _option_at_root(syngate_dir, option):

@@ -1,0 +1,10 @@
+---
+parents: [ASSASSIN-SETTINGS, CLAUDE_CODE]
+order: 500
+sources: [src/ai_scratcher/synthetic.py]
+test: ~
+---
+Claude Code gateway settings
+apply endpoint, credential and model routing changes to the next CLI call without loading Claude’s user, project or local settings; an explicit credential takes precedence over ambient authentication, is redacted from diagnostics, and fails before launch if missing. Without a block, the connector behaves as before.
+
+[design/connections/claude_code_gateway.md](design/connections/claude_code_gateway.md)

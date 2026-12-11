@@ -1369,8 +1369,28 @@ def write_skill_plugin(folder, library):
     return bool(skills)
 
 
+def gateway_scrubber(secret):
+    """Redact the launch credential in CLI diagnostics, including its escaped forms in stream JSON."""
+    if not secret:
+        return lambda value: value
+    forms = {secret, *(json.dumps(secret, ensure_ascii=ascii_only)[1:-1] for ascii_only in (True, False))}
+    pattern = re.compile("|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True)))
+
+    def scrub(value):
+        if isinstance(value, str):
+            return pattern.sub(wirelog.REDACTED, value)
+        if isinstance(value, dict):
+            return {key: scrub(part) for key, part in value.items()}
+        if isinstance(value, list):
+            return [scrub(part) for part in value]
+        return value
+    return scrub
+
+
 class claude_code_connector:
     label = "Claude Code"
+    settings_section = "claude_code"
+    gateway_auth = {"bearer": "ANTHROPIC_AUTH_TOKEN", "api_key": "ANTHROPIC_API_KEY"}
     models = CLAUDE_MODELS
     efforts = CLAUDE_EFFORTS
     model_efforts = CLAUDE_MODEL_EFFORTS
@@ -1403,10 +1423,11 @@ class claude_code_connector:
     # Who sends and who receives a call of the CLI, as the wire log names them.
     wire_origin, wire_target = "connection claude_code", "cli claude"
 
-    def __init__(self, cli=("claude",), cwd=None, transcripts_dir=None):
+    def __init__(self, cli=("claude",), cwd=None, transcripts_dir=None, config=None):
         self.cli = list(cli)
         self.cwd = cwd
         self.transcripts_dir = transcripts_dir
+        self.config = config or dict
         self.live = {}
         self.forks = {}  # session -> the entry the next call resumes it at, forked: a rollback of its pruning
 
@@ -1450,6 +1471,34 @@ class claude_code_connector:
                 "modes": [{"id": mode, "label": label, "hint": hint, "default": default, "advanced": advanced}
                           for mode, (label, hint, default, advanced, _, _) in self.modes.items()]}
 
+    def launch_settings(self, model):
+        """Take one snapshot of gateway settings -> child environment, CLI model and credential to redact."""
+        config = self.config()
+        env = {**os.environ, **self.environment}
+        credential = None
+        if "base_url" in config:
+            url = config["base_url"]
+            if not isinstance(url, str) or not url.strip() or "\x00" in url:
+                raise connection_error("claude_code.base_url must be a non-empty URL")
+            env["ANTHROPIC_BASE_URL"] = url
+        if "api_key_env" in config:
+            name = config["api_key_env"]
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+                raise connection_error("claude_code.api_key_env must name an environment variable")
+            credential = os.environ.get(name)
+            if not credential or not credential.strip():
+                raise connection_error(f"claude_code.api_key_env: {name} is unset or empty")
+            auth = config.get("auth_type", "bearer")
+            if not isinstance(auth, str) or auth not in self.gateway_auth:
+                raise connection_error("claude_code.auth_type must be bearer or api_key")
+            for variable in (*self.gateway_auth.values(), "CLAUDE_CODE_OAUTH_TOKEN"):
+                env.pop(variable, None)
+            env[self.gateway_auth[auth]] = credential
+        aliases = config.get("model_aliases", {})
+        if not isinstance(aliases, dict) or any(not isinstance(value, str) or not value.strip() or "\x00" in value for value in aliases.values()):
+            raise connection_error("claude_code.model_aliases must map aliases to non-empty model IDs")
+        return env, aliases.get(model, model), credential
+
     def dispatch(self, context, text, model=None, effort=None, modes=(), session=None, on_step=None, stopped=lambda: False, library=None, images=(),
                  agent=None, on_open=None):
         """(answer, session id) of one non-interactive `claude -p` turn, the answer being the structured output shaped by
@@ -1471,7 +1520,19 @@ class claude_code_connector:
         root = Path(self.cwd or os.getcwd())
         if stopped():
             raise connection_error("turn stopped")
-        steps = turn_steps(on_step, (lambda calls: on_step({"kind": "answer", "calls": calls})) if on_step else None)
+        env, cli_model, credential = self.launch_settings(model)
+        scrub = gateway_scrubber(credential)
+        redacted_steps = {}  # repeat announcements of a top-level step must keep the same identity
+
+        def hear(step):
+            if not credential or step.get("kind") == "answer":
+                on_step(scrub(step))
+            else:
+                kept = redacted_steps.setdefault(id(step), {})
+                kept.update(scrub(step))
+                on_step(kept)
+
+        steps = turn_steps(hear if on_step else None, (lambda calls: hear({"kind": "answer", "calls": calls})) if on_step else None)
         permission = next((self.modes[mode][4] for mode in modes if self.modes[mode][4]), None)
         tools = list(dict.fromkeys(tool for mode in modes for tool in self.modes[mode][5]))
         effort = effort if effort in self.model_efforts.get(model, self.efforts) else None
@@ -1490,7 +1551,7 @@ class claude_code_connector:
                 argv += ["--plugin-dir", plugin]
                 tools.append("Skill")
             argv += ["--tools", ",".join((*self.own, *tools) if agent is None else ())]
-            for flag, value in (("--model", model), ("--effort", effort), ("--resume", session), ("--permission-mode", permission),
+            for flag, value in (("--model", cli_model), ("--effort", effort), ("--resume", session), ("--permission-mode", permission),
                                 ("--allowedTools", ",".join(tools)), ("--disallowedTools", ",".join(self.denied))):
                 if value:
                     argv += [flag, value]
@@ -1498,11 +1559,11 @@ class claude_code_connector:
                 argv += ["--resume-session-at", fork, "--fork-session"]
             ident = threading.get_ident()
             message = {"type": "user", "message": {"role": "user", "content": message_content(text, images)}}
-            asked = wirelog.record("request", self.wire_origin, self.wire_target, {"argv": argv, "system_prompt": context, "stdin": message})
+            asked = wirelog.record("request", self.wire_origin, self.wire_target, scrub({"argv": argv, "system_prompt": context, "stdin": message}))
             chunks = wire_chunks(self.wire_target, self.wire_origin, asked)
             try:
                 with subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True,
-                                      start_new_session=True, env={**os.environ, **self.environment}) as done:
+                                      start_new_session=True, env=env) as done:
                     live, answered = live_round(done, steps), None
                     try:
                         with live.lock:  # no message handed to the round goes ahead of its own
@@ -1513,7 +1574,7 @@ class claude_code_connector:
                         if on_open:
                             on_open()
                         for line in done.stdout:
-                            chunks.add(line)
+                            chunks.add(scrub(line))
                             steps.feed(line)
                             if steps.result is not answered:
                                 answered = steps.result
@@ -1526,7 +1587,7 @@ class claude_code_connector:
                 wirelog.failure(self.wire_target, f"claude could not be started: {err}", answers=asked)
                 raise
             errors.seek(0)
-            stderr = errors.read()
+            stderr = scrub(errors.read())
         tail = stderr.splitlines()[-RUN_TAIL:]
         wirelog.record("response", self.wire_target, self.wire_origin, {"exit": done.returncode, "stderr": tail}, answers=asked)
         if done.returncode or steps.result is None:
@@ -1538,15 +1599,15 @@ class claude_code_connector:
         if reply and any(field in reply for field in self.usage_fields):
             steps.add("usage", self.usage_step(reply, steps.now()))
         if reply is None:
-            raise connection_error((stderr or "\n".join(steps.noise)).strip() or f"claude exited with {done.returncode}")
+            raise connection_error((stderr or scrub("\n".join(steps.noise))).strip() or f"claude exited with {done.returncode}")
         if done.returncode or reply.get("is_error"):
-            raise connection_error(str(reply.get("result") or stderr.strip() or f"claude exited with {done.returncode}"))
+            raise connection_error(scrub(str(reply.get("result") or stderr.strip() or f"claude exited with {done.returncode}")))
         answer, written = reply.get("structured_output"), reply.get("result") if steps.text is None else steps.text
         if answer is None:
-            return written, reply.get("session_id")
+            return scrub(written), reply.get("session_id")
         if isinstance(answer, dict) and not answer.get("calls") and (agent is None or not is_verdict(agent)):
             answer = {**answer, "text": written if isinstance(written, str) else ""}  # what the model wrote, never a field of the answer tool
-        return answer, reply.get("session_id")
+        return scrub(answer), reply.get("session_id")
 
     def transcript_path(self, session):
         """The file the CLI keeps the transcript of `session` in."""

@@ -899,10 +899,10 @@ class AssassinApp:
         return thread
 
     def wire_secrets(self):
-        """The keys the wire log redacts beside the credential keys: every credential value the `connections` section holds, and the value of
-        every environment variable an entry names by an `*_env` key."""
+        """The keys the wire log redacts beside the credential keys: the connections' configured credentials and the Claude gateway key."""
         found = []
-        for entry in self.settings("connections").values():
+        gateway = self.settings(synthetic.claude_code_connector.settings_section)
+        for entry in (*self.settings("connections").values(), {"api_key_env": gateway.get("api_key_env")}):
             for key, value in (entry.items() if isinstance(entry, dict) else ()):
                 if isinstance(value, str) and value:
                     if wirelog.credential_key(key):

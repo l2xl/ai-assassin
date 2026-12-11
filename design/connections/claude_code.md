@@ -3,7 +3,7 @@
 The Claude Code connector runs the local `claude` CLI with the call modes as its permission mode
 and allowed tools: Internet allows `WebSearch` and `WebFetch` and is on by default, the advanced
 Raw command allows `Bash` and Workflows `Workflow`, both off by default. Its models are the unversioned aliases `fable`, `opus`, `sonnet` and `haiku`, passed
-unchanged as `--model` so the installed CLI resolves the current version, a model's display name
+as `--model` so the installed CLI resolves the current version unless a gateway override is configured, a model's display name
 being its id without a `claude-` prefix, and the chosen effort goes as `--effort`, a turn without
 one leaving the CLI's default. Its default setup is `sonnet` at `high`.
 

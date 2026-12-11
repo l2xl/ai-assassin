@@ -5,12 +5,15 @@
 """Native delivery of the prompt library: skills and tools reach the AI connection through its own configuration, not as seed text."""
 
 import json
+import os
 import shutil
 import sys
+from pathlib import Path
 
 import pytest
 import yaml
 
+import assassin_ui
 import synthetic
 import syngatelib
 from test_synthetic import EchoConnection
@@ -131,15 +134,93 @@ def test_the_answer_schema_is_built_from_the_call_definitions_of_the_library_too
         synthetic.apply_call({}, "ROOT", {"tool": "stamp", "serial": "A1"})
 
 
-with_claude = pytest.mark.skipif(shutil.which("claude") is None, reason="needs the installed claude CLI")
+@pytest.mark.syngate("CLAUDE_CODE-LIVE-CHECKS")
+def test_live_claude_checks_require_opt_in_and_preflight_the_configured_route(tmp_path, monkeypatch):
+    monkeypatch.delenv("ASSASSIN_TEST_LIVE_CLAUDE", raising=False)
+    looked_up = []
+    monkeypatch.setattr(shutil, "which", lambda name: looked_up.append(name))
+    with pytest.raises(pytest.skip.Exception, match="ASSASSIN_TEST_LIVE_CLAUDE=1"):
+        require_live_claude()
+    assert not looked_up
+    monkeypatch.setenv("ASSASSIN_TEST_LIVE_CLAUDE", "1")
+    with pytest.raises(pytest.skip.Exception, match="installed claude CLI"):
+        require_live_claude()
+    assert looked_up == ["claude"]
+    monkeypatch.setattr(shutil, "which", lambda name: "/fake/claude")
+    require_live_claude()
+
+    settings, stub, observed = tmp_path / "assassin_settings.json", tmp_path / "claude_stub.py", tmp_path / "observed.json"
+    settings.write_text(json.dumps({"claude_code": {"base_url": "https://gateway.example", "api_key_env": "TEST_CLAUDE_KEY",
+                                                    "auth_type": "api_key", "model_aliases": {"haiku": "test-haiku"}}}))
+    stub.write_text('''import json, os, sys
+from pathlib import Path
+prompt = json.loads(sys.stdin.readline())["message"]["content"]
+Path("observed.json").write_text(json.dumps([os.environ.get("ANTHROPIC_BASE_URL"), os.environ.get("ANTHROPIC_API_KEY"),
+                                            sys.argv[sys.argv.index("--model") + 1], prompt]))
+reject = os.environ["ANTHROPIC_API_KEY"] == "test-rejected"
+print(json.dumps({"type": "result", "is_error": reject, "result": "unauthorized test-rejected" if reject else "ok"}))
+''')
+    connector = live_connector(tmp_path, cli=(sys.executable, str(stub)), settings_file=settings)
+    monkeypatch.delenv("TEST_CLAUDE_KEY", raising=False)
+    with pytest.raises(pytest.fail.Exception, match="connectivity preflight failed:.*TEST_CLAUDE_KEY"):
+        check_claude_connection(connector)
+    assert not observed.exists()
+
+    monkeypatch.setenv("TEST_CLAUDE_KEY", "test-rejected")
+    with pytest.raises(pytest.fail.Exception, match="connectivity preflight failed: unauthorized redacted") as failure:
+        check_claude_connection(connector)
+    assert "test-rejected" not in str(failure.value)
+
+    monkeypatch.setenv("TEST_CLAUDE_KEY", "test-accepted")
+    check_claude_connection(connector)
+    url, key, model, prompt = json.loads(observed.read_text())
+    assert (url, key, model) == ("https://gateway.example", "test-accepted", "test-haiku") and prompt
+
+
+LIVE_SETTINGS = Path(__file__).resolve().parents[1] / assassin_ui.SETTINGS_FILE
+LIVE_MODEL = "haiku"
+
+
+def live_connector(work, cli=("claude",), settings_file=LIVE_SETTINGS):
+    """Run in a scratch folder but read the Claude Code settings from the project under test."""
+    def config():
+        section = synthetic.read_json(settings_file).get(synthetic.claude_code_connector.settings_section)
+        return section if isinstance(section, dict) else {}
+
+    return synthetic.claude_code_connector(cwd=work, cli=cli, config=config)
+
+
+def require_live_claude():
+    """Skip before any CLI lookup or provider call unless explicitly opted in."""
+    if os.environ.get("ASSASSIN_TEST_LIVE_CLAUDE") != "1":
+        pytest.skip("set ASSASSIN_TEST_LIVE_CLAUDE=1 to run live Claude Code checks")
+    if shutil.which("claude") is None:
+        pytest.skip("needs the installed claude CLI")
+
+
+def check_claude_connection(connector):
+    """Fail setup if a minimal turn cannot complete on the same route as the live tests."""
+    try:
+        connector.dispatch("", "Reply with OK.", model=LIVE_MODEL, library={})
+    except (OSError, synthetic.connection_error) as err:
+        pytest.fail(f"Claude Code connectivity preflight failed: {err}", pytrace=False)
+
+
+@pytest.fixture(scope="session")
+def live_claude(tmp_path_factory):
+    require_live_claude()
+    check_claude_connection(live_connector(tmp_path_factory.mktemp("claude-preflight")))
+
+
+with_claude = pytest.mark.usefixtures("live_claude")
 
 
 def live_turn(tmp_path, library, text):
     """One real `claude` turn in an empty folder -- no project prompt files -- seeded only by the library handed through the interface:
     -> (answer, the tool steps the model took)."""
     steps = []
-    answer, _ = synthetic.claude_code_connector(cwd=tmp_path).dispatch(
-        synthetic.native_prompt(library), text, model="haiku", library=library, on_step=lambda step: steps.append(json.loads(json.dumps(step))))
+    answer, _ = live_connector(tmp_path).dispatch(
+        synthetic.native_prompt(library), text, model=LIVE_MODEL, library=library, on_step=lambda step: steps.append(json.loads(json.dumps(step))))
     return answer, [step for step in steps if step["kind"] == "tool"]
 
 
@@ -183,8 +264,8 @@ def live_start(tmp_path, library, text, modes=()):
     tee, log, work = tmp_path / "tee_claude.py", tmp_path / "events.jsonl", tmp_path / "work"
     tee.write_text(TEE_CLAUDE)
     work.mkdir(exist_ok=True)
-    answer, _ = synthetic.claude_code_connector(cli=(sys.executable, str(tee), str(log)), cwd=work).dispatch(
-        synthetic.native_prompt(library), text, model="haiku", modes=modes, library=library)
+    answer, _ = live_connector(work, cli=(sys.executable, str(tee), str(log))).dispatch(
+        synthetic.native_prompt(library), text, model=LIVE_MODEL, modes=modes, library=library)
     events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.startswith("{")]
     return next(event for event in events if event.get("type") == "system" and event.get("subtype") == "init"), answer
 

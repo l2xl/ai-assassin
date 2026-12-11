@@ -1,7 +1,8 @@
 ---
 parents: [CLAUDE_CODE]
 order: 510
-test: ~
+test: d15a48d8c2d99fa8fdeb869052eb2e05bb444ffa85c868fa49e73d12ecf23d33
+review: cc00b7fd08a19fe96994056fda0ad25089fb16fea1d6a9ada3578c9b0590fb85
 ---
 Live Claude Code checks
 contact a provider only when explicitly opted into, use the project’s Claude Code gateway settings when present, and report a failed connectivity preflight separately from native skill and tool behavior failures.

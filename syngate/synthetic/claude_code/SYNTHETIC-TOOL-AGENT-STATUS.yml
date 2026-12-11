@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-TOOL-AGENT]
 order: 45
-test: eea15ac50f74fd7f8f9cd3efa0437f47940b56c7b18d40d539e11039a2a03fc8
-review: 7f5d55c12bcde2950847ce50a40fefca6639b62f3af0dbab6a8e83e4ff2cbd96
+test: 515e9e0af768e2a30a24f3ef10cd07e5c95bdfb6e553784f2de48af8dab9630d
+review: 91dcd1c3747a4d62080528194e7adb6f7252e05e2572b9ce2972d92949f99a04
 ---
 Session status call
 tells the state, turn count and last reply of a session the caller began; `wait: true` on its running turn takes that turn’s report as a foreground delegation without blocking newer parent input. Other sessions are refused.

@@ -1,8 +1,8 @@
 ---
 parents: [OPEN-AI-API]
 order: 90
-test: b2fd76cc0414928ca64f2c152df617e09729b985ea60517e16cef3f61fcdc3b3
-review: 1db5f8795e1fe9f2f22daf24feae0f1537f9834432fabc423fd3a04bfb0c5898
+test: ed9b178cf8d2d5d5d61cba4db7ab8b8187d9da589ace6d95eb4b7e10da79080e
+review: b8d3452237b382cc32d70048fe68ba533692bcb8e7a864837114f1b0f0a8b01a
 ---
 Error reporting
 fails HTTP refusals and error events with the connection, available HTTP status and a bounded, sanitized provider diagnostic including any code and message. A complete SSE event joins its data lines; an error after partial calls returns no answer, while an empty answer retains its own diagnostic.

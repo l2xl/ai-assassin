@@ -2,7 +2,7 @@
 parents: [AI_CONNECTION]
 order: 10
 test: 1a0e17191fcfcc8886d01339b783410431c6e8301fbae8c72be381cfe7d548a8
-review: 945ff2e5dc4b0cb8ed3e722bc498f318be11ce6ab590b1899b45e781ac38d620
+review: 194a7ac210901c5d3eac8a4587f80a3a0296f269288462364047bea01cf5b2d6
 ---
 Claude Code connector
 is the AI connection running the local `claude` CLI non-interactively, one call per turn.

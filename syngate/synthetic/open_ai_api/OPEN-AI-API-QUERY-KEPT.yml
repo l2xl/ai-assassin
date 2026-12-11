@@ -1,6 +1,7 @@
 ---
 parents: [OPEN-AI-API-QUERY]
-test: ~
+test: 5c28960cb13d7d75699fc2066c8f4cf2038bb26cc52075ff7b504c780fc1eeb3
+review: cacd0bf127abd5576dbe7ea3aa8f46cc9dfa58eea0c9b55c8e29b804a16cdd84
 ---
 Kept listing on failure
 is the last model listing the server gave for the same base URL, key and CA, offered while a listing fails, so a model a running turn chose stays known through one slow or refused listing; the next call asks the server again, and with no listing given yet a failing one offers no model.

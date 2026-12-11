@@ -1,7 +1,8 @@
 ---
 parents: [LOCAL-MODELS-PRESET]
 order: 15
-test: ~
+test: 78513bb2e1e4b8ea1be178a9d3b88d690dd6c9ebdefa64fe3b107e1d291fe037
+review: 95d87af646473a26687e128ba1d8534f657671df34d1ea9219750f59d041fb43
 ---
 Router service
 of a preset serves several models behind its one port, the preset listing each by the id a request names with what it serves, and is reached through one connection named after the preset.

@@ -2,8 +2,8 @@
 parents: [SYNGATE]
 order: 65
 test: {selection: 51b91b00c660f1a1141097add4504c2f9c09d9efa2cb1fee7bbc43a94ba72e5f, supersede: 998e8fe756238b186a94003af50dcd3237d0af1fef4c202a0387c569c76367f3,
-  unrun_record: e923a7a335e7865af68a6b05e9062ae113cf35a8b448afec55b1c41d171e6eac, pytest_skip: ~}
-review: 2c3207c1b3253c181cfbe4c0685ffe8e0d1fc7e90a246547c90c5685b4fa1f01
+  unrun_record: e923a7a335e7865af68a6b05e9062ae113cf35a8b448afec55b1c41d171e6eac, pytest_skip: a5251e917917fd8e09ceb4e310186decbcebc7645469276131581e9d8088a541}
+review: ef1155aadac2539fd90263aa8650d9db73d94a9a1b08b6400daf78bab8a423ba
 ---
 Bound test run
 runs the addressed bindings without stamping and records each outcome, including a failure with the reason for an unrun binding. The project's pytest coverage records skips in setup, the test body or teardown as unsuccessful outcomes with their reasons, replacing the binding's previous results. With coverage enabled, a fresh unsuccessful outcome for an addressed binding makes the test command report failure and exit unsuccessfully.

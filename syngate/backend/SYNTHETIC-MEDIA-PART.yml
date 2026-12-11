@@ -1,6 +1,7 @@
 ---
 parents: [SYNTHETIC-MEDIA]
-test: ~
+test: a4c1107e299615e126f67543b0bc026026f32116bcfd165f7c6267e43cedca37
+review: 05a2fcbb1982179a87a8e63a283c7365d67dcb5cf9a738e4c52a082459b57873
 ---
 Media part
 is `{media_type, data, name}` — the MIME type, the bytes in base64 and an optional file name — whose kind is read from the media type: `image/*` image, `application/pdf` document, `audio/*` audio, `video/*` video, any other type no kind.

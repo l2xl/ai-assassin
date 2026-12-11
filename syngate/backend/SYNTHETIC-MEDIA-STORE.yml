@@ -2,7 +2,9 @@
 parents: [SYNTHETIC-MEDIA]
 order: 40
 sources: [src/ai_scratcher/medialib.py]
-test: {keep: ~, serve: ~, head: ~}
+test: {keep: a732688ff38b89d68d43e4e80d2dd5cb25a09757e500d69a01cddfb351e587c2, serve: 19f28ad8b0b9c1ca0c8a305062b768f8ad23a741c0087111137c3fdce13ef61f,
+  head: 52eea071abb3e83984b2db7524ce9f1730813b97963792b077d11f4f88bd6e16}
+review: 15c0206cec424148b51ba4a06664b73f001437530f72242bc45c02c094822fad
 ---
 Media store
 keeps the parts of a message once by digest beside the chats store, the message holding `{media_type, name, size, digest}` of each, and serves their bytes by digest to a request carrying the session token, out of reach of the AI's file and grep tools.

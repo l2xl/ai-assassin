@@ -1,7 +1,8 @@
 ---
 parents: [LOCAL-MODELS-PRESET]
 order: 16
-test: ~
+test: fedc1357de2356024a75d389c58924cfa4bdb73090d059359e3f9182dd53af02
+review: ae0a9c3c39d78178ee70c8aa47e693bb80a0588389e1158d9f5d6cab9aa796ec
 ---
 GPU variant
 of a preset is its `compose.gpu.yaml` merged over its compose file where an NVIDIA card answers, a model marked `gpu` being served by that variant alone; `up --cpu` serves the CPU variant all the same.

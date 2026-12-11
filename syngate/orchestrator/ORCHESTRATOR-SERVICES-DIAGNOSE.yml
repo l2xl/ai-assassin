@@ -2,8 +2,8 @@
 parents: [ORCHESTRATOR-SERVICES]
 order: 440
 sources: [src/ai_scratcher/assassin_status.py, src/ai_scratcher/assassin_ui.py]
-test: 20481e56e36dd3b7987ce5b15b5e9ac706167847c677367077c25a93d6f3686c
-review: 6e8ffc0e0a4721e1fa1fed5271da9d350d787f539a3596d3029b321f9457b3e7
+test: 5dd3280d3cb52759ccfee9b660a5c356f7584e725e415a71e167ca79a05a8ec3
+review: e6857dd4f54bd73483c1faefba7b21233c84bfa05b815605c07002e28ac3920f
 ---
 Stuck chat diagnosis
 reports the model ranking — each role with its locators, the unserved roles, the model that ranked — the failure of the last ranking, and every chat that is not idle with what it is asked, its queued messages and its running or held turn, both from the server and from the assassin-status command.

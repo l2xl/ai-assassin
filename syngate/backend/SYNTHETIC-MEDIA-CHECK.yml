@@ -1,7 +1,9 @@
 ---
 parents: [SYNTHETIC-MEDIA]
 order: 30
-test: {decision: ~, message: ~, screenshot: ~}
+test: {decision: 4f32c3e023a86190765e094ca9132961daddb7d5528cd47fef443d7ccb0a30f2, message: 0cd5566cbf6718a6fbc86c419b73ecbf21a2a5df7f057e1ce772de7c40d02215,
+  screenshot: dd9bb662f622df68679a49ae1a81888207a897bc6c0f43039e50f0c023476d38}
+review: 97d408cde6ef8b0af9d19ccb84934118e5684e1f66f16f36dd3d107bf8d7140d
 ---
 Media check
 decides for a part and the chosen connection and model whether it is accepted, by its exact media type against the model's declared input types, and runs before the turn's message is prepared for the connection.

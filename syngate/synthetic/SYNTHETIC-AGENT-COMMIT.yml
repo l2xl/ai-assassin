@@ -2,8 +2,8 @@
 parents: [SYNTHETIC-OFF-CONTEXT-AGENT]
 order: 50
 sources: [src/ai_scratcher/prompts/commit.md]
-test: dbe1c75e5e80239050b15e3e529781c628f4412bbddd17fe6b660dfbe2b0284d
-review: 90e11b1817794e39c4b4e0867c271c0fe48738ed3c86884bfe6e02ae47843779
+test: de550c5b0f3b69f91b5ecb8bb33ed69be0d16a0cd3cf5bb7d96b5b33edb9112f
+review: 02a9edda8490a7717562b9ea9792b82bd088f29abcdd54b1d1e44d34039b4130
 ---
 Commit agent
 lists the git tool alone and is instructed to commit changes from their diff under one-line subjects without bodies, check final Git status and explain remaining changes before reporting completion.

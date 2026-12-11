@@ -1,7 +1,8 @@
 ---
 parents: [ORCHESTRATOR-FAILURE]
 order: 50
-test: ~
+test: 3d08ac49c30836c10060940289b3f8eade7bb403df411ae0da655dead7ba9257
+review: a95c24689b3bd94f5276239107f33cef441f452287909f8a1d31d53f741c5925
 ---
 Failure note
 heads the next turn of the conversation with every message whose turn failed since the last note, its phase and its diagnosis, told once; a message the turn sends again is not named.

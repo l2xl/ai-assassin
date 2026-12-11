@@ -1,6 +1,7 @@
 ---
 parents: [ORCHESTRATOR]
 order: 290
+review: f3b38d8825aabd902bba3d2a81ab1118b7df629ffadbf0361dc2086a4f2cff49
 ---
 Turn failure
 is how a fault the chat's model cannot be told within the turn ends it: by the phase it met, never by blocking the chat.

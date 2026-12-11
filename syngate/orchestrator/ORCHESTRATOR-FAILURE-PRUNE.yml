@@ -1,7 +1,8 @@
 ---
 parents: [ORCHESTRATOR-FAILURE]
 order: 60
-test: ~
+test: f581aa3c3f43048804c89c7018f8e2d31a3246daa9dd693d7f1a150272e1a2e1
+review: 52d01dc4822d6022c0e8411eb159e8d2ae5010990d2b5861350abb209b8b0711
 ---
 Pruning failure
 marks the user's message of the ended turn with the pruning phase and its diagnosis, the turn's reply kept.

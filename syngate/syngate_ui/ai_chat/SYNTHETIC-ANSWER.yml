@@ -1,7 +1,7 @@
 ---
 parents: [SYNTHETIC]
 order: 55
-review: 07ceb251565602d7c4f0a756fc88a75afa3cd6db033be0b0c26577cc73c31bbd
+review: c7ddc8cb7c074e288a47c82e2e8da5888dd0c192d30f7458ce03b184201ead43
 ---
 Answer
 is what a model hands the harness to close a round of a turn — text, which ends the turn as its reply, or tool calls — the same whichever way an AI connection carries it.

@@ -2,7 +2,7 @@
 parents: [ASSASSIN-BACKEND]
 order: 30
 test: 1c387f6df7705ac25435032bd7ff3e3f875ad665238c67bc8b8fa2825ed23d50
-review: d67c5b682a54b28920985732f0e23ca5e02a92b7ebc215918cec5768e9d1010f
+review: a8db9a8640ffc5688fd8d8002c7bf224475e4589fbb021894eb0478e0a1022ba
 ---
 Server settings
 are read from `assassin_settings.json` beside the tree at every use, so an edit takes effect without a restart.

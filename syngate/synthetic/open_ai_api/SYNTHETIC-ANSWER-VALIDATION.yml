@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-ANSWER]
 order: 520
-test: ~
+test: 8f8686c33dedd816f7b29c4a4719c32a6068f281be13f63452bf03f5ba56cddc
+review: 2caf57362a0d27e815854c67917ba5f26a032ceed1b00f6a17b39f398d14f7f6
 ---
 Call batch validation
 refuses the entire answer before execution if any call names an unavailable tool or supplies fields outside that tool’s declared schema, so a corrected batch can run without repeating effects.

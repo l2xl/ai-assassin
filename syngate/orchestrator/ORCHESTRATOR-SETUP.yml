@@ -1,7 +1,7 @@
 ---
 parents: [ORCHESTRATOR-SERVICES]
 sources: [src/ai_scratcher/assassin_setup.py]
-review: 947c0839aec25a497baba02cfc660052fd3658563d37d27088fc5c3a9e76de8a
+review: c1e7fb875465b8c34ef7ca1be0fcd02ca54073ac93d19331a18fd2fca0fad933
 ---
 First setup
 is the `assassin-setup` command serving the local models a project starts with and writing its `orchestrator` section into the server settings.

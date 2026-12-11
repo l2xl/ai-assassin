@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-TOOL-AGENT]
 order: 55
-test: 7ead604bf2d01f9553fe68d5813aec99bd042d135e295439e98b4ca29f634bd1
-review: ce19acb4984c9c9a5bbb04c9ee89a941e0e90e434d41057f69d2e6b09b697d83
+test: b03552e95200fcf39ed0f5db6bb80f3d81795d42cbc25c5df8d1fd2531525668
+review: fc477bc4e66115b7007e6ba659cdc99ab94141ce26aaa239dae9888ac662da5c
 ---
 Session message call
 sends a prompt to a session the caller began, as its next turn or a message taken or queued by its running turn; the turn taking it reports as a foreground delegation unless `background: true`.

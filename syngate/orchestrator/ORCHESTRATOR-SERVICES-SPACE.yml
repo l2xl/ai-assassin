@@ -1,7 +1,8 @@
 ---
 parents: [ORCHESTRATOR-SERVICES]
 order: 415
-test: ~
+test: 945726ba3782874f99fa4d092f0d2b829124666176007d95883ef8e1649bff77
+review: 90c31b15d45af06804d37912a84f2605970e71f165af141c0d71ea7e11f24125
 ---
 Embedding space
 of a measurement is the model its first answering embedding call was served by: its later embedding calls go to that model alone, never falling back to another's vectors.

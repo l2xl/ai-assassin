@@ -1,8 +1,8 @@
 ---
 parents: [ORCHESTRATOR-SERVICES, OPEN-AI-API, LOCAL-MODELS-ROUTES]
 order: 110
-test: 8975d150918210861914c6fce9e5fe79821c1edc1dfc8814aa57902eb6376b9b
-review: da2ae40e77736672834d4c1844ed315836dce795a9f837243f0c0b852869de2e
+test: 72a69e6dad09bd11febfcbea44cd2d4a317e2894a8ef34ce35b51bba283760a8
+review: fdebe7298b9a4a69154ddb3a109d116ec57d58957d580f3e2212b1327d9c54da
 ---
 Served kind
 is what a model entry, else its connection, names in `serves` — chat without either: one connection may carry models of every kind, and a model serving no chat is offered to no chat.

@@ -1,7 +1,8 @@
 ---
 parents: [ORCHESTRATOR-SERVICES]
 order: 100
-test: ~
+test: c140264798599c27ecc8d0e69121a26427941cdf204b77e437846e85845fe0b3
+review: 4504b78448091299f4022700c3012a8086a7501443a673612f0c9cb637b53130
 ---
 Model ranking
 has the rank agent give every role at most three model locators, best first, among the configured connections, on the model of the chat whose turn first needs one; it runs at the first turn after the server starts and after a change of the `connections` settings, and is kept in between.

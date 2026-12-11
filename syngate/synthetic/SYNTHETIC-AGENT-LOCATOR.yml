@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-OFF-CONTEXT-AGENT, ORCHESTRATOR-SERVICES]
 order: -2
-test: f1a8a14fa7898988bfc272224e4383b99122d8e01487287ac0ef7db7338b90a8
-review: 0938b5c19026a66624c7f8585720fc0fe418274837dcdd22318c793a99596d95
+test: bc12cec11da78cfd27418d6990f33403dc1b134d0a8d3297a15af2c5043a49cd
+review: 3033a8fee03207365a67bafe9accfb1f3f7c90732139f9f21e4930f4d592fa77
 ---
 Agent model locator
 runs an off-context agent whose launch has no explicit setup on the first locator the model ranking gives its role, refusing the launch while it gives none.

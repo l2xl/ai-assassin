@@ -1,8 +1,8 @@
 ---
 parents: [ORCHESTRATOR-RECOMMEND]
 order: 249
-test: 4a980db925f96205029c40bec1cf03c7eebd5f04dd7f4d103ed3fb7fb2d15dbd
-review: 575a5a4442651d387c0edcc7d63ddfaf52b795519e7bec04c1fc6422a9525e65
+test: 01f996b5087cc2ea46193755fd7f29b1e60098d22ecaff5debc547ef098a4d24
+review: 62602c9c2e19aeaa3144f97f958ebc092e8113538dad7d567bad43cea6ebc461
 ---
 Off-context agent setup
 depends purely on the exact agent prompt file. The caller's permissions, tools, skills are not derived..

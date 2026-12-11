@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-MEDIA-API]
 order: 20
-test: ~
+test: c1365dcded4a3dc9b6e9ecdc838d87e65072e60c050fb8b3237973533b246c6e
+review: 8f6ea8c67f83c0907107a7325821f9c954a6e8a9454144a5abaeb17f949d10e0
 ---
 API audio reply
 of a model declaring an audio output type is asked for with `modalities: ["text", "audio"]` and the connection's `audio` setting, the audio the stream returns reported as a `media` step of the turn holding it as one part, and its transcript the reply's text where the answer holds no content; a model declaring no output type is asked for text alone.

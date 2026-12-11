@@ -1,7 +1,8 @@
 ---
 parents: [ORCHESTRATOR-FAILURE, AI-CHAT]
 order: 400
-test: ~
+test: 8205fa79e0510e10dbbfec4b0c1acda2af248a971200af3fdba42512b61768a1
+review: f264ad13ae6803b38aa0db8343a1b9e6372566894ab3206509b95909adb8aa67
 ---
 Failure mark
 stands at the right of the user's message whose turn failed, naming the phase, its diagnosis unfolding under the message on a click, and is kept with the message in the chat log.

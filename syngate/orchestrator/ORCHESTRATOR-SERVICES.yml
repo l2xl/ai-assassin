@@ -2,8 +2,8 @@
 parents: [ORCHESTRATOR]
 order: 20
 sources: [src/ai_scratcher/services.py]
-test: 2948ab449e768e11b616cc6f7e83c46f0ee3130d847e96df5a8f6f2f60e0e9f8
-review: 540e98dead25aee9b46188f13cfb72e98ba730c740f70b6ceb3552afb07fde0f
+test: f8cadfb5e77849c83c19d3c6917ad221c356d24b0d773e7e794bba5acfe21928
+review: 223b1b2be7a988c4fbb0445f2680fff37b50fdca8076e8e2192a5fc86cc37b0a
 ---
 Model services
 are the roles the orchestrator needs a model for — embedding, rerank and every off-context agent — each served by a list of model locators, models of any configured AI connection, best first.

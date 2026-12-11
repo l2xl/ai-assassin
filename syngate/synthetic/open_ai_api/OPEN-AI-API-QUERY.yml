@@ -1,8 +1,8 @@
 ---
 parents: [OPEN-AI-API]
 order: 35
-test: a9f087a9f6547cafc79c2b7599d56e619a1312a03fe91458f10282891fe90362
-review: 41e3df64d9ae977e8a44f25f3f5ce8419b1c33b3695e3e22962a0362cd32c0fc
+test: 23ae8bda473c6bdab534d43dd04b7de9589f8f28665c96b7e14e80518a08f21b
+review: 8a6dcf18c80fd5fa989a6eaa8a54a963e166ffa10e669b435cef68e14d5b85b6
 ---
 Queried model list
 of a connection whose `models` setting is `query` is its server's own model listing.

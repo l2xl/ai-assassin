@@ -1,8 +1,8 @@
 ---
 parents: [ORCHESTRATOR-SERVICES]
 order: 410
-test: d36b706da639e892536bbcde5373d882ee22d3f10db4100c73672221061763a5
-review: d45eb8b8c43334a617b62c56676ddaae075584134adbc1205a8ec2f37d63497b
+test: 4b3ba621976a48ef730d718702d81ca3b0e67510d6ae88c8e67745e19cc8b753
+review: bbb5b416c764cb0d355eaed289be89cc754fd082b9c0f0d1c6098ff90b68fec2
 ---
 Locator fallback
 serves every call of a role by the first locator of its list that answers it, a call failing on a technical fault made again on the next one and every call starting from the head of the list; with every locator failed, the call fails naming each locator with its fault.

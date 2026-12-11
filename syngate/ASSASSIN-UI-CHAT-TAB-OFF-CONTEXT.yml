@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-TAB]
 order: 10
-test: {user: 35005baa51d836713156935e342c6b158b994824e590cc9097c3f23711edd8f0, link: 9dce2fdf4bf2c7a8547a5785b427efd0796a61dd69eefe38e6128ba2b57ca90c}
-review: 0e9dbe8ad59e9ee527a9e61b88d5e226b9fcbacfafc7ecc41ef16c53d51a70f9
+test: {user: 35005baa51d836713156935e342c6b158b994824e590cc9097c3f23711edd8f0, link: 79430cad6c2d7a4fabc8992466d97293ac8a86b35d2918faa3e5f5e4e24a5f9f}
+review: 1b6edbd535f77555e5cdfea15c0b7ac7539f46bdbf74ca092c2bb2db2bae1a45
 ---
 Off-context chat tab
 is where an off-context session is shown, never an item's block: one the user starts from the page opens its tab at once, selected, and one a turn started opens by its link.

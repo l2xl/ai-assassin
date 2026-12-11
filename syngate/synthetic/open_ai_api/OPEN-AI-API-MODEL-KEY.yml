@@ -1,8 +1,8 @@
 ---
 parents: [OPEN-AI-API]
 order: 37
-test: 025bbcf05b0af3ff8a840d3d011ee9d8e9b34607ba53f6963134e695b5d25a7e
-review: 1057977d8b8f44736c03f9c3cb3e40799aafb43ce5a93b50e6c37cdd59e23e4b
+test: d994ce8c8ac1195e4043a1f91321bb3909d62574ddfec44ffd29e6d790fffdd8
+review: 76cf6a78aa17aa79d84a357abfc8db8e3b804573eb56a650d3bffcf8687f63e5
 ---
 Per-model API key
 of a listed model goes with that model's turns in place of the connection's key.

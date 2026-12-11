@@ -1,8 +1,8 @@
 ---
 parents: [OPEN-AI-API, SYNTHETIC-ANSWER]
 order: 500
-test: {schema: c4309daeb929f29173ec358cd7b95ff6ecdf81161b6cef70216de0955667760d}
-review: ff4fa8a30135cf25dc83a1e59f785d8a8a7df28a85ae17b220858a75a8fa13b8
+test: {schema: 94f3b97d95aaf7ba42c965006c9e119d8016154fd520a16747a1a2cc46da728c}
+review: 85d429ba51128cc1d1a66252ae615e49764c1fa0db62ceddff5afa43aec2d066
 ---
 Answer schema
 of the library goes as the response format of a request, a JSON object answered being the structured answer.

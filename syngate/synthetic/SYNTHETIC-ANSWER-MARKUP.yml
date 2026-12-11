@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-ANSWER]
 order: 360
-test: 1520c67e75d52b4d9cebcc9c2f384870ba7feb59d508b2f93f4c128df5c0310e
-review: 86a5030704a55be5ed12cc24fd6e3deb459ef7c485177d78a7bf3219fc999672
+test: e4a3371296f60cf12af219cb77d06227f9a3eaea5e47f83f29411f82ab12f14c
+review: 75c7edc19a1195d4db95270bac2f527472385a8649fd0c7d70a7f979456ba424
 ---
 Call-shaped reply detection
 refuses standalone malformed call attempts, including DSML, bare calls and broken answer envelopes, with corrective feedback and no execution, without mistaking explanations or quoted examples for operations.

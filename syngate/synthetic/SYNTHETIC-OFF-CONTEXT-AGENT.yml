@@ -1,7 +1,7 @@
 ---
 parents: [SYNTHETIC-PROMPTS]
 order: 40
-review: 906008525fc4c21fda6813e5308cf51294fc1f28d1fd7c558bd9cf452459ba62
+review: 9172b67c166c9e2e75af743bda81dea4e3b4f4804e107fce106c5572903e4152
 ---
 Off-context agent prompt
 is a prompt of the library that stands as the whole system prompt of a turn run above no item's seed context, with the tools and skills its own lists name and the default tools, no others.

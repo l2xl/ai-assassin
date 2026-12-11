@@ -1,6 +1,7 @@
 ---
 parents: [SYNTHETIC]
 order: 140
+review: cb518be5fa46f8897677c7804643d6f8bcb4b75e8f088efd71eb580dbb69876a
 ---
 Media
 is the non-text content of an exchange — images, documents, audio and video — travelling as typed parts with the user's message to the model and with the reply back, a part of a media type the chosen model does not accept refused before anything is sent.

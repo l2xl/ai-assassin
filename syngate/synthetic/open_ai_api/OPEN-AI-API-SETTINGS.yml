@@ -1,8 +1,8 @@
 ---
 parents: [OPEN-AI-API, ASSASSIN-SETTINGS]
 order: 10
-test: 42314bdc467ffca828e878ec51964e07cfc862b15debc55e7c729cdbff0332a0
-review: d36c5dab525af44bedcbea48499d17ed52afcfa26cc2c7ab9abd26a644c281fd
+test: 81e42cc2789d7a800d281ebcbdee6905f0689a1d2523b22245675181d9b630f5
+review: 938ae91a08cbf177ad3c7a9c72cb1720e54cca6322add873ac6f47636d94d6cc
 ---
 Connection settings
 are the `connections` section of the server settings, one entry per connection id, read anew at every use.

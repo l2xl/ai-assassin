@@ -238,7 +238,9 @@ def test_the_popup_offers_the_commit_with_ai_and_holds_the_review_while_its_foot
     page.wait(f"{tab}?.querySelector('.chat-msg.ai')")  # the commit agent's session, in a chat tab of its own, opened at once and selected
     assert page.eval(f"[state.tab, {tab}.dataset.session, {tab}.querySelector('.chat-msg.ai .msg-part').textContent.trim()]") == ["commit/1", "commit/1", "Committed."]
     ran = [entry for entry in scripted.heard if entry["agent"] == "commit"]
-    assert ran[0]["text"] == "Commit the uncommitted changes of the project." and app.chats["commit/1"].log[0]["text"] == ran[0]["text"]
+    instruction = "Commit the uncommitted changes of the project."
+    assert app.chats["commit/1"].log[0]["text"] == instruction
+    assert ran[0]["text"].partition("\n\n")[0] == instruction  # the connector can also receive agent startup data
     assert [(m["role"], m.get("session")) for m in app.chats["LEAF-001"].log] == [("link", "commit/1")]  # the item's session keeps the link line alone
     page.eval("document.getElementById('tab-doc').click()")
     link = "document.querySelector('#doc .block[data-uid=\"LEAF-001\"] .chat-msg.link a.session-link')"

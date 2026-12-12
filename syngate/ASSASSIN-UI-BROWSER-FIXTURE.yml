@@ -2,7 +2,8 @@
 parents: [ASSASSIN-UI]
 order: 180
 sources: [tests/ui_browser.py, tests/test_assassin_ui.py, tests/test_page_connections.py]
-test: ~
+test: d1843202b4c72d50424f3531af65c7df1afd43141e79912a1e33255c16ddd3d4
+review: 2943d1aca3a3b9a010b730a1541c7fbb0f5f358c131af3cff5b99609431efeb7
 ---
 Shared UI browser fixture
 runs the same page tests on the selected Chromium, Firefox or WebKit engine, driving real browser input, navigation and rendering without a Chromium-only protocol.

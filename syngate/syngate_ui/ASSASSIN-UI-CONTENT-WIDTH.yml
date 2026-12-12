@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CONTENT]
 order: -10
-test: 2bcc39f914d13ab72c306afbaaa89c61e99b24a5074f3dc41cdcc62c7c100049
-review: fdaa58c96847decab419899c4de9f01fe82769ad0cba61be35706ae11b35edd0
+test: 37e48f133c3e524e89d54231eaa3cde25c0e69806c126eccd4c06fe71e5cb0b1
+review: 4d26ecd0e131e1de7111f54e63ed91365d2f12cfd53bd9ad26b4a03fb7f41402
 ---
 Document width
 fills the whole width the splitter leaves beside the outline, with no maximum of its own, its left margin narrower than its right one.

@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-STATUS-POPUP]
 order: 20
-test: f785235221618bd381d41c80320963eceee03b58a49863158f843e2f2a44440e
-review: 4164e9418735e610d9977189fa419afc49f0c433c85bcc60d8f330c6706ff57a
+test: f3fc769c472eb29ab532c52672a1dcedbe076a60b03c1e19d893137cad6556c5
+review: 5da8aff515827f799837bb95e6bcb2ed16dd42c433f594026372a900e548de6f
 ---
 Commit action
 of the status popup, `⎇ Commit with AI`, is offered while the project holds uncommitted changes and starts the commit agent, shown in the item's chat.

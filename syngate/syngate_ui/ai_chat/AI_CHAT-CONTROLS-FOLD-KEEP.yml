@@ -1,9 +1,9 @@
 ---
 parents: [AI_CHAT-CONTROLS]
 order: 10
-test: {marks: dcdea3ba05411db7fa0d800a18c792108657cbaac8df078b2fd8a3cf00b257e4, drop_travels: 7fc2cfdaa8f1d206b857eb9dc87de5458fbb0ac626b2bf917aabe87e8d54c185,
+test: {marks: dcdea3ba05411db7fa0d800a18c792108657cbaac8df078b2fd8a3cf00b257e4, drop_travels: 230a9c43b74fb366f0e24bf0b6f31495f6e8f2bda07c1017a0614e85b4f54016,
   cuts: 7b7d287ebc6fa03998b2ec55dcc77df55d7302e41f6ede860aef5b7a88b67872}
-review: 2e3e2eabc181b04146bca7ec78612bf95975e4940db2f32c678c97bc8241fd6c
+review: 367a450fe2f07e9983073f325d93c8c6f509d4fc4c9d91be3de36cc04e3ac37b
 ---
 Fold mark
 of a part of a message switches that text in or out of what travels with the next turn.

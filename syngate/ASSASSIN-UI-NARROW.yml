@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI]
 order: 120
-test: be6cb0f566a35058f58fddb150b1273bddbfa7e46ac85df615b2500d47bc7ce0
-review: f446fec88e612d1b14cdfe728e9edc9e1fcf6db06bf6cde0bf6e8e637c2ea32f
+test: edd44e1072c861a3e52e5708bf2ebbbfaf6f59d2ee0a542b68143d68b8ee29d6
+review: 1227adb167754b1559d47e8d02ebfc9751ae79ab4bc947c1a1f00352a1ba7889
 ---
 Narrow layout
 stacks the outline above the document on a narrow viewport.

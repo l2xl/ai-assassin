@@ -2,8 +2,8 @@
 parents: [SYNTHETIC-MEDIA]
 order: 50
 test: {send: e3b7389033d154e1480c26398f456ecb53c931ae5dc5681cc7dd3405ff23058c, reply: 70d8f1d3f94f163e4e08be3c0f598593f93626eca58d8d8a4a727a7c244f37a2,
-  page: c576987beeb08f636b92b7590b7b480bbd97a503cf1592e14761f21a0ad58aa6}
-review: 793d2e8f7b45607998d691cfe2c6ee5a0ab959d37fcab6262f2e0e48739a6879
+  page: 2d1f491193010fe0c4168c55ff43a32da57a10dca132c439fd3e17e9caa29add}
+review: b70faaacbda0096050130d7d2c16b0183a1b6eb47e1ee06fb6cbbe8324577862
 ---
 Media on the page
 is the reply line taking files — pasted, dropped or picked through the attach mark — as chips kept with the draft, one the chosen model does not take marked refused and holding the send, the others uploaded through the backend API and named by handle in the `send` command, and the log showing a message's parts, those an API reply's `media` step returns kept in the media store as the user's are.

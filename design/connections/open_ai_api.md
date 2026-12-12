@@ -14,6 +14,8 @@ runs a command itself. Its one call mode is the advanced Raw command, off by def
 shell calls of its answers run; besides it the page shows the harness's Tree edit, Edit files and
 Interactive WebSurf switches.
 
+Structured completion content normally carries one answer envelope. If the entire content is a sequence of valid envelopes, the envelopes may touch or be separated by whitespace. Their calls form one ordered batch and go through the same whole-batch validation as a single envelope: an invalid later call prevents earlier calls from running. When there are calls, all envelope text is commentary, even text in the last envelope; the next round receives the call results. With no calls, the texts form the reply. A malformed tail or a competing call block does not make a valid prefix executable. Progress prose can still precede a single trailing envelope.
+
 The module depends on `synthetic` for the connection error, the prompt library and the answer
 schema; `synthetic` does not import it, and the AI Assassin server builds the connections from the
 settings next to the connectors `synthetic.CONNECTORS` names.

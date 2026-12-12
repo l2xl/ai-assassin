@@ -686,6 +686,10 @@ class malformed_answer(str):
         answer.reason = reason
         return answer
 
+    def __getnewargs__(self):
+        """The raw answer and its refusal reason, both needed to reconstruct the string subclass."""
+        return str(self), self.reason
+
 
 def call_target(anchor, call):
     """What a call addresses, as its refusal names it: the item, `@` standing for the anchored one, or the skill."""

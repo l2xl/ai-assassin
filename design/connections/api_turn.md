@@ -16,12 +16,14 @@ A turn is one streamed `POST <base_url>/chat/completions` request per round of t
 - **Answer.** With `structured` on, the answer schema of the library (`synthetic.answer_schema`)
   goes as `response_format` `{"type": "json_schema", "json_schema": {"name": "answer", "schema": …}}`,
   its description dropped since the seed context already carries the tool texts. llama.cpp turns the
-  schema into a grammar the model's content keeps to. An answer whose content is a JSON object — bare
-  or in one fenced block — is the structured answer. `text` and `calls` are not exclusive in that
-  schema, so a calls answer a model also gave a text is not refused as mixed: the text becomes a
-  `message` step of the turn and the calls are the answer; a text answer carrying calls stays
-  refused. Any other content is the reply text, so a model ignoring the schema still answers through
-  the fenced `syngate` block the tool call skill describes. A gateway does not enforce the schema on
+  schema into a grammar the model's content keeps to. A structured answer can be one JSON envelope —
+  bare or in one fenced block — or a bare sequence covering the entire content. Each envelope follows
+  the same rules: a non-empty `calls` list is a batch even with `kind: text`; with no calls or an empty
+  list, `kind: text` must carry nonblank text. `kind: calls` requires a non-empty list. All calls are
+  validated together before any run, and all text is kept in order: commentary in a `message` step
+  when there are calls, the reply otherwise. A malformed tail or a competing call block is refused.
+  A model ignoring the schema can still use the fenced `syngate` carrier the tool call skill describes.
+  A gateway does not enforce the schema on
   every model — Claude models behind MixRoute answer in prose and fenced blocks whatever
   `response_format` says — and such a model may write a remark, or leak its native tool-use markup
   (`<invoke …>`), beside its one call block: the block alone is the answer and the remark, the markup

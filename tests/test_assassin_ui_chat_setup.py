@@ -12,7 +12,7 @@ import pytest
 import assassin_ui
 import synthetic
 from test_assassin_ui import app, call, server  # noqa: F401 -- the server fixtures of the page tests
-from test_assassin_ui_api import SETUP, Scripted, calls, turn
+from test_assassin_ui_api import SETUP, Scripted, turn
 
 
 class Advanced(Scripted):
@@ -107,11 +107,17 @@ def test_an_unexpected_error_ends_the_turn_with_a_message_telling_the_chat_was_i
 @pytest.mark.syngate("AI_CHAT-ANSWER-REFUSED")
 def test_a_malformed_answer_is_refused_to_the_ai_as_its_next_prompt_and_answered_again(server):
     base, app = server
-    app.connectors = {"echo": (scripted := Scripted(calls({"tool": "bogus"}), {"kind": "text", "text": "Fixed"}))}
+    raw = '{"kind":"text","text":"One"}{"kind":'
+    reason = "expected only consecutive answer envelopes: invalid JSON or trailing content"
+    malformed = synthetic.malformed_answer(raw, reason)
+    app.connectors = {"echo": (scripted := Scripted(malformed, {"kind": "text", "text": "Fixed"}))}
     outcome = turn(base, app, "LEAF-001", "First", modes=["tree"])
-    refusal = "answer refused: unknown tree call 'bogus'"
-    assert scripted.heard[1]["text"] == synthetic.ANSWER_REFUSED.format(error="unknown tree call 'bogus'")
-    assert outcome["reply"] == "Fixed" and outcome["applied"] == [f"- {refusal}"]
+    refusal = f"answer refused: {reason}"
+    assert outcome.get("reply") == "Fixed" and outcome["applied"] == [f"- {refusal}"], outcome
+    assert len(scripted.heard) == 2 and scripted.heard[1]["session"] == "session-1"
+    assert scripted.heard[1]["text"] == synthetic.ANSWER_REFUSED.format(error=reason)
+    step, = (step for step in outcome["steps"] if step["kind"] == "calls")
+    assert step["lines"] == [refusal] and step["inputs"] == [raw] and step["tools"] == []
 
 
 @pytest.mark.syngate("AI_CHAT-SESSION-HANDOVER")

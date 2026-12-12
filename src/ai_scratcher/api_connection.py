@@ -54,6 +54,7 @@ CHUNK_EVERY = 0.25
 JSON_TYPES = {str: "string", bool: "boolean", int: "integer", float: "number"}
 SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 JSON_FENCE_RE = re.compile(r"\A```[a-z]*[ \t]*\n(.*)\n[ \t]*```\Z", re.DOTALL)
+WHITESPACE_RE = re.compile(r"\s*")
 # The media a model takes and answers with where neither its entry nor the connection declares `media`: the image types, no output.
 DEFAULT_MEDIA = {"input": ("image/png", "image/jpeg", "image/gif", "image/webp"), "output": ()}
 # The `format` an `input_audio` part names for the audio types it carries; another audio type has none.
@@ -239,14 +240,57 @@ def joined_audio(pieces):
 
 
 def json_answer(content, verdict=False):
-    """The structured answer a content holds -- a JSON object, bare or in one fenced block, or an answer object ending the content behind
-    prose, that prose joined ahead of its text -- else None."""
+    """The structured answer a content holds: a JSON object, a whole bare sequence of envelopes, or one object ending progress prose."""
     fenced = JSON_FENCE_RE.match(content.strip())
+    raw = fenced.group(1) if fenced else content
     try:
-        answer = json.loads(fenced.group(1) if fenced else content)
+        answer = json.loads(raw)
     except ValueError:
-        return None if verdict else trailing_answer((fenced.group(1) if fenced else content).strip())
+        if verdict:
+            return None
+        raw = raw.strip()
+        if not fenced and (sequence := answer_sequence(raw)) is not None:
+            return sequence
+        return trailing_answer(raw)
     return answer if isinstance(answer, dict) else None
+
+
+def answer_sequence(content):
+    """Fold consecutive envelopes without repairing any member; the harness still validates every call against the round's schema."""
+    if not content.startswith(('{', '[')):
+        return None
+    decoder, start, texts, calls = json.JSONDecoder(), 0, [], []
+    while start < len(content):
+        try:
+            envelope, end = decoder.raw_decode(content, start)
+        except ValueError:
+            if not start and not synthetic.CALL_SHAPE_RE.match(content):
+                return None  # ordinary prose can start with a brace
+            reason = ("competing answer envelope and call block: send one answer" if synthetic.CALL_BLOCK_RE.search(content, start)
+                      else "expected only consecutive answer envelopes: invalid JSON or trailing content")
+            return synthetic.malformed_answer(content, reason)
+        next_start = WHITESPACE_RE.match(content, end).end()
+        if (not start and not synthetic.CALL_SHAPE_RE.match(content) and not content.startswith(('{', '['), next_start)
+                and not (isinstance(envelope, dict) and envelope.keys() & {'kind', 'calls', 'tool'})):
+            return None  # a JSON example beginning ordinary prose
+        if not isinstance(envelope, dict):
+            return synthetic.malformed_answer(content, "expected an object in answer sequence")
+        envelope = without_nulls(envelope)
+        try:
+            text, batch = synthetic.split_reply(envelope)
+        except synthetic.protocol_error as err:
+            return synthetic.malformed_answer(content, f"invalid envelope in answer sequence: {err}")
+        if batch is None:
+            if not text.strip():
+                return synthetic.malformed_answer(content, synthetic.EMPTY_ANSWER)
+        else:
+            if not isinstance(batch, list) or not batch or not all(isinstance(call, dict) for call in batch):
+                return synthetic.malformed_answer(content, "invalid calls envelope in answer sequence: expected a non-empty list of calls")
+            calls.extend(batch)
+        if text:
+            texts.append(text)
+        start = next_start
+    return {"kind": "calls" if calls else "text", "text": "\n\n".join(texts), **({"calls": calls} if calls else {})}
 
 
 def trailing_answer(content):

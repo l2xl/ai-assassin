@@ -1,0 +1,7 @@
+---
+parents: [OPEN-AI-API]
+order: 510
+test: ~
+---
+Concatenated API answers
+are read as one round when structured completion content consists entirely of consecutive valid answer envelopes, adjacent or whitespace-separated: calls run as one ordered batch after validation, and their results go back before a final reply. Text from the envelopes is kept in order as commentary when there are calls, or as the reply otherwise.

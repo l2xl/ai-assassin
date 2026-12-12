@@ -739,7 +739,8 @@ def test_prose_a_gateway_joins_ahead_of_the_json_answer_is_its_text_and_the_obje
     assert answer == {"calls": calls, "kind": "calls", "text": notes} and synthetic.split_reply(answer) == (notes, calls)
     fake.answer = [chunk(content="Said first. " + json.dumps({"kind": "text", "text": "Then this."}))]
     assert connector.dispatch("seed", "Hi.", model="gpt-5.5")[0] == {"kind": "text", "text": "Said first. Then this."}
-    for prose in ("A set {a, b} is fine.", "Ends with {not json}", 'Quotes {"kind": "text"} mid-sentence, then goes on.'):
+    for prose in ("A set {a, b} is fine.", "Ends with {not json}", 'Quotes {"kind": "text"} mid-sentence, then goes on.',
+                  '{"example": true} is a JSON object.', '[1, 2] is an array.'):
         fake.answer = [chunk(content=prose)]
         assert connector.dispatch("seed", "Hi.", model="gpt-5.5")[0] == prose  # an object must end the content and hold `kind`
     base, app = server
@@ -760,6 +761,63 @@ def test_prose_a_gateway_joins_ahead_of_the_json_answer_is_its_text_and_the_obje
     raw = {"kind": "finding", "text": '```syngate\n[]\n```'}
     fake.answer = [chunk(content=json.dumps(raw))]
     assert connector.dispatch("seed", "Judge.", model="gpt-5.5", agent=verdict)[0] == raw
+
+
+@pytest.mark.syngate("OPEN-AI-API-ANSWER-SEQUENCE")
+def test_consecutive_api_answers_share_one_validated_round(connection, server, monkeypatch, tmp_path):
+    fake, connector, entry = connection
+    base, app = server
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    write_settings(app, {"gpt": entry})
+    request = {"uid": "ROOT", "connector": "gpt", "model": "gpt-5.5", "modes": ["tree"], "text": "Check."}
+    add = {"tool": "add", "uid": "FIRST", "description": "First item"}
+    read_back = {"tool": "query", "uid": "FIRST"}
+    envelopes = [json.dumps(answer) for answer in (
+        {"kind": "calls", "calls": [{**add, "diff": None}], "text": "First note."},
+        {"kind": "calls", "calls": [read_back], "text": None},
+        {"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]},
+        {"kind": "text", "text": "Last note."},
+    )]
+    done = chunk(content='{"kind":"text","text":"Finished after results."}')
+    fake.answers = [[chunk(content=envelopes[0] + envelopes[1][:10]), chunk(content=envelopes[1][10:] + "\r\n" + "".join(envelopes[2:]))], [done]]
+    before = len(fake.chats())
+    outcome = call(base, app, "/api/chat", request)[1]
+    _, second = fake.chats()[before:]
+    assert outcome["reply"] == "Finished after results." and "FIRST" in app._load()
+    results = second["body"]["messages"][-1]["content"]
+    assert results.index("- added FIRST under ROOT") < results.index("- FIRST:") < results.index("- ROOT:")
+
+    fake.answer = [chunk(content="".join(envelopes))]
+    answer = connector.dispatch("seed", "Check.", model="gpt-5.5")[0]
+    commentary, calls = synthetic.split_reply(answer)
+    assert commentary.split() == "First note. Last note.".split()
+    assert calls == [add, read_back, {"tool": "query", "uid": "@"}]
+    empty_calls = {"kind": "text", "text": "A", "calls": []}
+    text_with_calls = {"kind": "text", "text": "B", "calls": [read_back]}
+    assert synthetic.parse_reply(text_with_calls) == ("calls", [read_back])
+    fake.answer = [chunk(content=json.dumps(empty_calls) + json.dumps(text_with_calls) + envelopes[-1])]
+    answer = connector.dispatch("seed", "Check.", model="gpt-5.5")[0]
+    commentary, calls = synthetic.split_reply(answer)
+    assert commentary.split() == "A B Last note.".split() and calls == [read_back]
+    fake.answer = [chunk(content=json.dumps(empty_calls) + ' {"kind":"text","text":"B"}')]
+    kind, text = synthetic.parse_reply(connector.dispatch("seed", "Check.", model="gpt-5.5")[0])
+    assert kind == "chat" and text.split() == ["A", "B"]
+
+    untouched = json.dumps({"kind": "calls", "calls": [{**add, "uid": "UNTOUCHED"}]})
+    invalid_call = json.dumps({"kind": "text", "calls": [{**read_back, "max_chars": 1}]})
+    fake.answers = [[chunk(content=untouched + invalid_call)], [done]]
+    outcome = call(base, app, "/api/chat", request)[1]
+    assert outcome["reply"] == "Finished after results." and "UNTOUCHED" not in app._load()
+    refusal = fake.chats()[-1]["body"]["messages"][-1]["content"]
+    assert "No calls ran" in refusal and "query.max_chars" in refusal
+
+    block = '```syngate\n[{"tool":"query","uid":"@"}]\n```'
+    for tail in ('{"kind":', '{}', '[]', ' trailing prose', block,
+                 '{"kind":"text","text":"Invalid calls","calls":{}}',
+                 '{"kind":"calls","calls":[]}', '{"kind":"text","text":42}'):
+        fake.answer = [chunk(content=untouched + tail)]
+        with pytest.raises(synthetic.protocol_error):
+            synthetic.parse_reply(connector.dispatch("seed", "Check.", model="gpt-5.5")[0])
 
 
 @pytest.mark.syngate("SYNTHETIC-WIRE-API-CONNECTION")

@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from ui_browser import ui_browser  # noqa: F401 -- session fixture shared by the page tests
+
 # The bound (frozen) routines import the toolkit modules by their bare names from the pre-package era; alias them so those spans stay byte-identical.
 for _name in ("syngatelib", "syngate", "assassin_ui", "synthetic", "check_self_approval", "render_syngate_report", "api_connection", "tiering", "matching", "testtags", "testselect", "testreport", "wirelog", "services", "backend_api",
               "frontend_api", "runtime_api", "syngate_web_api", "synthetic_api"):

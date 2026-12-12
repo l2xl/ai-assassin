@@ -11,6 +11,9 @@ license = {file = "LICENSE.md"}
 requires-python = ">=3.10"
 dependencies = ["pyyaml", "jinja2", "pytest"]
 
+[project.optional-dependencies]
+ui-test = ["playwright"]
+
 [project.scripts]
 assassin = "ai_scratcher.assassin_ui:main"
 syngate = "ai_scratcher.syngate:main"

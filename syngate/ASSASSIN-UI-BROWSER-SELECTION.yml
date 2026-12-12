@@ -1,0 +1,8 @@
+---
+parents: [ASSASSIN-UI]
+order: 190
+sources: [tests/ui_browser_selection.py]
+test: ~
+---
+UI test browser selection
+provides a launch_browser() context manager yielding a Playwright Browser, selected by ASSASSIN_TEST_BROWSER; an explicitly selected unknown or unavailable engine fails the test run without skipping or substitution, while an unconfigured local run may skip when no supported browser is available.

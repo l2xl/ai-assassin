@@ -45,10 +45,7 @@ def test_a_tab_holds_one_socket_per_component_and_four_requests_at_once_none_of_
         (docs / f"D{n}.md").write_text(f"# Doc {n}\n")
     links = ", ".join(f"[d{n}](docs/D{n}.md)" for n in range(8))
     (app.syngate_dir / "LEAF-001.yml").write_text(f"---\nparents: [ROOT]\ntest: ~\n---\nIt shall leaf, see {links}.\n")
-    page = Page(chrome, "about:blank")
-    chrome.call("Page.enable", session=page.session)
-    chrome.call("Page.addScriptToEvaluateOnNewDocument", {"source": COUNTER}, page.session)
-    chrome.call("Page.navigate", {"url": f"{base}/?token={app.token}"}, page.session)
+    page = Page(chrome, f"{base}/?token={app.token}", init_script=COUNTER)
     page.wait(f"{LEAF}?.querySelectorAll('.block-text a.filelink').length === 8")
     page.eval(f"{LEAF}.querySelectorAll('.block-text a.filelink').forEach((link) => link.click())")  # eight documents read at once, each subscribed
     page.wait(f"{LEAF}.querySelectorAll('.file-view .md h1').length === 8")

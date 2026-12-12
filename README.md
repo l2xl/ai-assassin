@@ -128,6 +128,15 @@ started from a managed project's checkout the same install edits that project's 
 .venv/bin/pytest                       # the whole test suite (tests/)
 ```
 
+For Playwright UI tests, install the optional dependency and browser engines:
+
+```
+.venv/bin/pip install -e '.[ui-test]'
+.venv/bin/playwright install chromium firefox webkit
+```
+
+Set `ASSASSIN_TEST_BROWSER` to `chromium`, `firefox`, or `webkit` to require that engine. An unknown or unavailable explicit selection fails the run; without a selection, tests try the supported engines and may skip if none is available.
+
 Every behaviour change is also a tree change: the item stating it is added or reworded under the
 rules of [syngate.md](src/ai_scratcher/prompts/syngate.md), test-first, and the user's review then
 freezes its bound routine (*Process Rules* in [design/syngate/process.md](design/syngate/process.md)). Because a frozen routine is

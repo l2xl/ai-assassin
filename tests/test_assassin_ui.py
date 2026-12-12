@@ -9,7 +9,6 @@ drag-and-drop placements through the canonical writer, scaffolds and deletes
 items, and drives review/clear through the CLI as a streamed subprocess -- all
 gated by a per-session token and a loopback Host check."""
 
-import fcntl
 import hashlib
 import http.client
 import http.server
@@ -17,8 +16,6 @@ import io
 import json
 import os
 import re
-import select
-import shutil
 import socket
 import subprocess
 import sys
@@ -33,6 +30,7 @@ import pytest
 import assassin_ui
 import syngatelib
 import synthetic
+from ui_browser import Page, chrome  # noqa: F401 -- fixture re-exported to the page suites
 from wsclient import Socket
 
 # Stub CLI: echoes its argv tail and exits with the code named by an rc=N
@@ -79,88 +77,6 @@ def hang_up(app, httpd):
     for sock in sockets:
         sock.link.close(1001)
     httpd.server_close()
-
-
-class Cdp:
-    """Headless Chrome over --remote-debugging-pipe: NUL-delimited JSON on fds 3 (in) / 4 (out)."""
-
-    def __init__(self, binary, profile):
-        to_chrome, from_chrome = os.pipe(), os.pipe()
-
-        def wire():
-            source, sink = fcntl.fcntl(to_chrome[0], fcntl.F_DUPFD, 10), fcntl.fcntl(from_chrome[1], fcntl.F_DUPFD, 10)
-            os.dup2(source, 3)
-            os.dup2(sink, 4)
-
-        # A desktop window with a hovering pointer: headless Chrome otherwise opens 780px wide and reports (hover: none), the page's touch layout.
-        argv = [binary, "--headless=new", "--remote-debugging-pipe", f"--user-data-dir={profile}", "--no-first-run", "--disable-gpu", "--window-size=1280,900",
-                "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"]
-        if os.geteuid() == 0:
-            argv.append("--no-sandbox")
-        self.process = subprocess.Popen(argv, preexec_fn=wire, pass_fds=(3, 4), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        os.close(to_chrome[0])
-        os.close(from_chrome[1])
-        self.sink, self.source, self.buffer, self.serial, self.events = to_chrome[1], from_chrome[0], b"", 0, []
-
-    def call(self, method, params=None, session=None):
-        self.serial += 1
-        message = {"id": self.serial, "method": method, "params": params or {}}
-        if session:
-            message["sessionId"] = session
-        os.write(self.sink, json.dumps(message).encode() + b"\0")
-        while True:
-            while b"\0" not in self.buffer:
-                if not select.select([self.source], [], [], 20)[0]:
-                    raise TimeoutError(f"no CDP reply to {method}")
-                self.buffer += os.read(self.source, 1 << 16)
-            raw, self.buffer = self.buffer.split(b"\0", 1)
-            reply = json.loads(raw)
-            if "method" in reply:
-                self.events.append(reply)
-            elif reply.get("id") == self.serial:
-                if "error" in reply:
-                    raise RuntimeError(reply["error"])
-                return reply["result"]
-
-    def close(self):
-        self.process.kill()
-        self.process.wait()
-        os.close(self.sink)
-        os.close(self.source)
-
-
-class Page:
-    def __init__(self, cdp, url):
-        self.cdp = cdp
-        self.target = cdp.call("Target.createTarget", {"url": url})["targetId"]
-        self.session = cdp.call("Target.attachToTarget", {"targetId": self.target, "flatten": True})["sessionId"]
-
-    def activate(self):
-        self.cdp.call("Target.activateTarget", {"targetId": self.target})
-
-    def eval(self, script):
-        result = self.cdp.call("Runtime.evaluate", {"expression": script, "awaitPromise": True, "returnByValue": True}, self.session)
-        assert "exceptionDetails" not in result, result["exceptionDetails"]
-        return result["result"].get("value")
-
-    def mouse(self, kind, x, y, clicks=1, buttons=1):
-        self.cdp.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": buttons, "clickCount": clicks}, self.session)
-
-    def wait(self, predicate, timeout=10):
-        deadline = time.monotonic() + timeout
-        while not self.eval(f"Boolean({predicate})"):
-            assert time.monotonic() < deadline, f"page never reached: {predicate}"
-            time.sleep(0.05)
-
-
-@pytest.fixture(scope="session")
-def chrome(tmp_path_factory):
-    binary = next(filter(None, map(shutil.which, ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"))), None)
-    if binary is None:
-        pytest.skip("no headless Chrome")
-    cdp = Cdp(binary, tmp_path_factory.mktemp("chrome-profile"))
-    yield cdp
-    cdp.close()
 
 
 @pytest.fixture
@@ -661,17 +577,16 @@ def test_the_page_runs_only_its_own_nonced_script(server):
     assert "default-src 'none'" in policy and f'<script nonce="{nonce}">' in page and "<script>" not in page
 
 
+@pytest.mark.syngate("ASSASSIN-UI-BROWSER-FIXTURE")
 def test_the_page_script_loads_and_renders_without_an_uncaught_error(server, chrome):
     base, app = server
     opened = Page(chrome, f"{base}/?token={app.token}")
-    chrome.call("Runtime.enable", session=opened.session)
-    thrown = lambda: [event["params"]["exceptionDetails"] for event in chrome.events if event["method"] == "Runtime.exceptionThrown" and event.get("sessionId") == opened.session]
-    errors = lambda: [f"{d.get('exception', {}).get('description', d['text'])} (assassin_ui.html:{d['lineNumber'] + 1})" for d in thrown()]
-    deadline = time.monotonic() + 10
-    while not errors() and not opened.eval("Boolean(document.querySelector('#tree [data-path]') && document.querySelector('#doc [data-path]'))"):
-        assert time.monotonic() < deadline, "the page rendered neither tree nor content"
-        time.sleep(0.05)
-    assert errors() == []
+    opened.wait("document.querySelector('#tree [data-path]') && document.querySelector('#doc [data-path]')")
+    field = opened.tab.locator('#filter')
+    field.click()
+    opened.tab.keyboard.type('LEAF')
+    assert field.input_value() == 'LEAF'
+    assert opened.errors == []
 
 
 PATHS = "[...document.querySelectorAll('%s [data-path]')].map((el) => el.dataset.path)"
@@ -977,12 +892,9 @@ FOCUS = "(() => { const el = document.activeElement; return (el.dataset.uid ? el
 
 
 def press(page, key, code=None, vk=0, modifiers=0):
-    """A real key through CDP, so the browser's own Tab traversal and button activation run."""
-    for kind in ("keyDown", "keyUp"):
-        params = {"type": kind, "key": key, "code": code or key, "windowsVirtualKeyCode": vk, "modifiers": modifiers}
-        if kind == "keyDown" and (len(key) == 1 or key == "Enter"):
-            params["text"] = "\r" if key == "Enter" else key
-        page.cdp.call("Input.dispatchKeyEvent", params, page.session)
+    """Send a real key chord for native focus traversal, editing and button activation."""
+    chord = [name for bit, name in ((1, 'Alt'), (2, 'Control'), (4, 'Meta'), (8, 'Shift')) if modifiers & bit]
+    page.tab.keyboard.press('+'.join([*chord, code or key]))
 
 
 def tab(page, back=False):
@@ -1197,8 +1109,12 @@ def test_the_clear_mark_stands_on_the_right_border_level_with_a_reply_line_holdi
             " return [Math.abs(m.left + m.width / 2 - (b.right - 0.5)) < 1.5, Math.abs(m.top + m.height / 2 - first) < 3, m.left >= l.right]; })()"
     assert page.eval(place) == [True, True, True]  # on the right border line, level with the line's first line, off the typed text
     looks = "(() => { const seen = new Set(); for (const el of document.querySelectorAll('%s')) { const s = getComputedStyle(el);" \
-            " seen.add([s.width, s.height, s.borderTopStyle, s.borderTopWidth, s.borderTopLeftRadius, s.backgroundColor].join()); } return [...seen]; })()"
-    assert len(page.eval(looks % f"#doc .msg-tools button, #doc .reply-clear")) == 1  # the one border-mark shape
+            " seen.add([s.borderTopStyle, s.borderTopWidth, s.borderTopLeftRadius, s.backgroundColor].join()); } return [...seen]; })()"
+    assert len(page.eval(looks % "#doc .msg-tools button, #doc .reply-clear")) == 1
+    size = "el => { const r = el.getBoundingClientRect(); return [r.width, r.height]; }"
+    clear_size = page.eval(f"({size})({mark})")
+    tool_sizes = page.eval(f"Array.from({LEAF_BLOCK}.querySelectorAll('.msg-tools button'), {size}).filter(([w, h]) => w > 0 && h > 0)")
+    assert tool_sizes and all(box == pytest.approx(clear_size, abs=0.5) for box in tool_sizes)
     page.eval(f"{mark}.click()")
     cleared = f"[{line}.value, document.activeElement === {line}, {shown}, state.replies.has('LEAF-001'), {LEAF_BLOCK}.classList.contains('chatting')]"
     assert page.eval(cleared) == ["", True, False, False, True] and page.eval(MENTION)[0] is False
@@ -1582,13 +1498,27 @@ def advanced_entries(page):
     return page.eval("[...document.querySelectorAll('#status-menu [data-chat-mode]')].map((b) => [b.textContent, b.getAttribute('role'), b.getAttribute('aria-checked'), b.title.split(' — ')[0]])")
 
 
+def pointer_click(page, selector):
+    x, y = page.eval(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
+    page.mouse("mouseMoved", x, y, clicks=0, buttons=0)
+    page.mouse("mousePressed", x, y)
+    page.mouse("mouseReleased", x, y, buttons=0)
+
+
+class RawCommandEcho(EchoConnector):
+    modes = {"bash": False}
+
+    def settings(self):
+        return {**super().settings(), "modes": [dict(synthetic.BASH_MODE)]}
+
+
 @pytest.mark.syngate("AI_CHAT-PERMISSION-WORKFLOWS")
 @pytest.mark.syngate("AI_CHAT-PERMISSION-BASH")
 def test_the_advanced_list_gathers_the_connectors_own_switches_off_by_default(server, chrome):
     base, app = server
     (app.root / "assassin_settings.json").write_text('{"connections": {"mix": {"label": "MixRoute", "base_url": "http://127.0.0.1:9/v1", "models": ["m"]}}}')
-    page = open_chat(server, chrome, echo=EchoConnector(), claude=synthetic.claude_code_connector())
-    pill = "(() => { const pill = document.querySelector('.block-ai .chat-advanced'); return pill && [pill.textContent, pill.className, pill.title]; })()"
+    page = open_chat(server, chrome, echo=EchoConnector(), claude=synthetic.claude_code_connector(), raw=RawCommandEcho("Raw"))
+    pill = "(() => { const pill = document.querySelector('#doc .block[data-uid=LEAF-001] .chat-advanced'); return pill && [pill.textContent, pill.className, pill.title]; })()"
     assert page.eval(pill) == ["advanced ▾", "pill chat-advanced", "advanced permissions — Workflows: not allowed; click to switch"]  # off at rest, dim like an off switch
     assert page.eval("getComputedStyle(document.querySelector('.chat-advanced')).color") == css_color(page, "--dim")
     assert advanced_entries(page) == [["○ Workflows", "menuitemcheckbox", "false", "workflows hint"]]
@@ -1610,6 +1540,44 @@ def test_the_advanced_list_gathers_the_connectors_own_switches_off_by_default(se
     assert page.eval(pill)[2] == "advanced permissions — Raw command: allowed, Workflows: not allowed; click to switch"
     pick(page, "connector", "mix")
     assert advanced_entries(page) == [["○ Raw command", "menuitemcheckbox", "false", "run shell commands"]]  # an API connection lists it too, off
+
+    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")
+    enter_reply(page, "ROOT")
+    pick(page, "connector", "raw")  # set the default for new chats, not the existing LEAF-001 conversation
+    page.eval("document.querySelector('#doc .block[data-uid=ROOT] .chat-hide').click()")
+    enter_reply(page, "LEAF-001")
+    assert page.eval("liveOf('LEAF-001').connector") == "mix"
+    assert page.eval(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length") == 0
+    page.activate()
+    advanced = '#doc .block[data-uid="LEAF-001"] .chat-advanced'
+    raw = '#status-menu [data-chat-mode="bash"]'
+    menu_open = "document.getElementById('status-menu').matches(':popover-open')"
+
+    def toggle(before):
+        page.eval(f"document.querySelector({json.dumps(advanced)}).scrollIntoView({{block: 'center'}}); new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
+        pointer_click(page, advanced)
+        page.wait(menu_open)
+        assert page.eval(f"document.querySelector({json.dumps(raw)}).getAttribute('aria-checked')") == str(before).lower()
+        pointer_click(page, raw)
+        page.wait(f"!{menu_open}")
+        enabled = not before
+        assert page.eval(pill)[1:] == ["pill chat-advanced" + (" on" if enabled else ""),
+                                       f"advanced permissions — Raw command: {'allowed' if enabled else 'not allowed'}; click to switch"]
+        assert page.eval(f"getComputedStyle(document.querySelector({json.dumps(advanced)})).color") == css_color(page, "--accent" if enabled else "--dim")
+
+    for before in (False, True, False):
+        toggle(before)
+    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-mode[data-chat-mode=patch]').click()")
+    assert page.eval(f"{LEAF_BLOCK}.querySelector('.chat-mode[data-chat-mode=patch]').getAttribute('aria-checked')") == "false"
+    send(page, "LEAF-001", "Enabled in the fresh chat")
+    replies = f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai')"
+    page.wait(f"{replies}.length === 1 && {replies}[0].textContent.includes('|Enabled in the fresh chat|')")
+    assert page.eval(f"{replies}[0].textContent").split("|")[-2] == "bash"
+    assert app.chats["LEAF-001/1"].setup["connector"] == "mix" and "bash" not in app.chats["LEAF-001/1"].setup["modes"]
+    toggle(True)
+    send(page, "LEAF-001", "Disabled in the live chat")
+    page.wait(f"{replies}.length === 2")
+    assert page.eval(f"{replies}[1].textContent").split("|")[-2] == ""
 
 
 MENU_RESUME = "[...document.querySelectorAll('#status-menu [data-chat-resume]')].map((b) => b.dataset.chatResume)"
@@ -1739,7 +1707,7 @@ def test_several_chat_windows_are_open_at_once_each_under_its_own_item(server, c
 
 
 def reload(page):
-    page.cdp.call("Page.reload", session=page.session)
+    page.tab.reload()
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         try:
@@ -2002,7 +1970,7 @@ SPAN = "(() => { const pane = document.getElementById('doc-pane'), doc = documen
 
 @pytest.mark.syngate("ASSASSIN-UI-CONTENT-WIDTH")
 def test_the_document_fills_the_width_the_splitter_leaves_with_a_left_margin_narrower_than_the_right(page):
-    page.cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1920, "height": 900, "deviceScaleFactor": 1, "mobile": False}, page.session)
+    page.tab.set_viewport_size({"width": 1920, "height": 900})
     page.wait("innerWidth === 1920")
     wide = page.eval(SPAN)
     assert wide[:3] == [True, True, True]
@@ -2013,7 +1981,7 @@ def test_the_document_fills_the_width_the_splitter_leaves_with_a_left_margin_nar
     narrowed = page.eval(SPAN)
     assert narrowed[:3] == [True, True, True] and narrowed[3] == wide[3] + 160  # the outline gave up 160px, the document took them all
     page.eval("setTreeWidth(0)")
-    page.cdp.call("Emulation.clearDeviceMetricsOverride", {}, page.session)
+    page.tab.set_viewport_size({"width": 1280, "height": 900})
     page.wait("innerWidth === 1280")
 
 
@@ -2398,8 +2366,10 @@ def test_a_fold_mark_is_frozen_while_a_turn_runs_and_folded_text_does_not_travel
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai')")
     send(page, "LEAF-001", "Second")
     page.wait(f"{LEAF}.querySelector('.block-ai .chat-stop')")
-    x, y = page.eval(f"(() => {{ const r = {LEAF}.querySelector('.chat-msg.user').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
-    page.mouse("mouseMoved", x, y, buttons=0)  # the marks of a hovered message are revealed; frozen, they take no click even so
+    row = page.tab.locator('#doc .block[data-uid="LEAF-001"] .chat-msg.user').first
+    row.hover()
+    revealed = f"getComputedStyle({LEAF}.querySelector('.chat-msg.user .msg-tools.left')).opacity === '1'"
+    page.wait(revealed)
     folds = f"[...{LEAF}.querySelectorAll('.msg-fold')].map((el) => el.getAttribute('aria-disabled'))"
     hovered = f"getComputedStyle({LEAF}.querySelector('.chat-msg.user .msg-fold')).pointerEvents"
     assert page.eval(f"[{folds}, {hovered}, {LEAF}.classList.contains('busy')]") == [["true"] * 3, "none", True]
@@ -2408,8 +2378,10 @@ def test_a_fold_mark_is_frozen_while_a_turn_runs_and_folded_text_does_not_travel
     assert frozen.value.code == 409
     gated.release.set()
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg.ai').length === 2")
-    assert page.eval(f"[{folds}, {hovered}, {LEAF}.classList.contains('busy')]") == [["false"] * 4, "auto", False]
-    page.eval(f"{LEAF}.querySelector('.chat-msg.user .msg-fold').click()")
+    row.hover()  # the completed turn has rendered a new row under the pointer
+    page.wait(f"{revealed} && {hovered} === 'auto'")
+    assert page.eval(f"[{folds}, {LEAF}.classList.contains('busy')]") == [["false"] * 4, False]
+    row.locator('.msg-fold').click()
     page.wait(f"{LEAF}.querySelector('.chat-msg.user').classList.contains('dropped')")
     page.wait("liveOf('LEAF-001').session === null")
     send(page, "LEAF-001", "Third")
@@ -2465,7 +2437,7 @@ LAYOUT = "(() => { const tree = document.getElementById('tree-pane'), width = (e
 
 
 @pytest.mark.syngate("ASSASSIN-UI-NARROW")
-def test_the_panes_stack_under_60rem_and_everything_stays_shown_without_hover(violated_page, syngate_tree):
+def test_the_panes_stack_under_60rem_and_everything_stays_shown_without_hover(violated_page, syngate_tree, ui_browser, request):
     page, (syngate_dir, _) = violated_page, syngate_tree
     sourced = syngatelib.Item(uid="LEAF-002", path=syngate_dir / "LEAF-002.yml", description="Frozen\n\nIt shall freeze.\n", parents=["ROOT"], tests={None: "a" * 64},
                               sources=[f"src/ai_scratcher/a_rather_long_module_name_{i}.py" for i in range(6)])
@@ -2474,13 +2446,13 @@ def test_the_panes_stack_under_60rem_and_everything_stays_shown_without_hover(vi
     page.wait("document.querySelectorAll('#doc .block[data-uid=\"LEAF-002\"] .block-sources a').length === 6")
     wide = page.eval(LAYOUT)
     assert wide[:3] == [1280, "row", "block"] and wide[3] == round(0.3 * 1280)
-    page.cdp.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": True}, page.session)
+    page.tab.set_viewport_size({"width": 390, "height": 800})
     page.wait("innerWidth === 390")
     page.eval("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)))")  # the resize event of the viewport change lands in a frame: let it, so it is not taken for one of the page's own later
     page.eval("setTreeWidth(600)")  # a remembered width does not apply while stacked
     narrow = page.eval(LAYOUT)
     assert narrow[:6] == [390, "column", "none", 390, round(0.38 * 800), 390]  # stacked: the outline capped, no splitter, the document at full width
-    assert narrow[6:8] == [wide[6] / 2, wide[7] / 2] and narrow[8] > wide[8]  # half the depth shift in both panes, the filter spanning the outline
+    assert narrow[6:8] == pytest.approx([wide[6] / 2, wide[7] / 2]) and narrow[8] > wide[8]  # half the depth shift in both panes, the filter spanning the outline
     pane = "document.getElementById('doc-pane')"
     assert page.eval(f"{pane}.scrollWidth <= {pane}.clientWidth")  # the six source links wrap: the document never scrolls sideways
     page.eval(f"{pane}.scrollTop = 1e6")
@@ -2490,10 +2462,13 @@ def test_the_panes_stack_under_60rem_and_everything_stays_shown_without_hover(vi
     page.eval(f"{pane}.dispatchEvent(new Event('scroll'))")
     assert page.eval(POPUP)[0] is False  # a scroll a frame later is the user's
     page.eval("setTreeWidth(0)")
-    page.cdp.call("Emulation.clearDeviceMetricsOverride", {}, page.session)
+    page.tab.set_viewport_size({"width": 1280, "height": 900})
     page.wait("innerWidth === 1280")
     assert page.eval(LAYOUT)[:4] == wide[:4]
-    page.cdp.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5}, page.session)
+    touch = ui_browser.new_context(has_touch=True, viewport={"width": 1280, "height": 900})
+    request.addfinalizer(touch.close)
+    page = Page(touch, page.tab.url)
+    page.wait("document.querySelector('#tree [data-uid=\"LEAF-002\"]')")
     page.wait("matchMedia('(hover: none)').matches")
     shown = "(() => { const row = document.querySelector('#tree [data-uid=\"LEAF-001\"]'), block = document.querySelector('#doc .block[data-uid=\"LEAF-001\"]');" \
             " return [getComputedStyle(row.querySelector('.tools')).visibility, getComputedStyle(block.querySelector('.block-foot')).visibility, getComputedStyle(block).borderTopColor]; })()"
@@ -2517,7 +2492,7 @@ def test_the_waiting_spinner_and_the_permission_pills_use_the_scheme_tokens(serv
     scheme = "getComputedStyle(document.documentElement).colorScheme"
     assert page.eval(scheme) == "light"
     light = css_color(page, "--accent")
-    page.cdp.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "dark"}]}, page.session)
+    page.tab.emulate_media(color_scheme="dark")
     page.wait("matchMedia('(prefers-color-scheme: dark)').matches")
     dark = css_color(page, "--accent")
     assert dark != light and page.eval(on) == dark and page.eval(spinner)[0] and page.eval(scheme) == "dark"  # the same tokens, redefined by the dark scheme, the browser's own widgets with them

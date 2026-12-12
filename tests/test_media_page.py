@@ -124,8 +124,9 @@ def test_the_reply_line_takes_files_as_chips_holds_the_send_on_a_refused_one_and
     connection = SeeingEcho()
     page = open_chat(server, chrome, echo=connection)
     page.wait(f"{BLOCK}.querySelector('.reply-media') && {BLOCK}.querySelector('.reply-attach')")
-    page.eval(f"(() => {{ {files(('shot.png', 'image/png', PNG))} {BLOCK}.querySelector('.chat-input').dispatchEvent("
-              "new ClipboardEvent('paste', { clipboardData: files, bubbles: true, cancelable: true })); })()")  # pasted
+    # Firefox's synthetic ClipboardEvent does not retain the supplied files; give the bubbling event the transfer directly.
+    page.eval(f"(() => {{ {files(('shot.png', 'image/png', PNG))} const paste = new Event('paste', {{ bubbles: true, cancelable: true }}); "
+              f"Object.defineProperty(paste, 'clipboardData', {{ value: files }}); {BLOCK}.querySelector('.chat-input').dispatchEvent(paste); }})()")
     page.wait(f"{CHIPS}.length === 1")
     page.eval(f"(() => {{ {files(('clip.heic', 'image/heic', b'heic'))} {BLOCK}.querySelector('.block-chat').dispatchEvent("
               "new DragEvent('drop', { dataTransfer: files, bubbles: true, cancelable: true })); })()")  # dropped

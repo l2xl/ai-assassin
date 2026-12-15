@@ -110,6 +110,54 @@ class MatchingConnection:
         return {"kind": "text", "text": f"answered {len(self.prompts)}"}, "dag-session"
 
 
+@pytest.mark.inventory
+@pytest.mark.syngate("ORCHESTRATOR-SERVICES-RANK")
+def test_first_message_dispatches_or_confirms_a_match_without_rank(tmp_path, syngate_tree, monkeypatch):
+    cases = [("hello", [(None, "selected")]),
+             ("run the tests", [("test", "model-a")]),
+             ("commit and run the tests", [("match", "model-a"), ("test", "model-a")])]
+    for index, (text, expected) in enumerate(cases):
+        _first_message_without_rank(tmp_path / str(index), syngate_tree[1], monkeypatch, text, expected)
+
+
+def _first_message_without_rank(root, make_item, monkeypatch, text, expected):
+    from ai_scratcher import services
+
+    syngate_dir = root / "syngate"
+    make_item(syngate_dir, "ROOT", "Root.\n")
+    app = assassin_ui.AssassinApp(root=root, syngate_dir=syngate_dir)
+    seen = []
+
+    class Inventory(MatchingConnection):
+        models = ("model-a", "selected")
+
+        def settings(self):
+            return {"models": [{"id": model} for model in self.models], "services": [{"id": "vectors", "serves": "embedding"}],
+                    "efforts": ["low"], "modes": []}
+
+        def read_config(self):
+            return {}
+
+        def dispatch(self, context, text, session=None, agent=None, **kwargs):
+            seen.append((agent.name if agent else None, kwargs["model"]))
+            if agent and agent.name == "prune":
+                return {"texts": []}, None
+            return super().dispatch(context, text, session, agent, **kwargs)
+
+    monkeypatch.setattr(services, "embedder", lambda connection, model: embed)
+    app.connectors = {"scripted": Inventory()}
+    app.write_settings("orchestrator", {"match_threshold": 0.5})
+    key = app.start_turn({"uid": "ROOT", "text": text, "connector": "scripted", "model": "selected", "modes": ["tree"]})["turn"]
+    result = app.turn_snapshot(key, wait=5)
+    if result.get("matched"):
+        assert result["matched"] == "test"
+        assert app.turn_snapshot(f'{result["link"]}:1', wait=5)["reply"] == "Status: silent\n3 tests passed"
+    else:
+        assert result["reply"] == "answered 1"
+    assert seen[:len(expected)] == expected
+    assert all(agent == "prune" for agent, _ in seen[len(expected):])
+
+
 @pytest.mark.syngate("ORCHESTRATOR-MATCH-LOG")
 def test_the_matched_message_begins_an_off_context_session_of_the_agent_the_session_it_was_typed_in_keeping_a_link_line_alone(tmp_path, syngate_tree):
     syngate_dir, make_item = syngate_tree
@@ -153,11 +201,13 @@ def test_the_status_is_the_first_line_of_the_closing_reply_a_missing_one_a_succe
     closed = synthetic.TURN_CLOSED.format(why=synthetic.CLOSED_FUSE) + "Status: success\nhalf done"
     assert status(closed)[0] == "failure"
     assert status(None) == ("success", "")
-    agents = synthetic.load_agents()
-    for name in ("test", "commit", "explore", "history"):  # the agent prompts instruct the line
-        assert all(f"Status: {word}" in agents[name].text for word in ("success", "failure")), name
-    assert "Status: silent" in agents["commit"].text
-    assert "failed binding" in agents["test"].text and "refused commit" in agents["commit"].text
+    instructing = {name: entry for name, entry in synthetic.load_agents().items() if "Status:" in entry.text}  # found in the library, none named
+    assert instructing
+    for name, entry in instructing.items():  # the agent prompts instruct the line
+        assert all(f"Status: {word}" in entry.text for word in ("success", "failure")), name
+    texts = [entry.text for entry in instructing.values()]
+    assert any("Status: silent" in text for text in texts)
+    assert any("failed binding" in text for text in texts) and any("refused commit" in text for text in texts)
 
 
 class ReturnConnection(MatchingConnection):

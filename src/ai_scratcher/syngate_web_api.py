@@ -106,6 +106,12 @@ class syngate:
             self.documents.setdefault((uid, path), (stat, served["sha"]))
         return served
 
+    def file_media(self, query):
+        """The bytes route has the same item and project-path checks as the JSON document route."""
+        uid, path = _addressed({key: (query.get(key) or [""])[0] for key in ("uid", "path")}, "uid", "path")
+        linkable(self.app._load(), uid, path)
+        return self.app.file_media(path)
+
     def snapshot(self, context, args):
         """The whole state a subscription needs: the document it names, else the tree."""
         if "uid" in args or "path" in args:
@@ -234,6 +240,8 @@ class syngate:
             if not isinstance(text, str) or not isinstance(base, str):
                 raise ApiError(400, "a save carries the 'text' with the 'base' sha it was edited from, or an upload's 'handle'")
             current = self.app.read_file(path)
+            if not current["writable"]:
+                raise ApiError(403, f"{path}: only markdown is written from the page")
             if current["sha"] != base and current["text"] != text:
                 raise ApiError(409, f"{path} changed on disk since the page loaded it", current={"file": current["text"], "sha": current["sha"]})
         saved = self.app.save_file({"path": path, "text": text})

@@ -90,7 +90,7 @@ class fake_api:
                 self.end_headers()
                 try:
                     for event in answer:
-                        self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
+                        self.wfile.write((event if isinstance(event, str) else f"data: {json.dumps(event)}\n\n").encode())
                         self.wfile.flush()
                     while fake.hold is not None and not fake.hold.wait(0.05):
                         self.wfile.write(b": keep-alive\n\n")
@@ -493,6 +493,7 @@ def test_a_session_is_opened_resent_on_resume_written_only_once_answered_and_a_m
 @pytest.mark.syngate("OPEN-AI-API-ANSWER", "schema")
 def test_the_answer_schema_goes_as_response_format_and_a_json_object_answered_is_the_structured_answer(connection):
     fake, connector, entry = connection
+    entry["tools"] = False  # the schema forms are under test
     calls = {"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]}
     fake.answer = [chunk(content=json.dumps(calls)[:20]), chunk(content=json.dumps(calls)[20:])]
     library = synthetic.load_prompts()
@@ -530,6 +531,17 @@ def test_the_answer_schema_goes_as_response_format_and_a_json_object_answered_is
     assert api_connection.api_connection.library_delivery == "text"
 
 
+def open_objects(schema):
+    """Every object schema of `schema` that admits properties beyond those it lists -- [] for a strict schema."""
+    if isinstance(schema, list):
+        return [found for value in schema for found in open_objects(value)]
+    if not isinstance(schema, dict):
+        return []
+    kinds = schema.get("type") if isinstance(schema.get("type"), list) else [schema.get("type")]
+    found = [schema] if "object" in kinds and schema.get("additionalProperties") is not False else []
+    return found + [problem for key, value in schema.items() if key not in ("enum", "const") for problem in open_objects(value)]
+
+
 def strict_objects(schema):
     """Every object schema of `schema` lacking the strict form: a property left out of `required`, extra properties allowed, or a
     property schema with no `type` (an `anyOf` aside) -- [] for a strict schema."""
@@ -547,6 +559,7 @@ def strict_objects(schema):
 @pytest.mark.syngate("OPEN-AI-API-FORMAT")
 def test_a_refused_response_format_goes_again_strict_then_without_a_schema_and_the_model_keeps_the_form_that_served(connection):
     fake, connector, entry = connection
+    entry["tools"] = False  # the schema forms are under test
     entry["models"] = ["gpt-5.5", "deepseek-flash"]
     library = synthetic.load_prompts()
     invalid = (400, json.dumps({"error": {"message": "Invalid schema for response_format 'answer': In context=('properties', 'tool'), schema must have a 'type' key."}}))
@@ -575,6 +588,20 @@ def test_a_refused_response_format_goes_again_strict_then_without_a_schema_and_t
     with pytest.raises(synthetic.connection_error, match="max_tokens is too large"):
         connector.dispatch("seed", "Hi.", model="gpt-5.5", library=library)
     assert len(fake.chats()) == 8  # any other refusal fails the turn at once
+    # the strict form closes every object and carries the test setup's environment map as a JSON string
+    assert open_objects(strict) == []
+    setup = next(variant for variant in strict["properties"]["calls"]["items"]["properties"]["setup"]["anyOf"] if variant.get("type") == "object")
+    assert setup["properties"]["env"]["type"] == ["string", "null"]
+    # a channel's own validator calls the schema a generic invalid request: the format's refusal too, in an HTTP reply and in a stream error event
+    entry["models"] = [*entry["models"], "gpt-6.2-sol", "gpt-6.3-astra"]
+    generic = (400, json.dumps({"error": {"message": "invalid_request: Некорректный запрос: проверьте параметры и формат запроса"}}))
+    fake.answers = [generic, [chunk(content=json.dumps({"kind": "calls", "calls": [{"tool": "query", "uid": "@", "name": None}]}))]]
+    assert connector.dispatch("seed", "Hi.", model="gpt-6.2-sol", library=library)[0] == calls
+    assert len(fake.chats()) == 10 and "anyOf" not in fake.chats()[-1]["body"]["response_format"]["json_schema"]["schema"]["properties"]["calls"]["items"]
+    event = json.dumps({"error": {"message": "invalid_request: Некорректный запрос", "type": "invalid_request_error", "code": "invalid_request", "status": 400}})
+    fake.answers = [["event: error\ndata: " + event + "\n\n"], [chunk(content=json.dumps(calls))]]
+    assert connector.dispatch("seed", "Hi.", model="gpt-6.3-astra", library=library)[0] == calls
+    assert len(fake.chats()) == 12  # each a refusal, then the strict request that served
 
 
 @pytest.mark.syngate("OPEN-AI-API-STREAM")
@@ -823,6 +850,7 @@ def test_consecutive_api_answers_share_one_validated_round(connection, server, m
 @pytest.mark.syngate("SYNTHETIC-WIRE-API-CONNECTION")
 def test_every_request_of_a_dispatch_is_recorded_with_its_body_as_sent_and_its_streamed_lines_or_its_refusal_each_retry_and_fallback_a_request_of_its_own(connection, tmp_path):
     fake, connector, entry = connection
+    entry["tools"] = False  # the schema forms are under test
     log = wirelog.store(tmp_path / "project")
     url = f"POST {fake.url}/chat/completions"
     invalid = (400, json.dumps({"error": {"message": "Invalid schema for response_format 'answer'"}}))

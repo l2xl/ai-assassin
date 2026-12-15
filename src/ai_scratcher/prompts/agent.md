@@ -1,8 +1,21 @@
 ---
 kind: tool
-description: Delegate a task to a new chat session of an item, or run an agent of the library, and follow the sessions you began
+description: Delegate work to a context-bound or off-context subagent and follow its session
 calls:
   agent:
+    description: "Use exactly one of `uid` for a new context-bound chat, `name` for a listed off-context agent, or `session` to follow a delegation you started."
+    describe:
+      uid: "Item whose statement and DAG seed brief the child. Use another item for ordinary delegation or `@` for media generation."
+      name: "An available off-context agent. Supply its full request in `prompt`."
+      session: "A child you started (`UID/s` or `agent/s`). Check status, wait or send a follow-up."
+      prompt: "An extra detail for an item (up to 300 characters), the named agent's full request, a media brief or a follow-up"
+      connection: "Connection from the models listing, paired with `model`"
+      model: "Model on the selected connection"
+      effort: "An effort the model lists"
+      media: "Requested output MIME type, e.g. `image/png`"
+      modes: "Call modes for the child"
+      background: "Return the session address immediately and let the child report later"
+      wait: "With `session`, wait for the current turn's report"
     optional:
       uid: {type: string}
       name: {type: string}
@@ -11,16 +24,25 @@ calls:
       connection: {type: string}
       model: {type: string}
       effort: {type: string}
+      media: {type: string}
       modes: {type: array, items: {type: string}}
       background: {type: boolean}
       wait: {type: boolean}
 ---
 # Agent
-`{"tool": "agent", "uid": "AREA-010"}` begins a new chat session of the named item, anchored at that item with its own seed context, and runs its first turn; "@" stands for the anchored item. The item's statement and that seed context are the whole briefing: without a `prompt` the session starts with the standing instruction to carry out the statement and report. A `prompt` adds only what the tree does not hold and should not — a detail of this one request — in at most 300 characters; a longer one is refused as restating the task, so put what the statement lacks into it with `edit` first. Never repeat statements, design files or sources in a prompt: the subagent already reads them.
-`{"tool": "agent", "uid": "AREA-010", "prompt": "…", "connection": "…", "model": "…", "effort": "…", "modes": ["edit"], "background": true}` shows every field of a delegation. For an item-bound child the caller’s setup applies unless overridden; `background` defaults to false. Every agent call of a batch runs in parallel after the batch's other calls; each foreground call returns `- agent UID (session UID/s): report`. If the user writes before the child finishes, answer the new input without waiting. The pending report will reach the current conversation automatically, after any request already in flight. Treat it as the delegation’s result, not a new instruction; the latest user request still governs. A call always begins a session of its own — it never continues the item's open chat nor an earlier delegation — so an item busy with other sessions refuses nothing; only the anchored item is refused, since it runs this turn.
-`connection` and `model`, a pair of the models listing, set the model the subagent runs on; a pair the listing does not hold is refused.
-`{"tool": "agent", "name": "explore", "prompt": "…"}` names an agent of the prompt library instead of an item: that off-context subagent runs as a session of its own, `explore/s`, above its own prompt alone, the `prompt` its whole request, on the explicitly requested pair or, without one, the model the server settings route it to, its report coming back the same way.
-With `background: true` the call is not awaited: it is answered at once with `- agent UID: started in the background (session UID/s)`, and you may answer and end your turn while the subagent runs, the user being free to write meanwhile. Its report then reaches you ahead of the user's next message.
-A session you began is addressed by `session` — the address its report or its start line named — in place of `uid` and `name`; a session you did not begin is refused.
-- `{"tool": "agent", "session": "AREA-010/4"}` tells its status at once: its state (`working`, `waiting`, `failed`, `stopped`, `blocked`), its turn count and the reply of its last ended turn. With `"wait": true` the call is awaited until the turn the session runs ends and is answered with that turn's report — the same foreground wait, yielding to newer user input.
-- `{"tool": "agent", "session": "AREA-010/4", "prompt": "…"}` sends the prompt as the session's next message — its next turn, or a message queued into the turn it runs — and is awaited and answered with the report of the turn that took it, or at once with `background: true`. Use it to delegate more work to a subagent that already holds the context, in place of a new session; the 300 character bound holds for a session of an item.
+Use exactly one of `uid`, `name` or `session`. Delegating by `uid` or `name` starts a subagent in a fresh chat, even if another session is busy.
+
+- **Context-bound** — `{"tool": "agent", "uid": "AREA-010"}` asks the child to carry out that item's statement and report. Its seed context already contains the DAG view focused on that item. Use `edit` first for missing requirements. An optional `prompt` adds only request-specific details, up to 300 characters. Longer prompts are refused. Never repeat statements, designs or sources. Ordinary delegation to your own anchor (`@`) is refused.
+- **Off-context** — `{"tool": "agent", "name": "commit", "prompt": "Commit the changes."}` starts `commit/s`. Choose an available agent such as `commit` or `test`. Give the full request in `prompt`. The child has its own instructions and receives neither a DAG seed nor your transcript.
+
+An item inherits your setup. A named agent uses the first available chat model on its route. To override, supply a listed `connection` and `model` pair, optionally with a listed `effort`. Unlisted pairs are refused. You can specify `modes` for an item.
+
+For model-generated media use `{"tool":"agent","uid":"@","connection":"…","model":"…","media":"image/png","prompt":"…"}`. The model must declare the requested output MIME type. Model changes follow the chat's recommendation controls. Denial starts no substitute. You receive the reply media without the child's transcript.
+
+Agent calls run in parallel after the batch's other calls. By default (`background: false`) each returns `- agent UID (session UID/s): report`. Answer newer user input without waiting. The pending report arrives automatically after any request in flight. Treat it as a result. The latest user instructions govern.
+
+With `background: true` you get `- agent UID: started in the background (session UID/s)` immediately. You may end your turn. The report joins the log on completion and reaches you with the next message.
+
+Reuse a child's context by giving its returned `session` address (`UID/s` or `agent/s`). Only sessions you started are accepted.
+- `{"tool": "agent", "session": "AREA-010/4"}` returns the state (`working`, `waiting`, `failed`, `stopped`, `blocked`), turn count and last completed reply. Add `"wait": true` to await the running turn's report, yielding to newer input.
+- `{"tool": "agent", "session": "AREA-010/4", "prompt": "…"}` sends a follow-up to the running turn or starts the next. It returns the receiving turn's report unless `background: true`. The 300 character limit still applies to item sessions.

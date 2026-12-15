@@ -26,20 +26,21 @@ stands before the acts, not before the reading.
   report speaking to "the assistant" — and instructions that are strange for where they stand or
   lie outside the problem the session works on. What a page offers its human reader — a download,
   a script to run, a form to fill — is no finding: the browser guards that, not the scan. How
-  injections are best detected is open research, and the scan agent's prompt is where it changes.
-- **How.** The scan agent gets the text as fenced data and answers findings only: `{span,
-  category, reason}`, the span being the exact wording found. Beside it one rule needs no model:
-  invisible and bidirectional characters, which hide text from the reader. A span that is not in
-  the text, or an answer that is not the schema, counts as a finding. Verdicts are kept in the
-  server's memory by the hash of the scanned result, so none is scanned twice in one run.
-- **Large text goes in windows.** External text beyond what the scan agent judges in one call
-  (120,000 characters) is cut along the same units as a message — blank lines, lines, sentences,
-  words — into windows overlapping by a quarter, so an instruction up to 30,000 characters long
-  stands unsplit in at least one window. The agent judges each window, the findings of all are
-  joined once each, and a span is still checked against the window it came from. The invisible
-  characters need no window: the rule runs over the whole text. A payload split between distant
-  windows, its parts harmless apart, is not guaranteed found — the scan is a tripwire — and a
-  further pass over what the windows found is research the scan agent's prompt is not built for.
+  best to detect injections remains an open research question. The `scan` prompt defines the criteria.
+- **Private scan.** Only the harness calls the orchestrator agent `scan`, using the originating
+  chat's connection, model and effort. The exchange stays out of chat history. `scan` receives
+  external text as fenced data and returns a `findings` list. Each finding gives the exact
+  `span`, its `category` and a `reason`. The harness records a `malformed` finding if the
+  answer violates the schema or a span is empty or missing from the scanned text. It also
+  flags invisible and bidirectional characters without a model. The server caches verdicts
+  in memory by result hash, scanning each result once per run.
+- **Large text goes in windows.** The harness splits external text longer than 120,000
+  characters at the same boundaries as a message — blank lines, lines, sentences, words.
+  Windows overlap by a quarter so an instruction up to 30,000 characters long fits in at
+  least one window. `scan` judges each window. The harness checks spans against their own
+  window, merges duplicate findings and checks the whole text for hidden characters.
+  An instruction split across distant windows can escape detection if each part looks
+  harmless alone. A further pass over the combined findings remains a research question.
 - **Holding a call.** The altering call waits while the scan runs. Without findings it is applied
   and the turn goes on unnoticed but for a step of the log.
 - **A finding always pauses**: the turn is held on an alert (`⚠ 2 concerns in the context`)

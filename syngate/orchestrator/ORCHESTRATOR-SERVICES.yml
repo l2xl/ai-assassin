@@ -6,6 +6,6 @@ test: f8cadfb5e77849c83c19d3c6917ad221c356d24b0d773e7e794bba5acfe21928
 review: 223b1b2be7a988c4fbb0445f2680fff37b50fdca8076e8e2192a5fc86cc37b0a
 ---
 Model services
-are the roles the orchestrator needs a model for — embedding, rerank and every off-context agent — each served by a list of model locators, models of any configured AI connection, best first.
+are the roles the orchestrator needs a model for: embedding, reranking and every off-context agent, each with its compatible model locators in fallback order.
 
 [design/orchestrator/model_services.md](design/orchestrator/model_services.md)

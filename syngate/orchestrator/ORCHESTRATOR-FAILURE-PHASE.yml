@@ -5,4 +5,4 @@ test: 96f70f373a80079c7f3a719d24d194ebae5e01c7851fa04763eff9f847bb8562
 review: fe8467153015a3bd6eba64f471d38d9d33c59b3aeeff24fe55c6321a3210f5b9
 ---
 Failed turn
-ends at the phase whose fault it met — turn preparation, model ranking, agent match, file measuring, LLM query, answer format, security scan or tool execution — its outcome naming the phase and the diagnosis, and its error message in the log naming the phase.
+ends at the phase whose fault it met: turn preparation, agent match, file measuring, LLM query, answer format, security scan or tool execution. Its outcome names the phase and the diagnosis, and its error message in the log names the phase.

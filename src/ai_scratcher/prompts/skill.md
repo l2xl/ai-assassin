@@ -3,6 +3,7 @@ kind: tool
 description: Load a skill of the prompt library into the exchange
 calls:
   skill:
+    description: "Load a skill of the prompt library as your next prompt"
     required: [name]
 ---
 # Skill

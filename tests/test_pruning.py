@@ -206,41 +206,6 @@ def test_no_token_bound_stands_in_the_pruning_and_a_session_of_any_size_shrinks_
     assert state["size"] == 900000 and pruning.session_size([usage(120), TREE, usage(900)]) == 900
 
 
-@pytest.mark.syngate("ORCHESTRATOR-PRUNE-WORTH")
-def test_a_verdict_ahead_of_the_tail_waits_for_an_expired_cache_or_a_cut_of_at_least_what_is_resent_and_one_on_the_tail_goes_in_at_once(tmp_path):
-    now = 10000.0
-    assert pruning.worth(cut=0, sent=500, last=now - pruning.CACHE_TTL, now=now) and pruning.worth(cut=0, sent=1, last=None, now=now)
-    assert pruning.worth(cut=500, sent=500, last=now - 1, now=now) and not pruning.worth(cut=499, sent=500, last=now - 1, now=now)
-    assert not pruning.worth(cut=-100, sent=10, last=now - 1, now=now)
-    state = pruning.new_state()
-    pruning.end_turn(state, 1, [TREE])
-    assert list(state["applied"]) == ["1:1"] and state["waiting"] == {}  # a verdict on the tail is brought in at once
-    pruning.message_sent(state, 2)
-    pruning.deliver(state, 1, {"1:reply": {"rule": "text", "stub": "[r]"}})
-    assert list(state["waiting"]) == ["1:reply"] and list(state["applied"]) == ["1:1"] and pruning.changed_turn(state) == 1  # ahead of the tail: it waits
-
-    connection, session = api_connection.api_connection("local", config=lambda: {}, sessions_dir=tmp_path), uuid.uuid4().hex
-    body = "- src/b.py lines 1-2 of 2"
-    step = batch((call("read", path="src/b.py"), body))
-    messages = [{"role": "user", "content": "Look"}, {"role": "assistant", "content": "{}"}, {"role": "user", "content": "Results:\n" + body},
-                {"role": "assistant", "content": "Read."}, {"role": "user", "content": "Next " + "y" * 4000}, {"role": "assistant", "content": "Done."}]
-    connection.write_session(session, messages)
-    assert connection.turn_span(session, 1) == {"session": session, "start": 4, "rounds": 1, "tokens": None} and connection.turn_span(session, 4) is None
-    turns = [{"turn": 1, "span": {"start": 0, "rounds": 2}, "steps": [step], "reply": "Read.", "verdicts": {"1:1": {"rule": "unused", "stub": "[s]"}}, "was": {}},
-             {"turn": 2, "span": {"start": 4, "rounds": 1}, "steps": [], "reply": "Done.", "verdicts": {}, "was": {}}]
-    written = connection.session_path(session).stat().st_mtime
-    assert connection.replay_session(session, turns, now=written + 1) is None and connection.read_session(session) == messages  # a small cut of a cached session waits
-    assert connection.replay_session(session, turns, now=written + pruning.CACHE_TTL) == ("rewritten", session)  # the cache expired
-    cut = connection.read_session(session)
-    assert cut[2]["content"] == "Results:\n[s]" and [cut[at] for at in (0, 1, 3, 4, 5)] == [messages[at] for at in (0, 1, 3, 4, 5)]
-    back = [{**turns[0], "verdicts": {}, "was": turns[0]["verdicts"]}, turns[1]]
-    assert connection.replay_session(session, back, now=0, force=True) == ("rewritten", session) and connection.read_session(session) == messages  # a switch asks no worth
-    heavy = "- " + "x" * 40000
-    connection.write_session(session, [{**messages[2], "content": heavy} if at == 2 else m for at, m in enumerate(messages)])
-    turns[0]["steps"] = [batch((call("read", path="src/b.py"), heavy))]
-    assert connection.replay_session(session, turns, now=connection.session_path(session).stat().st_mtime + 1) == ("rewritten", session)  # the cut outweighs what is resent
-
-
 @pytest.mark.syngate("ORCHESTRATOR-PRUNE-UNUSED")
 def test_a_reading_the_prune_agent_finds_the_turn_did_not_rest_on_is_pruned_to_its_stub():
     steps = [batch((call("read", path="src/a.py"), "body")), TEXT, batch((call("edit", uid="A"), "- edited A")),

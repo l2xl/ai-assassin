@@ -205,7 +205,7 @@ def test_down_removes_the_containers_and_keeps_the_volume(tmp_path):
 def test_routes_are_the_settings_reaching_the_preset(tmp_path, capsys, monkeypatch):
     routes = local_models.routes(local_models.read_preset(write_preset(tmp_path)))
     assert routes["connections"]["test-embed"] == {"label": "test embed", "base_url": "http://127.0.0.1:19001/v1", "models": ["tiny-embed"], "serves": "embedding"}
-    assert set(routes) == {"connections"}  # no orchestrator route: the model ranking routes every role
+    assert set(routes) == {"connections"}  # the orchestrator derives routes from inventory
     routed = local_models.routes(local_models.read_preset(write_preset(tmp_path, "routed", text=ROUTED)))["connections"]
     assert list(routed) == ["routed"] and [model["id"] for model in routed["routed"]["models"]] == ["tiny-embed"]  # a router's models: one connection
     monkeypatch.setattr(local_models, "card_memory", lambda sh=None: None)

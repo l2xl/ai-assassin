@@ -2,14 +2,14 @@
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
-"""Model services (ORCHESTRATOR-SERVICES): the roles the orchestrator needs a model for, the model ranking giving each its model locators
-(ORCHESTRATOR-SERVICES-RANK, -RANK-CHECK), and every call of a role served by the first locator of its list that answers it
-(ORCHESTRATOR-SERVICES-FALLBACK); nothing is probed ahead of a call."""
+"""Model services (ORCHESTRATOR-SERVICES): compatible locators in inventory order (ORCHESTRATOR-SERVICES-RANK, -RANK-CHECK),
+with each call served by the first locator that answers (ORCHESTRATOR-SERVICES-FALLBACK)."""
 
 import json
 import urllib.request
 
 from . import wirelog
+from .synthetic import connection_error
 
 MODEL_ROLES = ("embed", "rerank")
 # The kind of model a role needs, as a connection's `serves` names it; an agent role needs `chat`.
@@ -17,13 +17,8 @@ KINDS = {"embed": "embedding", "rerank": "reranking"}
 CHAT = "chat"
 # The model of a locator naming whichever model its connection reports loaded (ORCHESTRATOR-SERVICES-LOADED).
 LOADED = "@loaded"
-# The locators the ranking gives a role at most.
-RANK_LIMIT = 3
 SERVICE_TIMEOUT = 60
 UNSERVED = "unserved: no configured connection serves {kind}"
-NO_RANKING = "no model ranking yet"
-# The verdict agent making the ranking, which runs on the model of the chat needing it and is itself no role.
-RANK_AGENT = "rank"
 
 
 class service_error(Exception):
@@ -67,11 +62,11 @@ def locators(entry):
 def resolve_locator(connectors, locator):
     """The locator with the model it names now: a `LOADED` one takes the model its connection of `connectors` reports loaded, asked anew at this
     call, any other is itself; no such connection or no model loaded raises `service_error`."""
-    if locator["model"] != LOADED:
-        return dict(locator)
     connection = connectors.get(locator["connection"])
     if connection is None:
         raise service_error(f"no connection '{locator['connection']}'")
+    if locator["model"] != LOADED:
+        return dict(locator)
     model = getattr(connection, "loaded_model", lambda: None)()
     if not model:
         raise service_error(f"no model loaded on '{locator['connection']}'")
@@ -92,7 +87,7 @@ def serve(role, listed, call, resolve=dict, errors=(Exception,), on_served=None)
     """The answer of `call(locator)` on the first locator of `listed` that answers it, each resolved at the call (`resolve`): a call failing
     with one of `errors` -- or a locator not resolved -- is made again on the next one, every failure recorded in the wire log of the bound
     turn; `on_served(locator)` is told the one that answered. With every locator failed raises `service_failure` naming each with its fault;
-    an empty list fails as `NO_RANKING` does."""
+    an empty list names the missing kind."""
     tried = []
     for locator in listed:
         try:
@@ -107,84 +102,53 @@ def serve(role, listed, call, resolve=dict, errors=(Exception,), on_served=None)
         if on_served:
             on_served(resolved)
         return answer
-    raise service_failure(role, tried or [(None, NO_RANKING)])
+    raise service_failure(role, tried or [(None, UNSERVED.format(kind=KINDS.get(role, CHAT)))])
 
 
 def offered(connectors):
-    """The models the ranking chooses from, per (name, connector) of `connectors` that tells its settings: its chat models and those it
-    serves for no chat -- an embedding or reranking model -- each with the kinds it serves, its family, tier, strengths and efforts, `loaded`
-    naming the model its listing reports loaded. A connector whose listing fails offers no model."""
+    """The current chat and utility model inventory, in listing order; a failed listing contributes no candidates."""
     found = []
     for name, connector in connectors.items():
         if not hasattr(connector, "settings"):
             continue
         try:
             told = connector.settings()
-        except Exception:  # a listing that does not answer: nothing of it to rank
+        except Exception:
             continue
-        listed = [{**model, "serves": list(model.get("serves") or [CHAT])} for model in told.get("models") or () if isinstance(model, dict)]
-        listed += [dict(model) for model in told.get("services") or () if isinstance(model, dict)]
-        loaded = next((model["id"] for model in listed if model.get("state") == "loaded" and CHAT in model["serves"]), None)
-        found.append({"connection": name, "models": [{"model": model["id"], "serves": model["serves"],
-                                                      **{field: model[field] for field in ("family", "tier", "strengths") if field in model},
-                                                      **({"efforts": list(model["efforts"])} if model.get("efforts") else {})}
-                                                     for model in listed if model.get("id")],
-                      **({"loaded": loaded} if loaded else {})})
+        if not isinstance(told, dict):
+            continue
+        models = []
+        for section in ("models", "services"):
+            for model in told.get(section) or ():
+                if not isinstance(model, dict) or not isinstance(model.get("id"), str) or not model["id"].strip():
+                    continue
+                kinds = served_kinds(model if model.get("serves") is not None else told)
+                if section == "services":  # this listing is for models serving no chat
+                    kinds.discard(CHAT)
+                models.append({"model": model["id"], "serves": sorted(kinds)})
+        found.append({"connection": name, "models": models})
     return found
 
 
 def roles_of(agents):
-    """The roles to rank: embed and rerank, then every off-context agent of `agents` -- name -> prompt -- but the rank agent, each with the
-    kind of model it needs and, for an agent, what it does."""
+    """List model requirements for utilities and off-context agents. Orchestrator agents use the originating chat's model."""
     return ([{"role": role, "needs": KINDS[role]} for role in MODEL_ROLES]
-            + [{"role": name, "needs": CHAT, "agent": agent.description, **({"verdict": True} if agent.schema is not None else {})}
-               for name, agent in agents.items() if name != RANK_AGENT])
+            + [{"role": name, "needs": CHAT} for name, agent in agents.items() if not getattr(agent, "schema", None)])
 
 
-
-def rank_data(connections, roles):
-    """The data the rank agent judges: the connections offered and the roles to rank, as JSON."""
-    return json.dumps({**({"connections": connections} if connections is not None else {}), "roles": roles}, ensure_ascii=False, indent=1)
-
-
-def checked(answer, connections, roles, ranker):
-    """The ranking of the rank agent's `answer` -- {roles: [{role, locators: [{connection, model, effort}]}]} -- checked against the
-    `connections` offered: a locator naming a connection not offered, a model it does not offer or one that does not serve the role's kind
-    (`@loaded` only for a chat role of a connection reporting one loaded) is left out, a role keeps `RANK_LIMIT` locators at most, and the list of every agent role is closed with
-    the `ranker`'s locator. -> {roles: {role: [locator]}, unserved: {role: why}}; a role no connection offered serves is unserved."""
-    by_name = {entry["connection"]: entry for entry in connections}
-    kinds = lambda entry, model: next((set(m["serves"]) for m in entry["models"] if m["model"] == model), set())
-    told = {}
-    for entry in (answer.get("roles") if isinstance(answer, dict) and isinstance(answer.get("roles"), list) else ()):
-        if isinstance(entry, dict) and isinstance(entry.get("role"), str):
-            told.setdefault(entry["role"], entry.get("locators") if isinstance(entry.get("locators"), list) else [])
-    ranking, unserved = {}, {}
-    for role in roles:
-        name, kind = role["role"], role["needs"]
-        if not any(kind in model["serves"] for entry in connections for model in entry["models"]):
-            unserved[name] = UNSERVED.format(kind=kind)
-            ranking[name] = []
-            continue
-        kept = []
-        for locator in locators(told.get(name) or []):
-            entry = by_name.get(locator["connection"])
-            if entry is None or locator in kept:
-                continue
-            if locator["model"] == LOADED:
-                if kind != CHAT or not entry.get("loaded"):
-                    continue
-            elif kind not in kinds(entry, locator["model"]):
-                continue
-            kept.append(locator)
-        kept = kept[:RANK_LIMIT]
-        if kind == CHAT:
-            closing = single_locator(ranker)
-            if closing and not any((locator["connection"], locator["model"]) == (closing["connection"], closing["model"]) for locator in kept):
-                kept.append(closing)
-        if not kept:
-            unserved[name] = f"the ranking gave {name} no model of the configured connections"
-        ranking[name] = kept
-    return {"roles": ranking, "unserved": unserved}
+def routes(connections, roles):
+    """Resolve each role from the inventory in connection and model listing order, without calling a model."""
+    by_kind = {}
+    for entry in connections:
+        for model in entry["models"]:
+            locator = {"connection": entry["connection"], "model": model["model"]}
+            for kind in served_kinds(model):
+                listed = by_kind.setdefault(kind, [])
+                if locator not in listed:
+                    listed.append(locator)
+    listed = {role["role"]: list(by_kind.get(role["needs"], ())) for role in roles}
+    unserved = {role["role"]: UNSERVED.format(kind=role["needs"]) for role in roles if not listed[role["role"]]}
+    return {"roles": listed, "unserved": unserved}
 
 
 # Texts one embeddings request carries: a model server bounds its batch.
@@ -200,16 +164,21 @@ def post(connection, path, body, timeout=SERVICE_TIMEOUT, role=None, model=None,
     """The JSON answer of the connection's server to a post of `body` to `path`; a server that does not answer raises `service_error`. With a
     `role` the exchange is recorded in the wire log of the bound turn: `request` -- the body by default -- as sent to the role's locator of
     `model`, then `result(answer)` -- the raw answer by default -- or the failure."""
-    config = connection.read_config()
+    if hasattr(connection, "setup") and hasattr(connection, "model_key"):
+        config, models = connection.setup()
+        key = connection.model_key(config, models.get(model))
+    else:
+        config = connection.read_config()
+        key = connection.api_key(config)
     url = connection.base_url(config) + path
     asked = wirelog.record("request", f"service {role}", service_target(role, connection, model),
                            {"url": f"POST {url}", "body": body if request is None else request}) if role else None
     request_ = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                      headers={"Content-Type": "application/json", **connection.auth(connection.api_key(config))})
+                                      headers={"Content-Type": "application/json", **connection.auth(key)})
     try:
         with connection.open(request_, timeout, config) as response:
             answer = json.loads(response.read())
-    except (OSError, ValueError) as err:
+    except (OSError, ValueError, connection_error) as err:
         message = str(getattr(err, "reason", None) or err)
         if role:
             wirelog.failure(f"service {role}", message, answers=asked)
@@ -265,10 +234,16 @@ def reranker(connection, model):
     def rerank(message, texts):
         texts = list(texts)
         answer = post(connection, "/rerank", {"model": model, "query": message, "documents": texts}, role="rerank", model=model)
-        scores = [0.0] * len(texts)
+        scores = [None] * len(texts)
         try:
-            for row in answer["results"]:
-                scores[row["index"]] = float(row["relevance_score"])
+            rows = answer["results"]
+            if not isinstance(rows, list) or len(rows) != len(texts):
+                raise service_error("expected one result per document in the answer of /rerank")
+            for row in rows:
+                index = row["index"]
+                if type(index) is not int or not 0 <= index < len(scores) or scores[index] is not None:
+                    raise service_error("invalid or duplicate document index in the answer of /rerank")
+                scores[index] = float(row["relevance_score"])
         except (KeyError, TypeError, IndexError, ValueError):
             raise service_error("no scores in the answer of /rerank") from None
         return scores

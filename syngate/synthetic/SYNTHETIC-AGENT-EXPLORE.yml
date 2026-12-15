@@ -1,9 +1,0 @@
----
-parents: [SYNTHETIC-OFF-CONTEXT-AGENT]
-order: 30
-sources: [src/ai_scratcher/prompts/explore.md]
-test: 350842ce206b89b31a2ea74e446389a59d7f5e0992b25cfbf6260c71b2029844
-review: 07c7e2c1922b4d43f5e81135577228251db9f2de191b1d7d1dea3ae7e5d0c501
----
-Explore agent
-is an agent with the reading tools alone, told to report the places of the project that answer its start message.

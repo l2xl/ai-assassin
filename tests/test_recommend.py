@@ -122,5 +122,8 @@ def test_a_delegated_turn_starts_on_the_setup_and_behaviour_of_the_delegating_tu
     own = named("sonnet", effort="high")
     assert recommend.delegated_start(own, "ask") == {**own, "behaviour": "ask"}
     asked = recommend.delegating_recommendation(own, named("opus"))
+    media = recommend.media_recommendation([dict(named('opus'), media={'output': ['image/*']})], own, named('opus'), 'image/png')
+    assert recommend.delegated_start(own, 'ask', media, accepted=False) is None
+    assert recommend.delegated_start(own, 'ask', media, accepted=True)['model'] == 'opus'
     assert recommend.delegated_start(own, "ask", asked) == {**own, "behaviour": "ask"}  # denied or not yet accepted
     assert recommend.delegated_start(own, "ask", asked, accepted=True) == {"connection": "c", "model": "opus", "effort": None, "behaviour": "ask"}

@@ -1,0 +1,6 @@
+---
+parents: [OPEN-AI-API]
+test: ~
+---
+Function calling fallback
+of a request whose tools the server refuses — naming them, or the template they need — sends it again in the schema forms, the model keeping the form that served; `tools: false` of the connection starts every request there.

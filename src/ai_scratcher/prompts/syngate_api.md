@@ -3,12 +3,26 @@ kind: tool
 description: Read and change the syngate tree and run the tests bound to its items
 calls:
   add:
+    description: "Add an item under a parent, with its statement"
+    describe:
+      uid: "The UID of the new item: short and semantic"
+      description: "The statement, written by the DAG rules"
+      parent: "The parent UID; `@` by default"
+      sources: "Root-relative key source files entering the seed context at the item"
+      kind: "`leaf` (default) carries a test binding, `branch` does not"
     required: [uid, description]
     optional:
       parent: {type: string}
       sources: {type: array, items: {type: string}}
       kind: {enum: [leaf, branch]}
   edit:
+    description: "Change an item's statement, key sources, test bindings or test setup"
+    describe:
+      uid: "The item, `@` for the anchored one"
+      description: "The new statement"
+      sources: "The new key source files, replacing the item's"
+      tests: "The names of the leaf's test bindings, replacing them; `[\"\"]` is the default one"
+      setup: "The test setup `{run, files, report, env}` of the item, `env` a JSON object string; null drops it"
     required: [uid]
     optional:
       description: {type: string}
@@ -21,28 +35,54 @@ calls:
               run: {type: string}
               files: {type: array, items: {type: string}}
               report: {enum: [junit, tap, ctrf]}
-              env: {type: object, additionalProperties: {type: string}}
+              env: {type: string, description: "A JSON object of NAME=value environment entries"}
             required: [run]
             additionalProperties: false
           - type: "null"
   remove:
+    description: "Remove a childless item"
+    describe:
+      uid: "The item to remove"
     required: [uid]
   move:
+    description: "Move an item under another parent, in front of a sibling"
+    describe:
+      uid: "The item to move"
+      to: "The parent to move it under"
+      before: "The sibling to stand in front of; last by default"
+      from: "The parent link to re-point, where the item has several"
+      link: "Add `to` as one more parent instead of re-pointing"
     required: [uid, to]
     optional:
       before: {type: string}
       from: {type: string}
       link: {type: boolean}
   rename:
+    description: "Give an item a new UID, its file and its children's parent links following"
+    describe:
+      uid: "The item to rename"
+      new_uid: "The new UID"
     required: [uid, new_uid]
   query:
+    description: "Read an item back: statement, parents, sources, children, kind and test bindings"
+    describe:
+      uid: "The item, `@` for the anchored one"
     required: [uid]
   context:
+    description: "Read an item's seed context, with full query information for every selected item"
+    describe:
+      uid: "The item to read the context of"
+      label: "One line saying what the item is to this reading, e.g. `item to split`"
+      for: "What you read it for, deciding which files of a large context come whole"
     required: [uid]
     optional:
       label: {type: string}
       for: {type: string}
   test:
+    description: "Run the routines bound to the leaves under an item"
+    describe:
+      uid: "An item UID or glob, `@` for the anchored one"
+      name: "Narrow a leaf to one named binding"
     required: [uid]
     optional:
       name: {type: string}
@@ -61,10 +101,10 @@ The files under syngate/ are closed to your file tools, to read as to write: the
 ```
 "@" stands for the anchored item; any other item is addressed by its UID, the stem of its file under syngate/.
 The chat's Tree edit permission decides whether add, edit, move, rename and remove are applied — query and context always are; while it is off they are refused and the refusal comes back as your next prompt: answer in text and say what you would change.
-- query: read an item back — description, parents, sources, children in sibling order, kind and a leaf's test bindings. Query the parent before adding under it, to pick a free UID and the place among its children.
-- context: read the seed context of an item, as an exchange anchored at it is seeded: the item's own statement stands under `@UID (active item)`. The item you read is usually not the one you are anchored at, so name a `label` — one line saying what the item is to this reading (`item to split`, `candidate parent`) — to mark its statement so instead; the label keeps the context you read from passing for your own, whose active item is the one your seed context marks. The files of a large context may come as their path and line count alone: `for` names in a line what you read the item for, the files then being weighed against it rather than against your message; read a file held back with the files tool.
-- add: a new item under `parent` (default "@") with its `description` — the statement, written by the DAG rules — and optionally its `sources`, the root-relative paths of the key source files that enter the seed context of every exchange anchored at the item, above or below it; `kind` "leaf" (default) carries a test binding, "branch" does not.
-- edit: the `description`, `sources` and/or `tests` of an item; a given `sources` list replaces the item's, a given `tests` list replaces a leaf's test bindings by their names — `[""]` the default one, bound by a routine tagged with the UID alone, else names in lowercase letters, digits and underscores, each bound by a routine tagged with the UID followed by the name. A given `setup` — `{"run": …, "files": […], "report": …, "env": {…}}`, `run` required, or `null` removing it — replaces the item's test setup: how the routines bound under it are found, run and reported; give one only where the user asks for it, and load the `test_setup` skill for its tag forms, placeholders and reports.
+- query: read a single item not already in context, or refresh one that has changed. Before adding under a parent, use its current child list to pick a free UID.
+- context: read the seed context as an exchange anchored at that item is seeded. Every selected item includes all fields of `query`; do not query it again for those fields. The addressed item is marked `@UID (active item)` unless you give a one-line `label` such as `item to split` or `candidate parent`. Only file contents may be held back. `for` names what you read the item for, so files are weighed against it rather than against your message; read a held-back file with the files tool if needed.
+- `add` puts the item last under `parent` (default `@`), in its last sibling's folder or its parent's folder when it is the first child. Give its statement as `description` and any root-relative key source paths in `sources`. The default `kind` is `leaf`, which carries a test binding. A `branch` has no binding.
+- `edit` replaces the fields you provide. Use `[""]` for the default test binding or names in lowercase letters, digits and underscores. Tag routines with the UID and, for a named binding, its name. A `setup` object requires `run` and accepts `files`, `report` and `env`. Supply `env` as a JSON object encoded in a string, with names mapped to string values. Use `"setup": null` to remove the setup. Set it only at the user's request and load the `test_setup` skill for tag forms, placeholders and reports.
 - remove: a childless item.
 - move: under parent `to`, in front of sibling `before` (default last). `from` names the parent link to re-point when the item has several; `link` true adds `to` as one more parent instead of re-pointing, and a `from` that is a parent while `to` already is another drops the `from` link.
 - rename: give the item the UID `new_uid`; its file and every child's parent link follow it, while test tags and statements naming the old UID stay as they are.

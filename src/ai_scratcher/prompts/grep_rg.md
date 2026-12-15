@@ -8,6 +8,9 @@ requires:
   - command: [rg, --version]
 calls:
   grep:
+    description: "Search the project's files with ripgrep; the command line after `rg`"
+    describe:
+      command: "The command line after the program's name, e.g. `-n -i 'def main' src`"
     required: [command]
 ---
 # Grep

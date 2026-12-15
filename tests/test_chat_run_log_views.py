@@ -123,7 +123,7 @@ def test_every_formatted_entry_is_headed_by_words_saying_what_it_is_for_its_kind
         "user message that began the turn", "queued message delivered", "orchestrator decision — no agent matched, the message stays with the DAG",
         "orchestrator decision — 2 heavy files measured, left out of the seed context", "round handed to claude_code — opus · high", "claude CLI started",
         "streamed output — 2 events", "process exited — 0", "HTTP request — POST mix.example/v1/chat/completions", "call ended — HTTP 200",
-        "model service call — embed", "model service answered — embed", "verdict agent call — prune", "answer returned to the orchestrator", "failure — agent prune",
+        "model service call — embed", "model service answered — embed", "agent call — prune", "answer returned to the orchestrator", "failure — agent prune",
         "reply that closed the turn", "round handed to claude_code"]
     for (n, _, tip), (kind, origin, target, _, _) in zip(labels, entries):
         assert tip == f"{kind} · {origin} → {target}", n  # the kind, origin and target as recorded stand in the tooltip

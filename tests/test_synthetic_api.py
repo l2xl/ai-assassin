@@ -120,26 +120,23 @@ def test_the_session_snapshot_returns_one_session_whole_with_the_running_turns_s
     assert missing.value.code == 404
 
 
-def ranking(app):
-    """Have the app rank its models on a fixed ranking: the scan served by the echo connection's model-a, every other role unserved."""
-    ranked(app, {"scan": {"connection": "echo", "model": "model-a"}})
-    return app.ranked({"connector": "echo", "model": "model-a"})
-
-
 @pytest.mark.syngate("SYNTHETIC-API-SERVICES")
-def test_the_services_snapshot_returns_the_model_services_state_the_ranking_and_its_failure(server):
+@pytest.mark.inventory
+def test_the_services_snapshot_returns_current_routes_before_a_turn(server):
     base, app = server
-    clear = call(base, app, "/api/synthetic/services")[1]
-    assert clear["ranking"] is None and clear["failure"] is None and clear["chats"] == {}
-    ranking(app)
+    app.connectors = {"echo": (scripted := Scripted())}
     told = call(base, app, "/api/synthetic/services")[1]
-    assert told["ranking"]["roles"]["scan"] == [{"connection": "echo", "model": "model-a"}] and told["ranking"]["current"] is True
-    assert told["ranking"]["by"] == {"connection": "echo", "model": "model-a"} and told["failure"] is None
+    assert told["roles"]["scan"] == [{"connection": "echo", "model": "model-a"}]
+    assert set(told["unserved"]) == {"embed", "rerank"} and told["chats"] == {}
+    assert set(told) == {"roles", "unserved", "chats", "version"}
     assert told == {**app.services_state(), "version": app.hub.version("synthetic")}
+    scripted.models = ("model-b",)
+    assert call(base, app, "/api/synthetic/services")[1]["roles"]["scan"] == [{"connection": "echo", "model": "model-b"}]
+    assert not scripted.heard
 
 
 @pytest.mark.syngate("SYNTHETIC-API-SUBSCRIBE")
-def test_a_subscription_hears_every_sessions_chat_events_a_sessions_steps_and_wire_entries_and_the_services_ranking(server):
+def test_a_subscription_hears_every_sessions_chat_events_a_sessions_steps_and_wire_entries_and_setup_progress(server):
     base, app = server
     gate = threading.Event()
 
@@ -148,7 +145,6 @@ def test_a_subscription_hears_every_sessions_chat_events_a_sessions_steps_and_wi
         gate.wait(10)
         return {"kind": "text", "text": "Found"}
     app.connectors = {"echo": (scripted := Scripted(working, {"kind": "text", "text": "Root reply"}))}
-    ranking(app)  # ranked ahead: the turns use the ranking kept
     every, one = opened(server, all=True), opened(server, session="LEAF-001/1")
     turn = done(one, "send", uid="LEAF-001", text="Find it", **SETUP)["turn"]
     started, _ = until(one, lambda event: event["event"] == "chat" and event["chat"]["turn"] == turn)
@@ -182,10 +178,13 @@ def test_a_subscription_hears_every_sessions_chat_events_a_sessions_steps_and_wi
         until(one, lambda event: event.get("session") == "ROOT/1", timeout=0.3)
 
     ranked(app, {"scan": {"connection": "echo", "model": "model-b"}})
-    app.ranked({"connector": "echo", "model": "model-a"})
-    for sock in (every, one):  # a new ranking reaches every subscription
+    with app._chat_lock:
+        app.setup_step = "Checking local models"
+        app._bump(settled=False)
+    for sock in (every, one):
         told, _ = until(sock, lambda event: event["event"] == "services")
-        assert told["ranking"]["roles"]["scan"] == [{"connection": "echo", "model": "model-b"}] and "session" not in told
+        assert told["roles"]["scan"] == [{"connection": "echo", "model": "model-b"}]
+        assert told["setup"] == "Checking local models" and "session" not in told
 
 
 @pytest.mark.syngate("SYNTHETIC-API-SEND")

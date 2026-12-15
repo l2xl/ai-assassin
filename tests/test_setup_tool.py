@@ -28,6 +28,20 @@ class Big(Listed):
     entries = {"big-1": {"family": "beta", "tier": 3, "strengths": "hard design", "efforts": ["low", "high"]}}
 
 
+@pytest.mark.syngate("MEDIA-MODEL-LIST")
+def test_models_report_preserves_declared_media_by_connection_and_model():
+    class Media(Listed):
+        entries = {"model-a": {"media": {"input": ["image/*", "application/pdf"], "output": ["audio/wav", "image/png"]}},
+                   "model-b": {"media": {"input": [], "output": []}}}
+
+    listing = synthetic.models_listing([("media", Media()), ("legacy", Listed())], ("media", "model-a"))
+    rows = [json.loads(line) for line in synthetic.models_report(listing).splitlines()[1:]]
+    assert [(row["connection"], row["model"], row.get("media")) for row in rows] == [
+        ("media", "model-a", Media.entries["model-a"]["media"]), ("media", "model-b", {"input": [], "output": []}),
+        ("legacy", "model-a", None), ("legacy", "model-b", None)]
+    assert rows[0]["current"] is True
+
+
 @pytest.mark.syngate("SYNTHETIC-TOOL-SETUP-MODELS")
 def test_models_call_lists_every_model_of_every_connection_with_the_chats_own_setup_marked(server):
     base, app = server
@@ -69,7 +83,9 @@ def test_the_setup_tool_defines_the_models_and_setup_calls_none_naming_a_permiss
     wanted = {"models": (), "setup": ("connection", "model", "reason")}
     assert {tool: fields for tool, fields in synthetic.library_calls(synthetic.LIBRARY).items() if tool in wanted} == wanted
     shapes = {shape["properties"]["tool"]["const"]: shape for shape in synthetic.ANSWER_SCHEMA["properties"]["calls"]["items"]["anyOf"]}
-    assert set(shapes["models"]["properties"]) == {"tool"} and set(shapes["setup"]["properties"]) == {"tool", "connection", "model", "effort", "reason"}
+    assert set(shapes["models"]["properties"]) == {"tool"} and set(shapes["setup"]["properties"]) == {"tool", "connection", "model", "effort", "reason", "media", "prompt"}
+    for tool in ('setup', 'agent'):
+        assert shapes[tool]['properties']['media'] == {'type': 'string'}
     base, app = server
     recommend = {"tool": "setup", "connection": "big", "model": "big-1", "reason": "hard"}
     app.connectors = {"echo": (scripted := Listed(calls({"tool": "models"}), calls(recommend), {"kind": "text", "text": "Done."})), "big": Big()}

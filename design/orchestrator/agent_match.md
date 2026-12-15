@@ -1,30 +1,32 @@
 # Agent match
 
-A message asking for work that needs no item context is handed to the off-context agent that does it.
+Only a user's message starting a turn in a context-bound chat goes through the gate. The
+harness can route it directly to a visible off-context chat (`commit` or `test`) without
+delegation.
 
-- **Gate.** The embedded message is ranked against the agents — each by its best `example` — and
-  the statements of the items together, and an element is *in* when its cosine reaches the match
-  threshold (`orchestrator.match_threshold` of the server settings, 0.75 by default). No agent in:
-  the message stays with the DAG and nothing is asked of a model — the usual message costs no call
-  here. One agent in and nothing else: that agent runs, still with no call.
-- **Confirmation.** Several elements in, an agent among them: the match agent answers
-  `{"agent": "<name>" | null}` over the message, the conversation's last exchange and the agents
-  in alone — the items are dropped. Only a confirmed agent runs: a message that merely mentions
-  testing (`why does the queue test fail?`) stays with the DAG, and so does every doubt. The
-  question is narrow, so the model ranking gives it a cheap and quick model.
-- **In a session of its own.** The matched message begins an off-context session of the agent and
-  is its first message; the session it was typed in keeps a link line naming the agent and that
-  session's address, outside its exchange, and runs no turn for that message. The agent's report is the reply of
-  the off-context session, which the log tool finds there.
-- **Status.** The agent itself judges how its job ended and opens its closing reply with one line,
-  `Status: silent`, `Status: success` or `Status: failure`, the report following it. `silent`: the job is
-  done and nothing needs the caller (a commit that went through). `success`: done, and the caller may go on with
-  what follows. `failure`: the job is not done and the agent cannot mend it (a test run with a failed
-  binding, a refused commit, a missing input) — the caller must react. The agent prompts instruct this. A reply without the
-  line counts as `success`; a session that ended in an error, a stop or a turn the harness closed is a `failure`
-  whatever it wrote.
-- **Return.** The harness hands the report back by its status. `silent` returns nothing: the link line only
-  shows the agent ended. `success` and `failure` return it to the session the message was typed in as a harness
-  message — the agent, its session address, its status and the report, a `failure` saying the caller must react —
-  which starts that session's next turn at once, or queues behind a turn it runs. The message is harness text,
-  never matched to an agent again, so a failure the caller answers with a delegation or an edit goes on from there.
+- **Gate.** The harness ranks item statements and off-context agents together by cosine
+  similarity to the embedded message. Each agent scores by its best `example`. Entries at
+  or above `orchestrator.match_threshold` (default 0.75) make the shortlist. With no agent
+  on the list, the message stays with the DAG. If an agent is the only entry, it runs.
+  Both cases skip `match`.
+- **Confirmation.** If an agent shares the shortlist with any other entry, the harness
+  privately calls the orchestrator agent `match` on the originating chat's connection,
+  model and effort. It sends the message, the last exchange and only the shortlisted agents.
+  `match` returns `{"agent": "<name>"}` for one agent that covers the whole request or
+  `{"agent": null}`. Questions such as `why does the queue test fail?` and doubtful cases
+  stay with the DAG.
+- **Matched chat.** The user's message opens the selected agent's session. The originating
+  chat runs no turn for it and keeps a link line outside the exchange naming the agent and
+  session address. The `log` tool reads the report as the off-context session's reply.
+- **Status.** The agent's prompt tells it to judge the outcome and open its closing reply
+  with one status line followed by the report. A missing line defaults to `success`. An
+  error, a stop or a turn closed by the harness always counts as `failure`.
+  - `Status: silent` means the job is done and needs no follow-up, as with a completed commit.
+  - `Status: success` means the job is done and the originating chat can continue.
+  - `Status: failure` means the agent cannot finish unaided, as with a failed test binding,
+    a refused commit or missing input.
+- **Return.** For `silent`, only the link shows that the session ended. For `success` or
+  `failure`, the harness sends the originating chat the agent name, session address, status
+  and report. A failure explicitly requires a response. This message starts the next turn
+  immediately or queues behind a running turn. It bypasses matching, so the context-bound
+  agent can respond with an edit or a delegation.

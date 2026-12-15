@@ -119,9 +119,17 @@ def test_a_context_call_measures_its_files_against_its_for_text_else_the_message
     by_message, by_for = echo.heard[1]["text"].split("- context of ROOT:\n")[1:]
     assert "# Source src/b.py" in by_message and "# Source src/a.py" not in by_message and "src/a.py (1 lines)" in by_message
     assert "# Source src/a.py" in by_for and "# Source src/b.py" not in by_for and "src/b.py (1 lines)" in by_for
+    offered = synthetic.default_prompt(synthetic.read_library(app.library))
+    assert by_message.startswith(offered) and by_for.startswith(offered)
     items, _ = syngatelib.load_tree(app.syngate_dir)
     unmeasured = synthetic.apply_call(items, "ROOT", {"tool": "context", "uid": "ROOT"}, syngate_dir=app.syngate_dir)
     assert "# Source src/a.py" in unmeasured and "# Source src/b.py" in unmeasured
+
+    def item_sections(context):
+        body = context.split("\n@ROOT (active item)\n", 1)[1].split("\n# Source ", 1)[0]
+        return [line for line in body.splitlines() if not line.startswith("File held back: ")]
+
+    assert item_sections(by_message) == item_sections(by_for) == item_sections(unmeasured)
     assert synthetic.seed_context(items, "ROOT", root=app.root).count("a" * 400) == 1  # what `syngate context` prints
     with pytest.raises(synthetic.protocol_error):
         synthetic.parse_reply(calls({"tool": "context", "uid": "ROOT", "for": " "}))

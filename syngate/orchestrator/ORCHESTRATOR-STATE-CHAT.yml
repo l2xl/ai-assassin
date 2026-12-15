@@ -5,4 +5,4 @@ test: 41cffc7181b5b8c2718ae562dc3970fbd603a9423cfc4a159137519695ce5fd0
 review: 002b53bb9d93d79300098f451554cb856045e319ede1ceb0040efb6dd1fc02a0
 ---
 Conversation state
-of the Orchestrator — the stored system prompt, the scan mark, the prune verdicts and switches, the recommendation behaviour and the denied recommendations — is kept with the chat log and ends with its reset.
+of the Orchestrator — the stored system prompt, the scan mark, the prune switches, the recommendation behaviour and the denied recommendations — is kept with the chat log and ends with its reset.

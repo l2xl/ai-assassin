@@ -3,7 +3,7 @@
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
 """AI_CHAT-SESSION: the chat sessions the server holds -- their addresses, the parallel sessions of one item, the session a delegation
-begins, the off-context session of an agent's run, the verdict agents that have none and the migration of the earlier per-item store;
+begins, off-context chats, private orchestrator exchanges and the migration of the earlier per-item store;
 SYNTHETIC-TOOL-AGENT-STATUS, SYNTHETIC-TOOL-AGENT-MESSAGE: the agent calls addressing a session the calling session began."""
 
 import collections
@@ -142,7 +142,7 @@ def test_every_agent_call_naming_an_item_begins_a_new_session_of_it_begun_by_the
 
 
 @pytest.mark.syngate("AI_CHAT-SESSION-OFF-CONTEXT")
-def test_every_run_of_a_library_agent_is_a_session_of_its_own_the_session_it_was_started_from_keeping_a_link_and_none_of_its_messages(server):
+def test_an_off_context_chat_leaves_a_link_in_the_source_chat_without_copying_its_messages(server):
     base, app = server
     _library_agent(app, "reader", "tools: [files]\n")
     (app.root / "notes.txt").write_text("one\n")
@@ -184,7 +184,7 @@ def test_every_run_of_a_library_agent_is_a_session_of_its_own_the_session_it_was
 
 
 @pytest.mark.syngate("AI_CHAT-SESSION-VERDICT")
-def test_a_verdict_agent_run_has_no_session_and_is_recorded_in_the_wire_log_of_the_session_it_serves(tmp_path, syngate_tree):
+def test_an_orchestrator_exchange_appears_only_in_the_served_turns_wire_log(tmp_path, syngate_tree):
     syngate_dir, make_item = syngate_tree
     make_item(syngate_dir, "ROOT", "run the tests\n", parents=())  # an item in beside the agent: the match agent is asked
     app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=syngate_dir)
@@ -206,13 +206,16 @@ def test_a_verdict_agent_run_has_no_session_and_is_recorded_in_the_wire_log_of_t
     assert app.turn_snapshot(started["turn"], wait=5)["reply"] == "answered" and "match" in asked  # judged, and left with the DAG
     listed = app.chats_snapshot()
     assert list(listed["chats"]) == ["ROOT/1"] and app.off_count == 0 and list(app.chats) == ["ROOT/1"]  # never listed among the chats
+    log = listed["chats"]["ROOT/1"]["log"]
+    assert [(m["role"], m["text"]) for m in log] == [("user", "run the tests"), ("ai", "answered")]
+    assert not any(step["kind"] == "agent" for m in log for step in m.get("steps", []))
     entries = app.wire_entries("ROOT/1")["entries"]
     judged = [entry for entry in entries if entry["kind"] == "request" and entry["origin"] == "agent match"]
     assert judged and all(entry["turn"] == "ROOT/1:1" for entry in entries)  # an exchange of the session it serves
-    for name in ("match", "scan", "prune"):
-        with pytest.raises(assassin_ui.ApiError) as never:
+    for name in ("match", "scan"):
+        with pytest.raises(assassin_ui.ApiError, match="orchestrator agent") as never:
             app.start_turn({"uid": "ROOT", "name": name, "text": "Judge."})
-        assert never.value.status == 400 and "verdict agent" in str(never.value)
+        assert never.value.status == 400
     assert list(app.chats) == ["ROOT/1"]
 
 
@@ -222,7 +225,6 @@ def test_a_store_of_the_per_item_shape_is_read_as_sessions_numbered_in_start_ord
     ai = lambda text, number: {"role": "ai", "text": text, "turn": number, "time": 1.0, "steps": [{"kind": "text", "text": "thinking", "at": 0.1}]}
     said = lambda text: {"role": "user", "text": text}
     prune = pruning.switch(pruning.new_state(), 7, 1, {"kind": "text", "text": "thinking"}, True)
-    prune["sent"] = 7
     old = {"LEAF-001": {"turns": 7, "started": 30.0, "session": "s-live", "session_connector": "echo", "setup": {**SETUP}, "statement": "It shall leaf.", "prune": prune,
                         "reports": ["Report of the background subagent @ROOT:\nDone.\n\n"],
                         "log": [said("Fifth"), ai("fifth reply", 6), said("Sixth"), ai("sixth reply", 7)],
@@ -239,7 +241,7 @@ def test_a_store_of_the_per_item_shape_is_read_as_sessions_numbered_in_start_ord
     assert [m.get("turn") for m in first.log] == [None, 1, None, None, None, 2] and first.turns == 2  # renumbered from 1 in the order of the log
     assert [m.get("turn") for m in second.log] == [None, 1] and (second.session, second.setup["effort"], second.turns) == ("s-two", "high", 1)
     assert [m.get("turn") for m in live.log] == [None, 1, None, 2] and (live.session, live.turns, live.origin) == ("s-live", 2, "user")
-    assert live.prune["switches"] == pruning.switch(pruning.new_state(), 2, 1, {"kind": "text", "text": "thinking"}, True)["switches"] and live.prune["sent"] == 2  # what names a turn follows it
+    assert live.prune["switches"] == pruning.switch(pruning.new_state(), 2, 1, {"kind": "text", "text": "thinking"}, True)["switches"]  # what names a turn follows it
     assert live.reports == old["LEAF-001"]["reports"] and first.reports == []
     empty = again.chats["ROOT"]
     assert (empty.number, empty.log, empty.setup) == (None, [], {"model": "model-b"})  # a conversation without messages leaves its setup alone

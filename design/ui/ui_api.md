@@ -95,7 +95,7 @@ counted apart, in the hundreds. The API is laid out so the page never waits on t
   permissions, behaviour), `cuts` (the spans of a message folded out), `remove` (a failed turn's message), `reset`,
   `erase`, `begin`, `resume` and `prune` (a step or the reply of a logged turn pruned out of the session or returned);
   events `chat` (a session's state), `step` (a step a running turn appended), `wire` (entries the wire log of a
-  subscribed session appended) and `services` (the model ranking, or the first setup's step, changed).
+  subscribed session appended) and `services` (the current routes and setup progress when the first setup's step changes).
   A command names its session by `session`, its address, or by `uid`, the item whose live session it is (`begin` and
   `resume` by `uid` alone, `resume` naming the filed one as `session`), a turn by `turn`, a message of the log or the
   queue by `index`; `send` carries `text` and the setup keys, `stop` `send`, `release` `answer`, `cuts` `cuts`, `prune`

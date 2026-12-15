@@ -1,7 +1,0 @@
----
-parents: [ORCHESTRATOR-PRUNE]
-test: 759437bf9a26f13a899dc2efe0804d2e37071bc32429a6905ee3f743b6792a1b
-review: 13f104b0fb30294b64bb43e025728a451443e385fb4203ddd3df2e908707acd0
----
-Late verdict
-of the prune agent, arriving after the next message, counts as one on a turn ahead of the tail.

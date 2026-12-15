@@ -1,6 +1,7 @@
 ---
 parents: [SYNTHETIC]
 order: 35
+sources: [src/ai_scratcher/prompt_templates/tool.md, src/ai_scratcher/prompt_templates/skill.md, src/ai_scratcher/prompt_templates/subagent.md]
 test: c91d76a7232e38b88d85d08f060aebc22a1d4d652f672b30958c77ad34074b51
 review: 54b4f680fe76a3958895ac4d7e2b674b387ec6140a87eb4ef033e8cfc6cc5d0f
 ---

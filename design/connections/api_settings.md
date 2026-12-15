@@ -45,6 +45,7 @@ variables the entries name.
 | `default_model` | the model a chat without a setup of its own starts with | the first model |
 | `default_effort` | its effort, kept only when that model lists it | `medium` where the model lists it, else none |
 | `structured` | whether the answer schema goes as `response_format` | `true` |
+| `tools` | whether the library's calls go as the `tools` of a request, the carrier tried first; `false` starts every request in the schema forms | `true` |
 | `timeout` | seconds a request may wait for the next bytes of the answer, a model load included | 600 |
 | `max_tokens` | the output budget of a turn, reasoning included; an answer cut at it fails the turn instead of showing half its calls | 32000 |
 | `ca` | PEM file, or list of them, trusted besides the system's certificates; relative to the project root | the system's certificates only |

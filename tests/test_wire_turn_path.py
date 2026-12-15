@@ -31,7 +31,7 @@ def test_a_turn_runs_in_the_wire_log_from_its_message_through_its_decisions_disp
     app.write_settings("orchestrator", {"rounds": 1})  # the second round is the closing one: a decision of the Orchestrator
     app.connectors = {"echo": Scripted(calls({"tool": "query", "uid": "@"}), {"kind": "text", "text": "closed"})}
     key, outcome = turn_of(app, "LEAF-001", "Look at yourself.")
-    entries = [entry for entry in path_of(app, "LEAF-001") if not (entry["kind"] == "decision" and {"match", "ranking"} & set(app.wire.payload(entry)))]
+    entries = [entry for entry in path_of(app, "LEAF-001") if not (entry["kind"] == "decision" and "match" in app.wire.payload(entry))]
     assert [entry["kind"] for entry in entries] == ["message", "dispatch", "answer", "decision", "dispatch", "answer", "reply"]
     assert {entry["turn"] for entry in entries} == {key}
     assert [entry["n"] for entry in entries] == sorted(entry["n"] for entry in entries)

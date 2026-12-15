@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  Open Trader
+  AI Assassin
   Copyright (c) 2026 l2xl (l2xl/at/proton.me)
   Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
@@ -210,6 +210,7 @@ body.tree-folded #tree-edge { display: none; }
 .sub { position: relative; margin: 0.5rem 0 0.9rem 1.1rem; padding: 0.3rem 0 0.5rem 1.5rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .sub > .tools { position: absolute; left: 0; top: 0.3rem; }
 .sub-body { max-height: 70vh; overflow: auto; }
+.sub-body > img, .sub-body > audio { display: block; max-width: 100%; }
 .sub-foot { display: flex; justify-content: flex-end; margin: 0.3rem 0 -1.05rem; }
 .sub-foot .pill { color: var(--dim); }
 .chat-log { display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 0.5rem; }
@@ -1487,7 +1488,8 @@ function decorateFileView(el, f) {
   if (editing && f.text != null) renderEditor(body, f.path, "file", !f.writable, "only markdown files are edited here");
   else {
     body.dataset.mode = "view";
-    setHtml(body, f.error ? `<div class="block-problems">${esc(f.error)}</div>` : f.text == null ? '<div class="note">loading…</div>'
+    setHtml(body, f.error ? `<div class="block-problems">${esc(f.error)}</div>` : f.media_type ? fileMediaHtml(f)
+      : f.text == null ? '<div class="note">loading…</div>'
       : f.path.endsWith(".md") ? `<div class="block-text md">${md(currentText(f.path, "file"), dirname(f.path))}</div>`
       : `<div class="block-text md"><pre class="file-text"><code>${esc(currentText(f.path, "file"))}</code></pre></div>`);
   }
@@ -1890,9 +1892,11 @@ function stepHtml(step, key) {
 }
 // The blocks of a turn in the log: the AI's messages said on the way are replies of their own -- carrying the extraction marks, out of
 // the exchange's folds -- every other step a line of the harness, all in the order they happened.
-function turnHtml(steps, key, reply, index, chat = null) {
+function turnHtml(steps, key, reply, index, chat = null, media = []) {
   const held = chat?.held?.recommendation;
-  return blocksOf(steps, reply).map(([step, at]) => step.kind === "call"
+  return blocksOf(steps, reply).map(([step, at]) => step.kind === "media"
+    ? mediaHtml((step.parts || []).filter(part => !media.some(ref => ref.digest === part.digest)))
+    : step.kind === "call"
     ? callHtml(step, `${key}/${at}`, pruneMark(index, at, steps[parseInt(at)]),
       held && step.state === "running" && step.batch === held.step ? recommendationHtml(chat, true) : "")
     : step.kind === "user"
@@ -2031,7 +2035,7 @@ function decorateChat(el, h) {
   const at = `${chatKey(chat)}:`;
   renderingChat = chatKey(chat);
   setHtml(box.querySelector(".chat-log"), chat.log.map((m, i) => m.role === "link" ? linkLineHtml(m, i) : m.role === "user" ? messageHtml(m, i, running, i === chat.log.length - 1)
-    : turnHtml(m.steps, at + i, m.text, i) + (m.role === "ai" && !m.text.trim() && !m.media?.length ? "" : messageHtml(m, i, running, i === chat.log.length - 1))
+    : turnHtml(m.steps, at + i, m.text, i, null, m.media || []) + (m.role === "ai" && !m.text.trim() && !m.media?.length ? "" : messageHtml(m, i, running, i === chat.log.length - 1))
       + activityHtml(m.steps, at + i)).join("")  // a turn that ended on its calls says nothing more: its blocks are the answer
     + liveHtml(chat, running) + sendingHtml(h));
   setHtml(box.querySelector(".reply-media"), chipsHtml(chat, key));
@@ -2751,6 +2755,11 @@ function startEditing(path = state.path) {
 // A file is read and saved under the item whose block holds its view -- one opened from inside another file view under that view's item --,
 // so a file the item neither links nor lists is refused, its view saying so; its document subscription brings every change of it on disk.
 const fileUid = (f) => (f ? f.anchor.split("#")[0].split("/").at(-1) : "");
+function fileMediaHtml(f) {
+  const src = esc(`/api/syngate/file-media?${new URLSearchParams({ uid: f.servedUid, path: f.path, token: TOKEN, rev: f.sha })}`), name = esc(f.path);
+  return f.media_type.startsWith("image/") ? `<img src="${src}" alt="${name}">`
+    : `<audio controls preload="metadata" src="${src}" aria-label="${name}"></audio>`;
+}
 async function sha256(text) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -2761,7 +2770,7 @@ async function readFile(f) {
   let version = null;
   try {
     const { version: at, uid: _, ...served } = await rest(`/api/syngate/file?uid=${encodeURIComponent(uid)}&path=${encodeURIComponent(f.path)}`);
-    Object.assign(f, served, { error: null });
+    Object.assign(f, { media_type: null }, served, { servedUid: uid, error: null });
     version = at;
   } catch (err) { f.error = err.message; }
   if (state.files.get(f.path) === f) followFile(f, uid, version);
@@ -2774,7 +2783,7 @@ function followFile(f, uid, version) {
   f.sub = syngate.subscribe({ uid, path: f.path }, (event) => {
     if (state.files.get(f.path) !== f) return;
     if (event.sha == null) f.error = event.error || `no file ${f.path}`;
-    else Object.assign(f, { text: event.text, sha: event.sha, writable: event.writable, error: null });
+    else Object.assign(f, { text: event.text, media_type: event.media_type, sha: event.sha, writable: event.writable, servedUid: uid, error: null });
     renderDoc();
   }, version);
 }
@@ -3247,9 +3256,9 @@ function wireLabel(e, payload = e.payload) {
     case "dispatch": return (origin.startsWith("agent ") ? `round of the agent ${role(origin)} handed to ${role(target)}` : `round handed to ${role(target)}`)
       + (obj.model ? ` — ${[obj.model, obj.effort].filter(Boolean).join(" · ")}` : "");
     case "request": return target.startsWith("cli ") ? `${role(target)} CLI started` : origin.startsWith("service ") ? `model service call — ${role(origin)}`
-      : origin.startsWith("agent ") ? `verdict agent call — ${role(origin)}` : /^[A-Z]+ \S+:\/\//.test(target) ? `HTTP request — ${target.split(" ")[0]} ${wireHost(target)}` : `request — ${target}`;
+      : origin.startsWith("agent ") ? `agent call — ${role(origin)}` : /^[A-Z]+ \S+:\/\//.test(target) ? `HTTP request — ${target.split(" ")[0]} ${wireHost(target)}` : `request — ${target}`;
     case "chunk": return `streamed output — ${Array.isArray(p) ? plural(p.length, "event") : wireIsBlob(payload) ? wireBytes(payload.size ?? 0) : "events"}`;
-    case "response": return target.startsWith("service ") ? `model service answered — ${role(target)}` : target.startsWith("agent ") ? `verdict agent answered — ${role(target)}`
+    case "response": return target.startsWith("service ") ? `model service answered — ${role(target)}` : target.startsWith("agent ") ? `agent answered — ${role(target)}`
       : obj.exit != null || obj.returncode != null ? `process exited — ${obj.exit ?? obj.returncode}` : obj.status != null ? `call ended — HTTP ${obj.status}` : "call ended";
     case "answer": return "answer returned to the orchestrator";
     case "failure": return `failure — ${e.stage ?? origin}`;
@@ -3429,7 +3438,7 @@ function unfoldWireStep(step) {
 
 // One entry joins the dialog of the chat view at its end, as the piece it stands for: the message that began the turn, a round handed to the
 // AI -- the seed context folded to a line, shown again only where it changed in the turn, and the text of the round as a message of the
-// harness --, the AI's answer assembled from the chunks of its stream, the calls of the model services and the verdict agents as dim step
+// harness --, the AI's answer assembled from the chunks of its stream, model service and agent calls as dim step
 // lines, a failure as an error and the reply that closed the turn. A piece built from a blob reads it when it is first shown.
 function chatWire(run, e, log) {
   const chat = run.chat ??= { turn: undefined, per: { seed: null }, streams: new Map(), round: null, watch: wireWatcher(run) };
@@ -4155,7 +4164,7 @@ $("bottom-tabs").addEventListener("click", (event) => {
 $("bottom-hide").addEventListener("click", () => setBottomFolded(!document.body.classList.contains("bottom-folded")));
 doc.addEventListener("dblclick", (event) => {
   const view = event.target.closest(".file-view");
-  if (view && !event.target.closest("[data-act], a")) startEditing(view.dataset.path);
+  if (view && !state.files.get(view.dataset.file)?.media_type && !event.target.closest("[data-act], a")) startEditing(view.dataset.path);
 });
 
 $("counts").addEventListener("click", (event) => {

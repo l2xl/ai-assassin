@@ -10,14 +10,13 @@ AI Assassin is the synergy of four parts:
 - **Syngate** (`syngatelib`, the `syngate` CLI, `render_syngate_report`, `check_self_approval`,
   [design/syngate/syngate.md](design/syngate/syngate.md)) — the subsystem managing the project's DAG, its test coverage and
   review status as a gate: open while everything passes, closed by anything failed.
-- **Synthetic** (`synthetic`, [design/synthetic/synthetic.md](design/synthetic/synthetic.md)) — the AI harness core: the prompt
-  library under `src/ai_scratcher/prompts/` — whose default skill
-  [syngate.md](src/ai_scratcher/prompts/syngate.md) is the one statement of the rules the items
-  follow — the seed context, the AI connections and the tool call protocol. Its tools are
-  executed by the harness alone, the same for every connection. Every session it runs is a subagent
-  ([design/synthetic/subagents.md](design/synthetic/subagents.md)). Designed on top of it and not yet implemented in full: the orchestrator
-  choosing a turn's agent, context, setup and what stays in the session
-  ([design/orchestrator/orchestrator.md](design/orchestrator/orchestrator.md)).
+- **[Synthetic](design/synthetic/synthetic.md)** (`synthetic`) runs agents and executes tool calls
+  across AI connections. Its prompt library includes the [DAG rules](src/ai_scratcher/prompts/syngate.md).
+  Context-bound agents start with an item's DAG view. Off-context agents such as `commit` and
+  `test` start with a task prompt. Either can be a [subagent](design/synthetic/subagents.md)
+  when another chat delegates work. The [orchestrator](design/orchestrator/orchestrator.md)
+  selects the agent, context and setup for each turn and decides what stays in the session.
+  Only the harness can call its private agents for routing and security checks.
 - **Local models** (`local_models`, the `assassin-models` command,
   [design/local_models/local_models.md](design/local_models/local_models.md)) — presets of model servers for the user's own machines,
   each a docker compose project.

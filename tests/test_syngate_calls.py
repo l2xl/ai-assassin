@@ -11,6 +11,7 @@ call alone -- not by replaying every call through all three surfaces.
 """
 
 import argparse
+import json
 import sys
 
 import pytest
@@ -293,14 +294,40 @@ def test_query_reads_an_item_with_its_children_in_sibling_order_and_its_kind(cli
 
 
 @pytest.mark.syngate("SYNGATE-API-CONTEXT")
-def test_context_reads_the_seed_an_exchange_anchored_at_the_item_is_formed_from(cli, capsys):
+def test_context_reads_the_seed_with_every_selected_items_query_fields(cli, capsys, syngate_tree):
     run, syngate_dir = cli
+    _, make_item = syngate_tree
+    make_item(syngate_dir, "LEAF-002", "Résumé\n\nIt shall follow.\n", parents=("BRANCH",), tests={"api": None, "page": None})
+    (syngate_dir.parent / "leaf.py").write_text("LEAF = 2\n")
+    assert run("edit", "LEAF-002", "--source", "leaf.py", "--run", "pytest {names}", "--report", "junit", "--env", "MODE=test") == 0
+    capsys.readouterr()
     items, _ = syngatelib.load_tree(syngate_dir)
-    seed = synthetic.seed_context(items, "LEAF-001")
-    assert seed.startswith(synthetic.PROMPTS[synthetic.DEFAULT_PROMPT]) and seed.endswith("\n@ROOT\nRoot branch\n\n@LEAF-001 (active item)\nIt shall leaf.\n")
-    assert synthetic.apply_call(items, "ROOT", {"tool": "context", "uid": "LEAF-001"}) == f"- context of LEAF-001:\n{seed}"
+    call = {"tool": "context", "uid": "BRANCH"}
+    views = {}
+    for uid in ("ROOT", "BRANCH", "LEAF-002"):
+        query = synthetic.apply_call(items, "ROOT", {"tool": "query", "uid": uid})
+        views[uid] = json.loads(query.removeprefix(f"- {uid}: "))
+    assert views["ROOT"]["children"] == ["BRANCH", "LEAF-001"]  # includes the child outside the selection
+    assert views["LEAF-002"]["tests"] == ["api", "page"]
+    assert views["LEAF-002"]["setup"] == {"run": "pytest {names}", "report": "junit", "env": {"MODE": "test"}}
+
+    seed = synthetic.seed_context(items, "BRANCH")
+    prefix = synthetic.PROMPTS[synthetic.DEFAULT_PROMPT] + "\n# Tree features\ntest: enabled\n"
+    source = "\n# Source leaf.py\n````\nLEAF = 2\n````\n"
+    assert seed.startswith(prefix) and seed.endswith(source)
+    sections = seed.removeprefix(prefix).removesuffix(source)
+    for uid, view in views.items():
+        label = " (active item)" if uid == "BRANCH" else ""
+        assert sections.startswith(f"\n@{uid}{label}\nItem metadata: ")
+        metadata, rest = sections.removeprefix(f"\n@{uid}{label}\nItem metadata: ").split("\n\n", 1)
+        assert {"uid": uid, "description": view["description"], **json.loads(metadata)} == view
+        assert rest.startswith(view["description"])
+        sections = rest.removeprefix(view["description"])
+    assert sections == ""
+    assert synthetic.apply_call(items, "ROOT", call) == f"- context of BRANCH:\n{seed}"
+    measured = synthetic.apply_call(items, "ROOT", call, measure=lambda *_: {"leaf.py": "leaf.py (1 lines)"})
+    assert measured == f"- context of BRANCH:\n{seed.removesuffix(source)}" + synthetic.HELD_BACK.format(reference="leaf.py (1 lines)")
     with pytest.raises(syngatelib.unknown_uid):
         synthetic.seed_context(items, "LEAF-009")
-    capsys.readouterr()
-    assert run("context", "LEAF-001") == 0 and capsys.readouterr().out == seed
+    assert run("context", "BRANCH") == 0 and capsys.readouterr().out == seed
     assert run("context", "LEAF-009") == 1

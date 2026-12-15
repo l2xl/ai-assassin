@@ -7,4 +7,4 @@ test: {parse: d392ed46e456599a0506957b1fed4e14219941ceaf37719e0f44c11fcfd054db, 
 review: 29516aa1df940a7e19c321f9577972a703769b43f47396d9adfd85c5f8379be9
 ---
 Failure entry
-is made for every failure of a recorded exchange — a refused or unreachable call, a malformed or refused answer, a model service call failing on a locator, a verdict agent whose answer cannot be read, a turn failing at a phase or interrupted by the server — holding the stage that raised it and its message; one that surfaces after its turn ended, such as a late prune verdict, joins the entries of that turn all the same.
+records the stage and message of every failed exchange, including refused or unreachable calls, invalid answers, failed service locators, unreadable orchestrator agent responses and interrupted or failed turns. A late failure keeps its original turn address.

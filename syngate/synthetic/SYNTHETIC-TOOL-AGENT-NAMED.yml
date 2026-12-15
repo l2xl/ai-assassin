@@ -5,4 +5,4 @@ test: e8859afc4a88fe708a51997c62193c259887b456897b0432c96453f1abe1dfd6
 review: 8db739a425cb5e8760bcfb242e12afedbdfe4304a3f293751855ca83352ead18
 ---
 Named agent call
-runs the agent of the prompt library it names instead of an item as an off-context session of its own, the report coming back the same way.
+starts a listed off-context agent in a new chat with the full request in `prompt` and returns its report. The harness refuses delegation to orchestrator agents.

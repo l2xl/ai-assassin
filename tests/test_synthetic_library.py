@@ -66,7 +66,7 @@ def test_a_connection_declares_text_or_native_library_delivery_and_a_native_one_
     items, _ = syngatelib.load_tree(syngate_dir)
     library = native_library()
     asked = lambda connection, **kwargs: synthetic.query({"c": connection}, items, "ROOT", "Go.", "c", "model-a", "low", **kwargs)[0]
-    tail = "\n# Tree features\ntest: enabled\n\n@ROOT (active item)\nRoot.\n|Go.|model-a|low||None"
+    tail = synthetic.seed_context(items, "ROOT", head="") + "|Go.|model-a|low||None"
     assert asked(EchoConnection(), library=library) == synthetic.default_prompt(library) + tail
     assert asked(EchoConnection()) == synthetic.PROMPTS[synthetic.DEFAULT_PROMPT] + tail
     assert asked(NativeEcho(), library=library) == synthetic.native_prompt(library) + tail + "|['answers', 'stamp', 'zeta']"
@@ -84,9 +84,10 @@ def test_the_claude_connector_takes_the_library_natively_so_its_seed_prompt_hold
     stub.write_text(STUB_NATIVE)
     connectors = {"claude_code": synthetic.claude_code_connector(cli=(sys.executable, str(stub)), cwd=tmp_path)}
     ask = lambda **kwargs: json.loads(synthetic.query(connectors, items, "ROOT", "Go.", "claude_code", "sonnet", "low", **kwargs)[0])
-    assert ask(library=native_library())["seed"] == "# Answers\nAnswer in the text kind unless a tool applies.\n\n# Tree features\ntest: enabled\n\n@ROOT (active item)\nRoot.\n"
+    tail = synthetic.seed_context(items, "ROOT", head="")
+    assert ask(library=native_library())["seed"] == "# Answers\nAnswer in the text kind unless a tool applies.\n" + tail
     seed = ask()["seed"]
-    assert seed == synthetic.native_prompt(synthetic.LIBRARY) + "\n# Tree features\ntest: enabled\n\n@ROOT (active item)\nRoot.\n"
+    assert seed == synthetic.native_prompt(synthetic.LIBRARY) + tail
     assert "Skills on request" not in seed and not [entry for entry in synthetic.LIBRARY.values() if entry.kind == "tool" and entry.text in seed]
     assert all((entry.text in seed) == (entry.delivery != "text") for entry in synthetic.LIBRARY.values() if entry.kind == "skill" and entry.default)
 
@@ -117,7 +118,8 @@ def test_the_answer_schema_is_built_from_the_call_definitions_of_the_library_too
     schema = json.loads(argv[argv.index("--json-schema") + 1])
     assert schema == synthetic.answer_schema(library, text=False) and schema["description"] == STAMP_TEXT
     assert schema["properties"]["calls"]["items"]["anyOf"] == [
-        {"type": "object", "properties": {"tool": {"const": "stamp"}, "serial": {"type": "string"}, "urgent": {"type": "boolean"}},
+        {"type": "object", "description": "Stamp a serial",
+         "properties": {"tool": {"const": "stamp"}, "serial": {"type": "string"}, "urgent": {"type": "boolean"}},
          "required": ["tool", "serial"], "additionalProperties": False}]
     assert STAMP_TEXT not in echoed["seed"] and synthetic.library_calls(library) == {"stamp": ("serial",)}
     bare = synthetic.answer_schema({"answers": library["answers"]})
@@ -132,6 +134,140 @@ def test_the_answer_schema_is_built_from_the_call_definitions_of_the_library_too
         synthetic.parse_reply({"kind": "calls", "calls": [{"tool": "stamp"}]}, known)
     with pytest.raises(syngatelib.tree_error, match="not a call of the tree"):
         synthetic.apply_call({}, "ROOT", {"tool": "stamp", "serial": "A1"})
+
+
+@pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "schema")
+def test_native_schema_describes_the_offered_calls_skills_and_callable_agents(tmp_path):
+    library = synthetic.load_prompts()
+    library.pop("commit")
+    library["helper"] = synthetic.prompt("helper", "agent", "Explain a test", False, "Private agent instructions.\n")
+    argv = native_echo(tmp_path, library)["argv"]
+    schema = json.loads(argv[argv.index("--json-schema") + 1])
+    calls = {shape["properties"]["tool"]["const"]: shape for shape in schema["properties"]["calls"]["items"]["anyOf"]}
+    assert calls["read"]["description"] == library["files"].calls["read"]["description"]
+    for field, description in library["files"].calls["read"]["describe"].items():
+        assert calls["read"]["properties"][field]["description"] == description
+    agent = calls["agent"]["properties"]["name"]
+    assert set(agent["enum"]) == {"test", "helper"} and "helper: Explain a test" in agent["description"]
+    assert library["helper"].text not in schema["description"]
+    skill = calls["skill"]["properties"]["name"]
+    assert "test_setup" in skill["enum"] and library["test_setup"].description in skill["description"]
+    assert "syngate" not in skill["enum"] and "synthetic:test_setup" in json.dumps(skill)
+
+
+@pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "aliases")
+def test_native_skill_names_are_scoped_to_the_offered_plugin(tmp_path):
+    from test_synthetic import _announced, _said, _streaming, _use
+
+    library = synthetic.load_prompts()
+    names = synthetic.answer_schema(library, text=False)["properties"]["calls"]["items"]["anyOf"]
+    skill = next(shape for shape in names if shape["properties"]["tool"]["const"] == "skill")
+    for name in ("test_setup", "synthetic:test_setup"):
+        assert synthetic.field_error({"tool": "skill", "name": name}, skill, "skill") is None
+    for name in ("foreign:test_setup", "synthetic:syngate", "synthetic:missing"):
+        assert synthetic.field_error({"tool": "skill", "name": name}, skill, "skill")
+    assert "synthetic:test_setup" not in json.dumps(synthetic.function_tools(library))
+    assert "synthetic:test_setup" not in json.dumps(synthetic.answer_schema(library))
+    with pytest.raises(syngatelib.tree_error, match="unknown skill"):
+        synthetic.apply_call({}, "ROOT", {"tool": "skill", "name": "synthetic:test_setup"}, library=library)
+
+    calls = [{"tool": "skill", "name": "synthetic:test_setup"}, {"tool": "test", "uid": "ROOT", "name": "synthetic:test_setup"}]
+    events = [_said(_use("answer", synthetic.ANSWER_TOOL, kind="calls", calls=calls))]
+    connector = _streaming(tmp_path, events)
+    for offered in (library, {name: entry for name, entry in library.items() if name != "test_setup"}):
+        _, _, announced = _announced(connector, "Start.", library=offered)
+        expected = [{"tool": "skill", "name": "test_setup"}, calls[1]] if "test_setup" in offered else calls
+        assert [step["calls"] for step in announced if step["kind"] == "answer"] == [expected]
+
+
+@pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "availability")
+def test_native_schema_omits_unavailable_skills_and_keeps_item_delegation_without_named_agents(tmp_path):
+    library = synthetic.load_prompts()
+    library = {name: entry for name, entry in library.items() if entry.kind != "agent" or synthetic.is_verdict(entry)}
+    library["test_setup"] = library["test_setup"]._replace(delivery="text")
+    echoed = native_echo(tmp_path, library)
+    argv = echoed["argv"]
+    assert "--plugin-dir" not in argv and "Skill" not in argv[argv.index("--tools") + 1].split(",")
+    schema = json.loads(argv[argv.index("--json-schema") + 1])
+    calls = {shape["properties"]["tool"]["const"]: shape for shape in schema["properties"]["calls"]["items"]["anyOf"]}
+    assert "skill" not in calls and library["skill"].text not in schema["description"]
+    assert "name" not in calls["agent"]["properties"] and {"uid", "session"} <= calls["agent"]["properties"].keys()
+    library["brief"] = synthetic.prompt("brief", "skill", "A native skill", False, "Be brief.\n", delivery="native")
+    echoed = native_echo(tmp_path, library)
+    argv = echoed["argv"]
+    schema = json.loads(argv[argv.index("--json-schema") + 1])
+    skill = next(shape for shape in schema["properties"]["calls"]["items"]["anyOf"] if shape["properties"]["tool"]["const"] == "skill")
+    assert set(skill["properties"]["name"]["enum"]) == {"brief", "synthetic:brief"}
+    assert set(echoed["plugin"]) == {".claude-plugin/plugin.json", "skills/brief/SKILL.md"}
+
+
+@pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "batch")
+def test_native_batch_rejects_hidden_skill_before_running_any_call(tmp_path, syngate_tree):
+    folder, make_item = syngate_tree
+    make_item(folder, "ROOT", "Original.\n")
+    app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=folder)
+    app.library = {**synthetic.read_library(app.library),
+                   "hidden": synthetic.prompt("hidden", "skill", "Text only", False, "Hidden instructions.\n", delivery="text")}
+    stub = '''
+import json, sys
+message = json.loads(sys.stdin.readline())["message"]["content"]
+calls = [{"tool": "edit", "uid": "ROOT", "description": "Changed."}, {"tool": "skill", "name": message}]
+answer = {"kind": "text"} if "--resume" in sys.argv else {"kind": "calls", "calls": calls}
+print(json.dumps({"type": "result", "session_id": "parent", "structured_output": answer, "result": message}))
+'''
+    app.connectors = {"claude_code": synthetic.claude_code_connector(cli=(sys.executable, "-c", stub), cwd=tmp_path)}
+    for name in ("hidden", "synthetic:hidden", "syngate", "foreign:test_setup"):
+        result = app.chat({"uid": "ROOT", "text": name, "connector": "claude_code", "model": "haiku", "modes": ["tree"]})
+        assert "No calls ran" in result["reply"] and "skill" in result["reply"]
+        assert "Hidden instructions." not in result["reply"]
+        assert syngatelib.load_tree(folder)[0]["ROOT"].description == "Original.\n"
+
+
+STUB_EXCHANGE = r'''
+import json, sys
+argv = sys.argv[1:]
+option = lambda name: argv[argv.index(name) + 1] if name in argv else None
+prompt = json.loads(sys.stdin.readline())["message"]["content"]
+child = "--system-prompt-file" in argv
+session = "child" if child else "parent"
+schema = json.loads(option("--json-schema"))
+tools = [shape["properties"]["tool"]["const"] for shape in schema["properties"]["calls"]["items"]["anyOf"]]
+with open("rounds.jsonl", "a") as log:
+    print(json.dumps({"resume": option("--resume"), "tools": option("--tools"), "plugin": bool(option("--plugin-dir")),
+                      "calls": tools, "prompt": prompt}), file=log)
+if child:
+    calls = [{"tool": "query", "uid": "ROOT"}] if prompt == "Inspect ROOT." else []
+elif prompt == "Start.":
+    calls = [{"tool": "skill", "name": "synthetic:test_setup"}]
+elif "# Test setup" in prompt:
+    calls = [{"tool": "agent", "name": "test", "prompt": "Inspect ROOT."}]
+else:
+    calls = []
+print(json.dumps({"type": "result", "session_id": session, "result": "Inspected." if child else "Finished.",
+                  "structured_output": {"kind": "calls" if calls else "text", "calls": calls}}))
+'''
+
+
+@pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "sessions")
+def test_native_skill_result_and_named_agent_rounds_resume_their_own_sessions(tmp_path, syngate_tree):
+    from conftest import ranked
+
+    folder, make_item = syngate_tree
+    make_item(folder, "ROOT", "A private query result.\n")
+    app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=folder)
+    app.connectors = {"claude_code": synthetic.claude_code_connector(cli=(sys.executable, "-c", STUB_EXCHANGE), cwd=tmp_path)}
+    ranked(app, {"test": {"connection": "claude_code", "model": "haiku"}})
+    result = app.chat({"uid": "ROOT", "text": "Start.", "connector": "claude_code", "model": "sonnet", "modes": ["tree"]})
+    rounds = synthetic.read_jsonl(tmp_path / "rounds.jsonl")
+    assert synthetic.SKILLS["test_setup"].text in rounds[1]["prompt"]
+    assert [row["resume"] for row in rounds] == [None, "parent", None, "child", "parent"]
+    for row in rounds[2:4]:
+        assert row["tools"] == "" and not row["plugin"]
+        assert set(row["calls"]) == set(synthetic.agent_calls(app.library["test"], app.library))
+    for row in (rounds[0], rounds[1], rounds[4]):
+        assert row["plugin"] and "Skill" in row["tools"].split(",") and "agent" in row["calls"]
+    assert "A private query result." in rounds[3]["prompt"] and "A private query result." not in rounds[4]["prompt"]
+    assert "- agent test (session test/1): Inspected." in rounds[4]["prompt"] and result["reply"] == "Finished."
 
 
 @pytest.mark.syngate("CLAUDE_CODE-LIVE-CHECKS")

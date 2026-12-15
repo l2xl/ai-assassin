@@ -6,4 +6,4 @@ test: d695dd38cc8a09c333e9b87492fcd09e949fefd79e4cb0c8a0172b297b54909a
 review: 8f304f0a2e70e25d5922adab533dffd88312520234d217370366071439d95313
 ---
 Setup edit
-is `syngate edit` with `--run`, `--files`, `--report` and `--env K=V`, `--no-setup` removing it, and the `setup` field of the tree call `edit`: both write the item's setup, its bindings moving under `stamp`.
+is `syngate edit` with `--run`, `--files`, `--report` and `--env K=V`, `--no-setup` removing it, and the `setup` field of the tree call `edit`, whose `env` is a JSON object of NAME=value pairs written as a string and stored as a mapping: both write the item's setup, its bindings moving under `stamp`.

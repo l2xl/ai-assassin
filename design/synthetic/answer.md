@@ -22,8 +22,8 @@ them, a connection only carries them.
   it.
 
 A malformed answer — invalid JSON, a call block cut off before its closing fence, an unknown tool,
-a missing field, calls written as native tool-use markup with no call block, a text answer carrying
-no text — is refused to the
+a missing field, calls written as native tool-use markup with no call block, a reply carrying
+neither text nor valid media from that dispatch — is refused to the
 model itself as its next prompt, naming what is wrong, within the rounds of the turn; nothing of it
 is applied. Before executing the first call, the harness checks every call against the tool definitions offered for that round, including an off-context agent’s tool selection. An undeclared field or a value of the wrong shape refuses the whole batch. Once execution starts, a permission or project-state refusal stops the batch but leaves earlier results in place. A bare tool object or array, a broken answer object, and standalone native markup
 (including DSML) are format mistakes, not alternate ways to run a call. The model must send a
@@ -38,7 +38,8 @@ Every connection carries the same answer its own way:
 | connection | the answer arrives as | its messages are |
 |---|---|---|
 | Claude Code | its kind and its calls as the input of the CLI's answer tool, `StructuredOutput`, which the CLI makes of `--json-schema` and requires once per round, and its text as what the model wrote ahead of that call — the schema handed to the CLI has no field for text | the text the model wrote ahead of a calls answer or of a tool call of the CLI's own |
-| API connection | the completion's content: the JSON object `response_format` shapes, else a plain content whose calls sit in a fenced ```` ```syngate ```` block, the prose around it — leaked tool-use markup taken out — being the text beside them (`synthetic.split_reply`) | the text beside a calls answer |
+| API connection, functions | the function calls of the completion, each its `tool` and arguments, in order; the content beside them is the text said on the way | the content beside the function calls |
+| API connection, schema | the completion's content: the JSON object `response_format` shapes, else a plain content whose calls sit in a fenced ```` ```syngate ```` block, the prose around it — leaked tool-use markup taken out — being the text beside them (`synthetic.split_reply`) | the text beside a calls answer |
 
 The answer tool is the carrier, not a tool of the library: no item defines it as one and its call
 is no step of the turn.

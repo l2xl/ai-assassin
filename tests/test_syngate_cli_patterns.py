@@ -147,7 +147,8 @@ def test_pytest_skip_supersedes_coverage_and_fails_the_cli(monkeypatch, syngate_
     make_item(syngate_dir, "PAT-001", "x shall y\n", parents=("PAT",), tests={"check": None})
     tests = root / "tests"
     tests.mkdir()
-    (tests / "conftest.py").write_bytes(Path(__file__).with_name("conftest.py").read_bytes())
+    for name in ("conftest.py", "ui_browser.py"):
+        (tests / name).write_bytes(Path(__file__).with_name(name).read_bytes())
     (tests / "test_pat.py").write_text('''import os
 import pytest
 

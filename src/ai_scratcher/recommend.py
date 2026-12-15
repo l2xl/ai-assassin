@@ -11,7 +11,7 @@ APPLIED, ASKED = "applied", "asked"
 BEHAVIOURS = ("ask", "auto_lower", "auto")
 DEFAULT_BEHAVIOUR = "auto_lower"
 ONCE_REFUSED = "setup refused: this message already changed the chat's model — a message changes it at most once"
-OFF_CONTEXT_REFUSED = "an off-context agent recommends nothing: its setup is the route the settings give it"
+OFF_CONTEXT_REFUSED = "an off-context agent cannot change the setup selected at launch"
 SAME_REFUSED = "the setup call names the model this chat runs on — name another model of the listing, or go on"
 UNHELD = " — asked, but no turn holds it here: go on on the model you have"
 SOLE_REFUSED = "the setup call is the sole call of its answer — send it alone, the other calls would run on the model being left"
@@ -136,7 +136,22 @@ def delegating_recommendation(own, named, reason="the subagent's task"):
     return model_recommendation(named["connection"], named["model"], reason, named.get("effort"))
 
 
+def media_recommendation(listing, own, call, mime):
+    """The model change for a child generating `mime`, never a substitute for an absent pair or an undeclared output."""
+    entry = listed(listing, call.get("connection"), call.get("model"))
+    if not entry:
+        raise recommend_error("media generation requires an explicit connection and model from the models listing")
+    outputs = (entry.get("media") or {}).get("output") or ()
+    if not any(str(value).strip().lower() in (mime, mime.split('/', 1)[0] + '/*') for value in outputs):
+        raise recommend_error(f"{entry['connection']}/{entry['model']} does not declare {mime} output")
+    reason = f"generate {mime} in a subagent on {entry['connection']}" + (f": {call['reason']}" if call.get('reason') else "")
+    rec = delegating_recommendation(own, call, reason)
+    return {**rec, 'media': mime} if rec else None
+
+
 def delegated_start(own, behaviour, recommendation=None, accepted=False):
     """The setup and behaviour a delegated turn starts on: the delegating turn's own, or the model of the `recommendation` once it was `accepted`."""
+    if recommendation and recommendation.get('media') and not accepted:
+        return None  # generation cannot fall back to a different model
     start = recommendation if accepted and recommendation else own
     return {"connection": start["connection"], "model": start["model"], "effort": start.get("effort"), "behaviour": behaviour}

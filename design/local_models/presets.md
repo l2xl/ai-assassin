@@ -27,8 +27,8 @@ Besides what compose itself needs, the command reads three things of every servi
 - **its one port**, published on `127.0.0.1` alone — the servers carry no key;
 - **its card**: a service reserving a device is one on the card.
 
-The service's name is its **role**: its connection is `<preset>-<role>`, and the model ranking takes
-it for the orchestrator's role by what its connection serves. A service labelled `ai-assassin.serve:
+The service's name is its **role**: its connection is `<preset>-<role>`. The orchestrator routes
+by what the connection serves. A service labelled `ai-assassin.serve:
 router` is a llama.cpp router serving several models behind its one port: the `models` of
 `x-assassin` list them by the id a request names, each with what it serves, its card memory and
 whether it runs on the card, and they are reached through one connection named after the preset.
@@ -61,7 +61,7 @@ beside the shipped ones, is found as the `syngate` command finds it.
 - **`routes <preset>`** — prints the settings that reach the preset, to be merged into
   `assassin_settings.json`: a connection per model. A connection of a
   model that serves no chat says what it `serves`, which keeps it out of the chats' model menu and
-  tells the model ranking which role it can serve. A connection of a chat model lists the efforts `low`, `medium` and `high` with the reasoning budgets 1024, 2048 and 4096 tokens ([api_models.md](../connections/api_models.md)), the same whether llama.cpp or Strata serves it: both read `reasoning_effort` and `reasoning_budget_tokens` of every request and end a model's thinking at the budget.
+  tells the orchestrator which role it can serve. A connection of a chat model lists the efforts `low`, `medium` and `high` with the reasoning budgets 1024, 2048 and 4096 tokens ([api_models.md](../connections/api_models.md)), the same whether llama.cpp or Strata serves it: both read `reasoning_effort` and `reasoning_budget_tokens` of every request and end a model's thinking at the budget.
 
 ## A preset on another machine
 

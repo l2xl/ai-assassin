@@ -25,8 +25,8 @@ it stands beside the bge pair as its fallback.
 - **The connection is built in.** The `local` connection reaches the router at its port with no
   entry in the settings, as the Claude Code connector needs none: the preset's `x-assassin` block
   describes every model — what it serves, its family, tier and strengths — and the connection
-  offers those the router lists now. While the router does not answer it offers nothing, and the
-  model ranking passes it by. It serves no chat, so the chats' model menu never shows it.
+  offers those the router lists now. While the router does not answer it contributes no routes.
+  It serves no chat, so the chats' model menu never shows it.
 - **Measured** on a GTX 1650: 1.6 GB of card memory for the bge pair; a query embedded in about
   40 ms, about 34 short statements embedded and 32 pairs reranked a second, the card at 98–99 %
   while it works. One CPU core runs at 100 % while the card works — the CUDA driver's thread

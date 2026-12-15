@@ -1,0 +1,7 @@
+---
+parents: [CLAUDE_CODE]
+order: 520
+test: {schema: ~, aliases: ~, availability: ~, batch: ~, sessions: ~, agent: ~}
+---
+Claude Code call choices
+match the library offered to the current session on every round. The schema describes calls and fields, lists only callable agents and eligible skills, and accepts plugin-qualified skill names only when the plugin is present. An unavailable skill invalidates the whole batch before execution.

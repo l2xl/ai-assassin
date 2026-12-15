@@ -8,13 +8,12 @@ import threading
 
 import pytest
 
+import assassin_ui
 import services
 import synthetic
-from ai_scratcher import pruning
 import wirelog
 from test_assassin_ui import app  # noqa: F401 -- the app fixture
 from test_assassin_ui_api import SETUP, Scripted
-from conftest import ranked
 
 
 def turn_of(app, uid, text):
@@ -99,37 +98,35 @@ def test_a_model_service_failing_in_a_turn_is_a_service_failure_naming_the_locat
 
 
 @pytest.mark.syngate("SYNTHETIC-WIRE-ERROR", "verdict")
-def test_a_verdict_agent_that_cannot_be_run_or_read_is_an_agent_failure(tmp_path, app):
-    judge = synthetic.prompt("prune", "agent", "", False, "# Prune\n", schema={"type": "object"})
+def test_unreadable_and_unknown_orchestrator_agents_are_recorded_under_the_served_turn(app):
+    chat = app._numbered(app._chat("LEAF-001"))
+    turn = f"{chat.address}:1"
 
     class Answers:
         def dispatch(self, context, text, **rest):
             return "no json", None
-    with wirelog.bind(app.wire, app._numbered(app._chat("LEAF-001")).address, "LEAF-001/1:1"):
+
+    with wirelog.bind(app.wire, chat.address, turn):
         with pytest.raises(synthetic.protocol_error):
-            synthetic.verdict({"api": Answers()}, judge, "data", "api", "m", library={})
-        with pytest.raises(Exception):
-            app.run_verdict("no-such-agent", "data")
+            synthetic.verdict({"api": Answers()}, synthetic.load_agents()["scan"], "data", "api", "m")
+        with pytest.raises(assassin_ui.ApiError, match="unknown orchestrator agent"):
+            app.run_verdict("no-such-agent", "data", chat)
     unreadable, unknown = failures(app, "LEAF-001")
-    assert unreadable["stage"] == "agent prune" and app.wire.payload(unreadable)["received"] == "no json"
-    assert unknown["stage"] == "agent no-such-agent" and unknown["turn"] == "LEAF-001/1:1"
+    assert unreadable["stage"] == "agent scan" and app.wire.payload(unreadable)["received"] == "no json"
+    assert unknown["stage"] == "agent no-such-agent" and "no-such-agent" in app.wire.payload(unknown)["message"]
+    assert unreadable["turn"] == unknown["turn"] == turn
 
 
 @pytest.mark.syngate("SYNTHETIC-WIRE-ERROR", "late")
-def test_a_pruning_failure_swallowed_after_the_reply_joins_the_entries_of_its_turn(app, monkeypatch):
+def test_a_transcript_span_failure_after_the_reply_keeps_the_original_turn(app):
     class Spanless(Scripted):
         def turn_span(self, session, rounds):
             raise OSError("no transcript")
 
-    def broken(name, data):
-        raise RuntimeError("the judge broke")
-    ranked(app, {pruning.AGENT: {"connection": "echo", "model": "model-a"}})
-    monkeypatch.setattr(app, "_run_verdict", broken)
-    app.connectors = {"echo": Spanless({"kind": "text", "text": "a reply worth judging"})}
-    key, _ = turn_of(app, "LEAF-001", "Say something.")
-    app.chats["LEAF-001"].turn.pruning.join(10)
+    app.connectors = {"echo": Spanless({"kind": "text", "text": "Done."})}
+    key, outcome = turn_of(app, "LEAF-001", "Say something.")
+    assert outcome["reply"] == "Done."
     reply = next(entry for entry in app.wire.entries("LEAF-001/1") if entry["kind"] == "reply")
-    span, judge = failures(app, "LEAF-001")
-    assert (span["stage"], judge["stage"]) == ("orchestrator prune", "agent " + pruning.AGENT)
-    assert "no transcript" in app.wire.payload(span)["message"] and "the judge broke" in app.wire.payload(judge)["message"]
-    assert {span["turn"], judge["turn"]} == {key} and reply["n"] < span["n"] < judge["n"]
+    span, = failures(app, "LEAF-001")
+    assert span["stage"] == "orchestrator prune" and "no transcript" in app.wire.payload(span)["message"]
+    assert span["turn"] == reply["turn"] == key and reply["n"] < span["n"]

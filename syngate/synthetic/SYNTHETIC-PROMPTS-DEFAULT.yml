@@ -4,6 +4,4 @@ test: 76dcea14f42401a364624563e0291fe71e9e986b0ef6df9732dbceec6a917fa8
 review: baf4cfffd109f224a80359b4e72754c922b6fe8f23eebcad91dbfb8b394b887d
 ---
 Default prompt
-heads every seed context, composed from the library and deliberately not a `CLAUDE.md`: the default skills, the list of the skills on request by name and description, and every tool definition.
-
-Each prompt text sits under a `# Prompt <path>` line naming its file, as a source does under `# Source`, and the default prompt states this format, so a turn does not read again a file the context already includes.
+for text delivery is composed from the offered default skills, the index of on-request skills, and the offered tool definitions. Native delivery uses the applicable default skills in the seed and delivers the tool definitions and on-request skills through the connector.

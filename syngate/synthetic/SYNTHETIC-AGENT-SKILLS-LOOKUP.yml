@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-AGENT-SKILLS]
+order: 30
+test: ~
+---
+Off-context skill lookup
+returns a requested skill only when the agent lists it and its delivery matches the connection.

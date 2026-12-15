@@ -18,14 +18,15 @@ def test_the_seed_context_marks_the_one_statement_it_is_formed_for_with_the_acti
     make_item(syngate_dir, "SIDE-B", "Side B.\n", parents=("ROOT",), order=20)
     items, errors = syngatelib.load_tree(syngate_dir)
     assert not errors
-    head = synthetic.PROMPTS[synthetic.DEFAULT_PROMPT]
-    body = synthetic.seed_context(items, "SIDE-A").removeprefix(head)
-    assert body.endswith("\n@ROOT\nRoot.\n\n@SIDE-A (active item)\nSide A.\n") and body.count("(active item)") == 1 and "@SIDE-B" not in body
-    whole = synthetic.seed_context(items, "ROOT").removeprefix(head)
-    assert "\n@ROOT (active item)\nRoot.\n" in whole and "\n@SIDE-A\nSide A.\n" in whole and whole.count("(active item)") == 1
-    named = synthetic.seed_context(items, "SIDE-A", label="item to split").removeprefix(head)
-    assert named.endswith("\n@SIDE-A (item to split)\nSide A.\n") and "(active item)" not in named
-    assert synthetic.seed_context(items, "SIDE-A", label="two\n  lines").endswith("\n@SIDE-A (two lines)\nSide A.\n")
+
+    def headings(uid, label=None):
+        seed = synthetic.seed_context(items, uid, head="", label=label)
+        return [line for line in seed.splitlines() if line.startswith("@")]
+
+    assert headings("SIDE-A") == ["@ROOT", "@SIDE-A (active item)"]
+    assert headings("ROOT") == ["@ROOT (active item)", "@SIDE-A", "@SIDE-B"]
+    assert headings("SIDE-A", "item to split") == ["@ROOT", "@SIDE-A (item to split)"]
+    assert headings("SIDE-A", "two\n  lines") == ["@ROOT", "@SIDE-A (two lines)"]
     unlabeled = {"tool": "context", "uid": "SIDE-A"}
     labeled = {"tool": "context", "uid": "@", "label": "parent candidate"}
     assert synthetic.apply_call(items, "SIDE-A", unlabeled) == "- context of SIDE-A:\n" + synthetic.seed_context(items, "SIDE-A")
@@ -36,7 +37,8 @@ def test_the_seed_context_marks_the_one_statement_it_is_formed_for_with_the_acti
             synthetic.parse_reply({"kind": "calls", "calls": [{"tool": "context", "uid": "@", "label": bad}]})
     shape = next(shape for shape in synthetic.ANSWER_SCHEMA["properties"]["calls"]["items"]["anyOf"] if shape["properties"]["tool"]["const"] == "context")
     assert shape["properties"]["label"] == {"type": "string"} and shape["required"] == ["tool", "uid"]
-    assert synthetic.referenced(items, "See @SIDE-B.", ()) == "\n@SIDE-B\nSide B.\n"
+    extra = '\n@SIDE-B\nItem metadata: {"parents": ["ROOT"], "sources": [], "children": [], "kind": "branch"}\n\nSide B.\n'
+    assert synthetic.referenced(items, "See @SIDE-B.", ()) == extra
     seen = {}
 
     class Recorder:
@@ -46,4 +48,4 @@ def test_the_seed_context_marks_the_one_statement_it_is_formed_for_with_the_acti
             seen["context"] = context
             return "ok", None
     synthetic.query({"rec": Recorder()}, items, "SIDE-A", "Compare @SIDE-B.", "rec", "model-a", "low")
-    assert seen["context"].endswith("\n@SIDE-A (active item)\nSide A.\n\n@SIDE-B\nSide B.\n")
+    assert seen["context"] == synthetic.seed_context(items, "SIDE-A") + extra

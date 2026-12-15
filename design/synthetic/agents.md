@@ -1,65 +1,67 @@
 # Agents
 
-Work that needs no item context — commit the changes, run the tests, search the files, judge a
-text — is an **off-context agent**, *agent* for short here: a prompt of the library with
-`kind: agent`, beside the skills and the tools.
+An **agent** manages one conversation for one purpose. Its user is whoever sends the first
+message to the model — a person, a tool, the harness or another model.
 
-```
+A **context-bound agent** starts with a seed context drawn from the project DAG and focused
+on one item, its **anchor**. An **off-context agent** runs an ordinary chat from a named
+library prompt and a request, without a DAG seed or the caller’s transcript.
+
+Either becomes a **subagent** when another chat delegates work to it. The `agent` tool takes
+an item `uid` for a context-bound agent or a `name` such as `commit` or `test` for an
+off-context agent. Both report back to the caller.
+
+## Off-context agents
+
+The prompt’s file stem supplies the name. The call’s `prompt` supplies the full request.
+
+```yaml
 ---
 kind: agent
 description: Commit the uncommitted changes
-examples: [commit the changes, commit the changes with message, commit all the changes related to]
+examples: [commit, commit the changes]
+prefill: git-status
 tools: [git]
 skills: [call_tool, call_tool_structured, call_tool_text]
 ---
 ```
 
-- **The prompt is the whole system prompt**, with nothing of a seed context above it.
-- **`tools` and `skills`** are the agent's fixed lists: the tools and the skills it has, and no
-  others. The chat that starts it never adds to them or takes from them. Tools and skills follow
-  the same two steps:
-  1. *list* — the names of the key, in its order and each once; an agent without the key has
-     none;
-  2. *entry* — the prompts of the lists, skills then tools, are added to the system prompt after
-     the agent's own text, then the default tools of the offered library the tool list lacks — the
-     read-only grep tool. No other prompt enters, a default skill included.
+- **System prompt.** The agent’s text comes first, then its `skills`, its `tools` and any
+  available default tools it did not list, such as read-only grep. Each list keeps the first
+  occurrence of each name in order. An omitted list is empty. Only listed skills enter, even
+  for default skills, and any `delivery` must match the connection. The harness refuses calls
+  outside the resulting tool set.
+- **Permissions.** The prompt declares no `modes`. The starting chat must cover both lists
+  and can neither extend nor trim them.
+- **Startup.** `prefill` selects read-only data for the first request of a new detached session.
+  `git-status` supplies the guarded `git status --short` result or its failure, once only.
+  It grants no tool, accepts no command and leaves the system prompt unchanged.
+- **Routing.** The harness refuses an explicit connection and model unless the pair is listed.
+  Without an override, the orchestrator uses the first chat locator for the role that resolves
+  in the current inventory. If none resolves, launch is refused.
+- **Matching.** The orchestrator uses `examples` to shortlist agents for a message. An agent
+  without examples remains callable by name but never enters the shortlist.
 
-  A call of a tool outside the tool list is refused. A listed skill naming a `delivery` enters
-  only on a connection of it, as the prompt library states.
-- **`prefill`** selects read-only data for the first request, not a command to execute or a tool the agent can call. `git-status` supplies the guarded `git status --short` result (or its failure) to a new detached session, never again on a follow-up. `model-inventory` supplies the rank verdict's `connections` from the same listing the harness checks its answer against. Neither changes the system prompt.
-- **The starting chat covers the lists.** An agent names no `modes` and never runs with less than
-  its lists: what the chat that starts it must have, and what happens where it lacks it, is the
-  cover of the run in [subagents.md](subagents.md).
-- **Connection and model** are not the prompt's: without an explicit setup on the agent call, the
-  orchestrator's model ranking gives the agent its model locators, best first, among the models of
-  every configured connection, so the same agent is served locally or by a provider.
-- **`examples`** are the phrasings the orchestrator's agent match shortlists the agent by; an agent without them is never matched from a message.
+The shipped **`commit`** agent uses the guarded Git tool to check status, read staged and
+unstaged diffs and commit related changes together. It follows the log’s style with one-line
+subjects and no bodies, then checks final status and explains any remaining changes.
 
-The agents shipped (least but not last):
+The **`test`** agent lists only `syngate_api`. It runs the tree’s `test` call for the item UIDs
+in the request and reports failed routines with their output. It has no file edit or shell tool.
 
-- **commit** — reads `git status` and `git diff` and commits what belongs together under a one-line
-  subject in the style of the log, without a body; the guard of the git tool is its limit.
-- **test** — `tools: [syngate_api]`: its start message names the item UIDs, and it runs the
-  routines bound under each through the tree's `test` call and reports the failed ones with
-  their output. Its `tools` list gives it the tree calls and nothing else — no file change, no
-  shell.
-- **explore** — searches the project files for what the start message asks and reports the places
-  found; it changes nothing. It stands in for the search subagents a connector would launch itself.
-- **history** — `tools: [log]`: searches the record of every item's chat by words, UIDs and time
-  for what the start message asks and reports a summary over the exact turns it rests on, each
-  named `@UID turn N, step M`, so the asking chat reads further only where it needs to.
+## Orchestrator agents
 
-## Verdict agents
+Only the harness invokes an **orchestrator agent** and reads its result to guide a chat.
+The exchange stays out of chat history. The `agent` tool never offers these agents to the
+chat model or accepts their names.
 
-An agent whose front matter declares an answer `schema` — and then neither `tools` nor `skills` —
-is a **verdict agent**: it is offered no tools, its answer is the JSON of that schema, and the harness reads it — it is never a reply of the
-chat. What it is given to judge goes in as fenced data. The orchestrator's judgements are these
-agents, each served by the model locators the ranking gives it:
+The shipped `kind: agent` prompts for this role declare a JSON answer `schema` and use no
+tools or skills. Both receive fenced data on the originating chat’s connection, model and effort.
 
-- **match** — which of the shortlisted agents a message asks for, or none;
-- **prune** — for every AI text of an ended turn, whether it states something the session lacks;
-- **scan** — the findings in external text: each a span, a category and a reason;
-- **rank** — for every role of the model services, its model locators best first among the configured connections.
+- **`match`** sets `agent` to the name of one shortlisted off-context agent that covers the
+  whole request, or to `null` for questions and unmatched requests. The harness can use this
+  private result to open a visible `commit` chat.
+- **`scan`** checks external text and returns the exact span, category and reason for each finding.
 
-An agent's item states what its prompt holds — its tools, its skills, its schema, what it is told — since
-that is what a test can assert; what a model then does with it is not a statement of the tree.
+An agent’s item specifies what a test can check in its prompt — the tools, skills, schema and
+instructions. How a model follows those instructions is outside the item’s scope.

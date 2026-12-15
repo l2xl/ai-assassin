@@ -4,7 +4,7 @@
 
 """First setup (ORCHESTRATOR-SETUP): the `assassin-setup` command serving the preset `local` -- its GPU variant where an NVIDIA card
 answers, else the CPU one -- whose models the built-in `local` connection reaches with no settings, and writing an `orchestrator` section into
-the server settings, which it never overwrites; the model ranking then routes every role."""
+the server settings, which it never overwrites. The orchestrator resolves routes from inventory on demand."""
 
 import argparse
 import json

@@ -4,4 +4,4 @@ test: 5598689f5dec4488b87e1d602ecaf25c45dcc5b4bd51ed5a1ad7dc6047ae4f97
 review: 082fd0a0d0eba9ffa591774ddf22a3f1726aec11135d7f34a7f55c03ed555bf5
 ---
 Subagent setup
-honors an explicitly requested listed connection and model for both named and item-bound agents throughout permission checks and dispatch; an invalid explicit setup is refused without default routing. Without an override a named agent uses its configured route and an item-bound agent inherits the caller’s setup.
+uses the requested connection and model for permission checks and dispatch. An unlisted pair is refused without fallback. By default, context-bound subagents inherit the caller’s setup and off-context subagents use their own routes.

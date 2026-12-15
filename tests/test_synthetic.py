@@ -33,8 +33,8 @@ TESTS_ON = "\n# Tree features\ntest: enabled\n"
 ACTIVE = " (active item)"
 
 
-def _sections(*statements, active=None):
-    return "".join(f"\n@{uid}{ACTIVE if uid == active else ''}\n{text}\n" for uid, text in statements)
+def _sections(items, *uids, active=None):
+    return "".join(synthetic.item_section(synthetic.item_view(items, uid), "active item" if uid == active else None) for uid in uids)
 
 
 def _unmarked(seed):
@@ -54,12 +54,10 @@ def test_seed_context_opens_with_the_default_prompt_then_the_ancestry_the_item_a
     items, errors = syngatelib.load_tree(syngate_dir)
     assert not errors
     prompt = synthetic.PROMPTS["default"] + TESTS_ON
-    root, side_a, side_b = ("ROOT", "Root."), ("SIDE-A", "Side A."), ("SIDE-B", "Side B.")
-    leaf, note, deep = ("LEAF-001", "It shall leaf."), ("NOTE-001", "A note."), ("DEEP-001", "It shall go deep.")
-    assert synthetic.seed_context(items, "ROOT") == prompt + _sections(root, side_a, leaf, side_b, note, deep, active="ROOT")
-    assert synthetic.seed_context(items, "SIDE-B") == prompt + _sections(root, side_b, note, deep, leaf, active="SIDE-B")
-    assert synthetic.seed_context(items, "NOTE-001") == prompt + _sections(root, side_b, note, deep, active="NOTE-001")
-    assert synthetic.seed_context(items, "LEAF-001") == prompt + _sections(root, side_a, side_b, leaf, active="LEAF-001")
+    assert synthetic.seed_context(items, "ROOT") == prompt + _sections(items, "ROOT", "SIDE-A", "LEAF-001", "SIDE-B", "NOTE-001", "DEEP-001", active="ROOT")
+    assert synthetic.seed_context(items, "SIDE-B") == prompt + _sections(items, "ROOT", "SIDE-B", "NOTE-001", "DEEP-001", "LEAF-001", active="SIDE-B")
+    assert synthetic.seed_context(items, "NOTE-001") == prompt + _sections(items, "ROOT", "SIDE-B", "NOTE-001", "DEEP-001", active="NOTE-001")
+    assert synthetic.seed_context(items, "LEAF-001") == prompt + _sections(items, "ROOT", "SIDE-A", "SIDE-B", "LEAF-001", active="LEAF-001")
 
 
 @pytest.mark.syngate("SYNTHETIC-SEED-UID")
@@ -70,11 +68,12 @@ def test_a_referenced_item_the_seed_context_holds_brings_no_second_copy_and_a_mi
     make_item(syngate_dir, "SIDE-B", "Side B", parents=("ROOT",), order=20)
     items, _ = syngatelib.load_tree(syngate_dir)
     seed = synthetic.seed_context(items, "SIDE-A")
-    assert seed.endswith("\n@ROOT\nRoot.\n\n@SIDE-A (active item)\nSide A.\n")
-    assert synthetic.seed_context(items, "SIDE-B").endswith("\n@SIDE-B (active item)\nSide B\n")
+    assert seed.endswith(_sections(items, "ROOT", "SIDE-A", active="SIDE-A"))
+    assert synthetic.seed_context(items, "SIDE-B").endswith(_sections(items, "SIDE-B", active="SIDE-B"))
     contained = syngatelib.walk(items, "SIDE-A", descendants=True)
+    extra = _sections(items, "SIDE-B")
     assert synthetic.referenced(items, "See @ROOT and @SIDE-A.", contained) == ""
-    assert synthetic.referenced(items, "See @ROOT, @SIDE-B and @SIDE-B again, not @GONE.", contained) == "\n@SIDE-B\nSide B\n"
+    assert synthetic.referenced(items, "See @ROOT, @SIDE-B and @SIDE-B again, not @GONE.", contained) == extra
     seen = {}
 
     class Recorder:
@@ -84,7 +83,7 @@ def test_a_referenced_item_the_seed_context_holds_brings_no_second_copy_and_a_mi
             seen["context"] = context
             return "ok", None
     synthetic.query({"rec": Recorder()}, items, "SIDE-A", "Compare @ROOT with @SIDE-B.", "rec", "model-a", "low")
-    assert seen["context"] == seed + "\n@SIDE-B\nSide B\n"
+    assert seen["context"] == seed + extra
 
 
 @pytest.mark.syngate("SYNTHETIC-SEED-CONTEXT")
@@ -104,11 +103,11 @@ def test_the_seed_context_ends_with_the_key_sources_of_the_selection_each_once(t
     prompt = synthetic.PROMPTS["default"] + TESTS_ON
     root_source = "\n# Source src/root.py\n````\nROOT = 1\n````\n"
     leaf_sources = "\n# Source src/leaf.py\n````\n```\nLEAF = 2\n````\n" + "\n# Source docs/GONE.md\n(file not found)\n"
-    statements = (("ROOT", "Root."), ("SIDE-A", "Side A."), ("LEAF-001", "It shall leaf."))
-    assert synthetic.seed_context(items, "ROOT", root=tmp_path) == prompt + _sections(*statements, active="ROOT") + root_source + leaf_sources
+    selection = ("ROOT", "SIDE-A", "LEAF-001")
+    assert synthetic.seed_context(items, "ROOT", root=tmp_path) == prompt + _sections(items, *selection, active="ROOT") + root_source + leaf_sources
     assert _unmarked(synthetic.seed_context(items, "SIDE-A", root=tmp_path)) == _unmarked(synthetic.seed_context(items, "ROOT", root=tmp_path))
     seed = synthetic.seed_context(items, "LEAF-001", root=tmp_path)
-    assert seed == prompt + _sections(*statements, active="LEAF-001") + root_source + leaf_sources
+    assert seed == prompt + _sections(items, *selection, active="LEAF-001") + root_source + leaf_sources
     assert synthetic.apply_call(items, "ROOT", {"tool": "context", "uid": "LEAF-001"}, syngate_dir=syngate_dir) == f"- context of LEAF-001:\n{seed}"
     app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=syngate_dir)
     app.connectors = {"echo": EchoAnswer()}
@@ -147,7 +146,7 @@ def test_the_prompt_library_is_read_from_front_matter_markdown_files_by_name_as_
     syngate_dir, make_item = syngate_tree
     make_item(syngate_dir, "ROOT", "Root.\n", parents=())
     items, _ = syngatelib.load_tree(syngate_dir)
-    assert synthetic.seed_context(items, "ROOT") == synthetic.PROMPTS[synthetic.DEFAULT_PROMPT] + TESTS_ON + "\n@ROOT (active item)\nRoot.\n"
+    assert synthetic.seed_context(items, "ROOT") == synthetic.PROMPTS[synthetic.DEFAULT_PROMPT] + TESTS_ON + _sections(items, "ROOT", active="ROOT")
 
 
 @pytest.mark.syngate("SYNTHETIC-PROMPTS-DEFAULT")
@@ -205,7 +204,7 @@ def test_the_delegation_skill_is_a_default_skill_handing_a_change_to_the_best_fi
 def test_the_seed_context_skill_is_a_default_skill_stating_the_headings_of_the_seed_and_that_what_it_holds_is_not_read_again():
     skill = synthetic.SKILLS["seed_context"]
     assert skill.default and skill.text.startswith("# Seed context\n") and skill.text in synthetic.PROMPTS[synthetic.DEFAULT_PROMPT]
-    for phrase in ("# Prompt <path>", "# Tree features", "`@UID`", "# Design <path>", "# Source <path>", "already read", "do not open, grep or query again"):
+    for phrase in ("offered prompt library", "# Tree features", "`@UID`", "# Design <path>", "# Source <path>", "already read", "do not open, grep or query again"):
         assert phrase in skill.text
 
 
@@ -221,7 +220,7 @@ def test_the_delivery_skill_is_a_default_skill_carrying_reworked_items_into_test
     make_item(syngate_dir, "LEAF-001", "It shall leaf.\n", parents=("ROOT",))
     items, _ = syngatelib.load_tree(syngate_dir)
     assert synthetic.features_section(items) == "\n# Tree features\ntest: disabled\n"
-    assert synthetic.seed_context(items, "LEAF-001") == synthetic.PROMPTS["default"] + "\n# Tree features\ntest: disabled\n" + _sections(("ROOT", "Root."), ("LEAF-001", "It shall leaf."), active="LEAF-001")
+    assert synthetic.seed_context(items, "LEAF-001") == synthetic.PROMPTS["default"] + "\n# Tree features\ntest: disabled\n" + _sections(items, "ROOT", "LEAF-001", active="LEAF-001")
     make_item(syngate_dir, "ROOT", "Root.\n", parents=())
     items, _ = syngatelib.load_tree(syngate_dir)
     assert synthetic.seed_context(items, "LEAF-001").startswith(synthetic.PROMPTS["default"] + TESTS_ON + "\n@ROOT\n")
@@ -290,7 +289,7 @@ def test_query_goes_through_the_selected_connection_model_and_effort(syngate_tre
     items, _ = syngatelib.load_tree(syngate_dir)
     connectors = {"echo": EchoConnection(), "other": None}
     reply, session = synthetic.query(connectors, items, "LEAF-001", "What is missing?", "echo", "model-b", "high", modes=["edit"], session="session-0")
-    assert (reply, session) == (synthetic.PROMPTS[synthetic.DEFAULT_PROMPT] + TESTS_ON + "\n@ROOT\nRoot.\n\n@LEAF-001 (active item)\nIt shall leaf.\n|What is missing?|model-b|high|edit|session-0", "session-1")
+    assert (reply, session) == (synthetic.seed_context(items, "LEAF-001") + "|What is missing?|model-b|high|edit|session-0", "session-1")
     with pytest.raises(synthetic.query_error):
         synthetic.query(connectors, items, "LEAF-001", "hi", "echo", "model-a", "low", modes=["fly"])
     for uid, text, connector, model, effort in (("NOPE", "hi", "echo", "model-a", "low"), ("LEAF-001", "hi", "absent", "model-a", "low"),
@@ -416,8 +415,9 @@ def test_the_seed_context_is_the_appended_system_prompt(tmp_path, syngate_tree):
     stub = tmp_path / "claude_stub.py"
     stub.write_text(STUB_CLAUDE)
     connector = synthetic.claude_code_connector(cli=(sys.executable, str(stub)), cwd=tmp_path)
-    echoed = json.loads(connector.dispatch(synthetic.seed_context(items, "ROOT"), "Go.")[0])
-    assert echoed["seed"] == synthetic.PROMPTS[synthetic.DEFAULT_PROMPT] + TESTS_ON + "\n@ROOT (active item)\nRoot.\n" and "--append-system-prompt" not in echoed["argv"]
+    seed = synthetic.seed_context(items, "ROOT")
+    echoed = json.loads(connector.dispatch(seed, "Go.")[0])
+    assert echoed["seed"] == seed and "--append-system-prompt" not in echoed["argv"]
     assert synthetic.LIBRARY["syngate_api"].text in synthetic.PROMPTS[synthetic.DEFAULT_PROMPT]
 
 
@@ -460,7 +460,7 @@ def test_every_cli_call_leaves_out_the_setting_sources_the_mcp_servers_the_auto_
     stub = tmp_path / "environment_stub.py"
     stub.write_text(STUB_ENVIRONMENT)
     connector = synthetic.claude_code_connector(cli=(sys.executable, str(stub)), cwd=tmp_path)
-    for kwargs in ({}, {"modes": list(synthetic.claude_code_connector.modes)}, {"agent": synthetic.load_agents()["explore"]}):
+    for kwargs in ({}, {"modes": list(synthetic.claude_code_connector.modes)}, {"agent": synthetic.load_agents()["test"]}):
         echoed = json.loads(connector.dispatch("", "Go.", **kwargs)[0])
         argv, env = echoed["argv"], echoed["env"]
         assert argv[argv.index("--setting-sources") + 1] == "" and "--strict-mcp-config" in argv
@@ -487,14 +487,15 @@ def test_the_answer_schema_carries_the_kind_and_every_tool_call_and_no_text_and_
         argv = json.loads(connector.dispatch("", "Go.", **kwargs)[0])["argv"]
         return json.loads(argv[argv.index("--json-schema") + 1])
 
-    schema, explore = handed(), synthetic.load_agents()["explore"]
+    schema, worker = handed(), synthetic.load_agents()["test"]
     assert set(schema["properties"]) == {"kind", "calls"} and schema["additionalProperties"] is False  # no field for text, and none admitted
     assert schema == synthetic.answer_schema(synthetic.LIBRARY, text=False) and schema["properties"]["kind"]["enum"] == ["text", "calls"]
-    assert {**schema, "properties": {**schema["properties"], "text": synthetic.STRING}} == synthetic.ANSWER_SCHEMA  # the library's answer, less its text
-    shapes = {shape["properties"]["tool"]["const"]: shape["required"] for shape in schema["properties"]["calls"]["items"]["anyOf"]}
-    assert shapes == {tool: ["tool", *fields] for tool, fields in synthetic.CALLS.items()}
-    agent = handed(agent=explore)  # the turn of an off-context agent alike
-    assert set(agent["properties"]) == {"kind", "calls"} and agent == synthetic.agent_schema(explore, text=False) and agent != schema
+    for answer in (schema, synthetic.ANSWER_SCHEMA):
+        shapes = {shape["properties"]["tool"]["const"]: shape["required"] for shape in answer["properties"]["calls"]["items"]["anyOf"]}
+        assert shapes == {tool: ["tool", *fields] for tool, fields in synthetic.CALLS.items()}
+    agent = handed(agent=worker)  # the turn of an off-context agent alike
+    assert set(agent["properties"]) == {"kind", "calls"} and agent == synthetic.agent_schema(worker, text=False) and agent != schema
+    assert {shape["properties"]["tool"]["const"] for shape in agent["properties"]["calls"]["items"]["anyOf"]} == set(synthetic.agent_calls(worker))
     structured = tmp_path / "structured_stub.py"
     structured.write_text(STUB_STRUCTURED)
     answer, session = synthetic.claude_code_connector(cli=(sys.executable, str(structured)), cwd=tmp_path).dispatch("", "Go.")

@@ -229,7 +229,7 @@ def status(preset, sh=sh):
 def routes(preset):
     """The settings that reach the preset: one connection per model, `<preset>-<service>` -- that of a chat model listing the efforts and
     reasoning budgets above, that of one serving no chat saying what it `serves`, which keeps it out of the chats' model menu and tells the
-    model ranking the orchestrator's role it can serve."""
+    orchestrator which role it can serve."""
     name = lambda role: f"{preset['name']}-{role}"
     routed = [model for model in preset["models"].values() if model.get("routed")]
     connections = {name(role): {"label": f"{preset['name']} {role}", "base_url": address(preset, model) + "/v1", "models": [model["name"]],
@@ -266,7 +266,7 @@ def local_preset(root=None, shipped=SHIPPED):
 class local_connection(api_connection.api_connection):
     """The built-in `local` connection (LOCAL-MODELS-CONNECTION): the router of the preset `local` on its loopback port, configured by the
     preset itself -- no settings name it -- and offering the models the preset declares that the router lists now; while it does not
-    answer it offers none, and the page and the model ranking pass it by."""
+    answer it offers none, and the page and service inventory pass it by."""
     builtin = True
 
     def __init__(self, cwd=None, shipped=SHIPPED):

@@ -8,9 +8,9 @@ Without a setup the tree runs two built-in suites: pytest routines marked `@pyte
 ## The setup
 Give it with the `edit` call, only where the user asks for it:
 ```syngate
-[{"tool": "edit", "uid": "VAULT", "setup": {"run": "forge test --junit --match-test ^({names:|})[(]", "files": ["test/**/*.t.sol"], "report": "junit", "env": {"FOUNDRY_FUZZ_SEED": "0x01"}}}]
+[{"tool": "edit", "uid": "VAULT", "setup": {"run": "forge test --junit --match-test ^({names:|})[(]", "files": ["test/**/*.t.sol"], "report": "junit", "env": "{\"FOUNDRY_FUZZ_SEED\": \"0x01\"}"}}]
 ```
-- `run` is required; `files`, `report` and `env` are optional. `"setup": null` removes it.
+- `run` is required; `files`, `report` and `env` are optional. `env` is a JSON object of NAME=value pairs written as a string — an open object is no valid strict schema. `"setup": null` removes it.
 - It holds for its item and everything below, up to the next setup: setups may nest — a contracts branch under forge inside a tree under pytest — and the nearest one wins whole, no key merged from the one above. An item under no setup keeps the built-in suites.
 - It switches the test feature on for its subtree, as a binding does, and is refused under an item that switches the feature off.
 - It is part of its item's review: a changed command shows as a violated review on that item.

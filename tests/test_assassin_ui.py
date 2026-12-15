@@ -9,6 +9,7 @@ drag-and-drop placements through the canonical writer, scaffolds and deletes
 items, and drives review/clear through the CLI as a streamed subprocess -- all
 gated by a per-session token and a loopback Host check."""
 
+import base64
 import hashlib
 import http.client
 import http.server
@@ -23,7 +24,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import parse_qs, urlsplit
+import wave
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 
@@ -565,6 +567,73 @@ def test_file_save_is_a_compare_and_swap_limited_to_markdown(server):
     assert guide.read_text() == "# Guide\n\nSaid the agent.\n"
     foreign = sock.command("save", uid="LEAF-001", path="notes.txt", text="edited\n", base=sha("plain\n"))
     assert foreign["status"] == 403 and (app.root / "notes.txt").read_text() == "plain\n"
+
+
+def linked_media(app):
+    """Write a linked one-pixel PNG and one second of silent PCM audio, and return the audio writer."""
+    (app.root / "pixel.png").write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII="))
+
+    def audio(seconds):
+        with wave.open(str(app.root / "sound.wav"), "wb") as wav:
+            wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            wav.writeframes(bytes(16000 * seconds))
+
+    audio(1)
+    (app.syngate_dir / "LEAF-001.yml").write_text("---\nparents: [ROOT]\ntest: ~\n---\nA [picture](pixel.png) and [sound](sound.wav).\n")
+    return audio
+
+
+@pytest.mark.syngate("ASSASSIN-UI-CONTENT-FILE-VIEW", "media_access")
+def test_linked_media_uses_the_item_scoped_file_access_rules(server, tmp_path_factory):
+    base, app = server
+    linked_media(app)
+    outside = tmp_path_factory.mktemp("media") / "outside.png"
+    outside.write_bytes((app.root / "pixel.png").read_bytes())
+    (app.root / "outside.png").symlink_to(outside)
+    leaf = app.syngate_dir / "LEAF-001.yml"
+    leaf.write_text(leaf.read_text() + "[Outside](outside.png) and [text](plain.txt).\n")
+    (app.root / "plain.txt").write_text("plain")
+
+    def open_file(route, path, uid="LEAF-001", headers=None):
+        query = urlencode({"uid": uid, "path": path})
+        return urllib.request.urlopen(urllib.request.Request(f"{base}/api/syngate/{route}?{query}", headers=headers if headers is not None
+                                                             else {"X-Assassin-Token": app.token}))
+
+    for path, mime in (("pixel.png", "image/png"), ("sound.wav", "audio/wav")):
+        with open_file("file", path) as response:
+            served = json.load(response)
+        assert served["media_type"] == mime and served["writable"] is False
+        with open_file("file-media", path) as response:
+            assert response.headers.get_content_type() == mime and response.read() == (app.root / path).read_bytes()
+            assert response.headers["X-Content-Type-Options"] == "nosniff" and "sandbox" in response.headers["Content-Security-Policy"]
+    with open_file("file-media", "sound.wav", headers={"X-Assassin-Token": app.token, "Range": "bytes=0-3"}) as response:
+        assert response.status == 206 and response.read() == b"RIFF"
+        assert response.headers["Content-Range"] == f"bytes 0-3/{(app.root / 'sound.wav').stat().st_size}"
+    for path, uid, headers, code in (("pixel.png", "LEAF-001", {}, 401), ("pixel.png", "ROOT", None, 403),
+                                     ("outside.png", "LEAF-001", None, 404), ("plain.txt", "LEAF-001", None, 415)):
+        with pytest.raises(urllib.error.HTTPError) as denied:
+            open_file("file-media", path, uid, headers)
+        assert denied.value.code == code
+    sock = Socket(server, "syngate")
+    sock.hello()
+    assert sock.command("save", uid="LEAF-001", path="sound.wav", text="overwrite", base=served["sha"])["status"] == 403
+
+
+@pytest.mark.syngate("ASSASSIN-UI-CONTENT-FILE-VIEW", "media_view")
+def test_linked_images_and_audio_open_inline_and_follow_disk_changes(server, chrome):
+    base, app = server
+    audio = linked_media(app)
+    page = Page(chrome, f"{base}/?token={app.token}")
+    page.wait(f"{LEAF_BLOCK}?.querySelectorAll('a.filelink').length === 2")
+    page.eval(f"{LEAF_BLOCK}.querySelectorAll('a.filelink').forEach((link) => link.click())")
+    image, player = (f"{LEAF_BLOCK}.querySelector('.file-view {tag}')" for tag in ("img", "audio"))
+    page.wait(f"{image}?.naturalWidth === 1 && {player}?.duration === 1")
+    assert page.eval(f"{player}.controls && !{player}.autoplay")
+    page.eval(f"{image}.dispatchEvent(new MouseEvent('dblclick', {{ bubbles: true }}))")
+    assert page.eval("state.editing") is None
+    audio(2)
+    page.wait(f"{player}?.duration === 2")
 
 
 @pytest.mark.syngate("ASSASSIN-UI-RENDER", "csp")

@@ -3,10 +3,19 @@ kind: tool
 description: Browse the project's folders and read its files by line range, changing nothing
 calls:
   list:
+    description: "List a folder of the project: a folder with a trailing slash, a file with its size"
+    describe:
+      path: "The folder, relative to the project root; the root without it"
+      depth: "How many levels to list; one without it"
     optional:
       path: {type: string}
       depth: {type: integer}
   read:
+    description: "Read a text file of the project by line range, each line under its number"
+    describe:
+      path: "The file, relative to the project root"
+      from: "The first line to read"
+      lines: "How many lines to read; the whole file without `from` and `lines`"
     required: [path]
     optional:
       from: {type: integer}

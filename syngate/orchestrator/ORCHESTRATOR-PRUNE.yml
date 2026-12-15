@@ -5,6 +5,6 @@ sources: [src/ai_scratcher/pruning.py]
 review: 3e023d9688818e0b4636083a3b84c8e61c51d954abfa1ef2de26ee311ec743a9
 ---
 Turn pruning
-cuts out of the session, when a turn ends, the steps and AI texts of that turn which add nothing to it.
+cuts out of the session the steps and AI texts the user marks, and nothing else: no turn is judged when it ends, and what is cut leaves one stub line in its place.
 
 [design/orchestrator/turn_pruning.md](design/orchestrator/turn_pruning.md)

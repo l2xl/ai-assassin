@@ -6,20 +6,20 @@ The terms every other chat design, the API and the tool prompts are read by.
 
 - **AI chat** — the human-like dialog of a client with an AI, in general.
 - **AI chat session** — one exact AI chat, bound by its beginning message (usually the client's)
-  and its ending message (usually the AI's). *Conversation* is its synonym, and so is *subagent*
+  *Conversation* is its synonym, and so is *subagent*
   or *agent run*: a run of an agent is one session. The connector's own session token is a detail
   of a session, renewed inside it without ending it (a new session token after a fold, a connector
   handover), never a session in this sense.
 - **Turn** — one act of a participant of the session, usually a message sent to the AI, together
   with the work answering it. Turns are numbered within their session, from 1.
 - **Seed context** — what a session is given ahead of its first turn; how it is set up depends on
-  the AI connection (the skills and tools reach Claude Code another way than an API connection).
+  the AI connection (the skills and tools reach Claude Code another way than an API connection)..
 - **Context-bound session** — a session whose seed context renders the project's syngate graph
   focused on one item, its anchor.
 - **Off-context session** — a session whose seed context holds no syngate graph: the run of an
   agent of the prompt library above that agent's prompt alone.
-- **Verdict agent** — a special-purpose agent the user never sees as a chat (`match`, `scan`,
-  `prune`): one harness judgement called through the same API as an agent, with no session, no
+- **Verdict agent** — a special-purpose agent the user never sees as a chat (`match`, `scan`):
+  one harness judgement called through the same API as an agent, with no session, no
   address and no tab. Its exchanges are recorded in the wire log of the session it serves.
 
 ## Invariants
@@ -44,8 +44,8 @@ The terms every other chat design, the API and the tool prompts are read by.
 | off-context session | `<agent>/<s>` | `s` per project, from 1, never reused |
 | turn | `<session>:<n>` | `n` per session, from 1 |
 
-`ASSASSIN-UI/3:2` is the second turn of the third session of `@ASSASSIN-UI`; `explore/7:1` the
-first turn of the project's seventh off-context session, a run of the `explore` agent. An agent
+`ASSASSIN-UI/3:2` is the second turn of the third session of `@ASSASSIN-UI`; `commit/7:1` the
+first turn of the project's seventh off-context session, a run of the `commit` agent. An agent
 name is lowercase and a UID starts with a capital, so the two never collide. The address is the one
 name of a session and of a turn everywhere: the synthetic API, the wire log, the log tool,
 the agent tool, a step linking another session, the page's tabs.
@@ -92,7 +92,7 @@ any other session is refused:
   otherwise. It is awaited and answered as a delegation is — the report of the turn that took the
   message — or, marked `background`, at once.
 
-An off-context session is addressed the same way (`"session": "explore/7"`).
+An off-context session is addressed the same way (`"session": "commit/7"`).
 
 ## Off-context sessions
 

@@ -6,14 +6,12 @@ met it in, never as a bare error and never by blocking the chat.
 | phase | what runs | what fails it |
 |---|---|---|
 | turn preparation | the setup, the notices, the parts of the message read back | a part no longer kept, a route that cannot be resolved |
-| model ranking | the rank agent, at the first turn of a configuration | the ranking model not answering, no ranking in its answer |
-| agent match | the embedding gate and the match agent | every locator of `embed` or of `match` failing |
+| agent match | the embedding gate and, if needed, a private call to `match` | all `embed` locators fail or the `match` query fails on the originating chat's model |
 | file measuring | the seed context of a new session or of a `for` | every locator of `embed` or `rerank` failing |
 | LLM query | a round sent to the chat's connection | the connection refused, timed out, failed or ended |
 | answer format | the answer of a round read against the tool definitions | the rounds of the turn run out on answers refused |
-| security scan | the scan agent before an altering call | every locator of `scan` failing |
+| security scan | a private call to `scan` before an altering call or permission recommendation | the `scan` query fails on the originating chat's model |
 | tool execution | the calls of an answer applied | a fault of the harness applying one — not a refusal |
-| pruning | the prune agent over the ended turn | every locator of `prune` failing |
 
 ## What the model mends is not a failure
 
@@ -28,9 +26,7 @@ cannot be told within the turn: the turn ends at once with it.
   every model locator of a failed role with the fault met on each, the exit and stderr of a CLI, the
   HTTP status of a connection.
 - **Every failure ends the turn**, at the phase it met: a fault of the match or the measuring does not
-  fall back to a turn without them, and a failing scan never lets an altering call through. Pruning is
-  the one phase after the reply: its failure leaves the reply and the turn's steps as they are, and is
-  told the same way.
+  fall back to a turn without them, and a failing scan never lets an altering call through.
 - **A stop is no failure**: a turn the user stopped is marked stopped, whatever phase it stood in.
 
 ## Where it is shown

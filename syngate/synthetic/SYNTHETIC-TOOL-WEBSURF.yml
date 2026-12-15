@@ -8,6 +8,4 @@ test: {run: 7c836dc5697a38cd06df8e84643d950a44bd6810fcf41c2a9ab36235689af90e, ab
 review: 3378cce7a16ab71074baa4869959591d6802a3d8dc513871b6a08cc433a28270
 ---
 WebSurf tool
-sends each `websurf` call of an answer as a surf request to the browser extension attached to the harness, its answer coming back as the next prompt.
-
-[design/tools/websurf.md](design/tools/websurf.md)
+sends browser actions to the attached extension and returns the results with the next prompt. A screenshot is attached only if the current model accepts its MIME type.

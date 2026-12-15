@@ -6,6 +6,4 @@ test: {other: 14a6a06a321703507a2780000b62e6376e4b92c917254f272051aecfa4ff74bf, 
 review: 7e6d58996ab92732ec23e7a452c23828b4ea409fe9272135ac00c7ec985e034b
 ---
 Surf tab hold
-of the harness refuses a websurf `open` or `close` while another running turn holds the surf tab, naming that turn, every turn's page actions passing.
-
-[design/tools/websurf_hold.md](design/tools/websurf_hold.md)
+belongs to the last turn whose `open` or `close` passes the harness guard, until that turn ends. Other turns cannot open or close the tab unless they descend from its holder; a refusal names the holder. Page actions remain available under the usual guards, and a call outside a turn takes no hold.

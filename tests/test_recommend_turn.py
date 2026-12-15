@@ -18,6 +18,7 @@ from ai_scratcher import recommend
 from test_assassin_ui import app, call, server  # noqa: F401 -- the server fixtures of the page tests
 from test_assassin_ui_api import SETUP, calls, turn
 from test_setup_tool import Big, Listed
+from test_api_connection import connection, fake  # noqa: F401 -- loopback only
 from conftest import ranked
 
 PICK = {"tool": "setup", "connection": "big", "model": "big-1", "reason": "hard"}
@@ -45,6 +46,66 @@ def answering(app, uid, answer):
 def state(app, uid):
     with app._chat_lock:
         return app.chat_state(app.chats[uid])
+
+
+@pytest.mark.syngate('MEDIA-ESCALATION', 'delivery')
+def test_native_child_output_reaches_the_calling_chat(server, connection):
+    base, app = server
+    gateway, api, entry = connection
+    entry['media'] = {'output': ['image/png']}
+    api.builtin = True
+    gateway.answer = [{'choices': [{'delta': {'images': [{'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,YWJj'}}]}}]}]
+    request = dict(connection='art', model='gpt-5.5', media='image/png', prompt='Draw a tree')
+    done = {'kind': 'text', 'text': 'Ready.'}
+    caller = Listed(calls(dict(request, tool='setup', reason='art')), done, calls(dict(request, tool='agent', uid='@')), done)
+    app.connectors = {'echo': caller, 'art': api}
+    for index in range(2):
+        outcome = turn(base, app, 'ROOT', 'A tree', modes=[], recommendations='auto')
+        assert outcome['reply'] == 'Ready.'
+        parent = app.chats['ROOT']
+        assert parent.setup['connector'] == 'echo' and parent.session_connector == 'echo'
+        assert len(gateway.chats()) == index + 1 and gateway.chats()[-1]['body']['model'] == 'gpt-5.5'
+        assert 'image/png' in gateway.chats()[-1]['body']['messages'][-1]['content']
+        ref, = parent.log[-1]['media']
+        assert app.media.read(ref['digest']) == (b'abc', 'image/png')
+        assert 'YWJj' not in json.dumps(parent.log) and 'image/png' in caller.heard[-1]['text']
+
+
+@pytest.mark.syngate("MEDIA-ESCALATION", "policy")
+def test_media_recommendations_start_only_the_approved_pair_in_a_fresh_child(server):
+    class Artist(Big):
+        entries = {"big-1": {**Big.entries["big-1"], "media": {"output": ["image/*", "audio/wav"]}}}
+
+    base, app = server
+    setup = {**PICK, "media": "image/png"}
+    agent = {"tool": "agent", "uid": "@", "media": "image/png", "connection": "big", "model": "big-1", "prompt": "Paint it."}
+    done = {"kind": "text", "text": "Stayed."}
+    app.connectors = {"echo": (echo := Listed(calls(setup), done, calls(agent), done)), "big": (artist := Artist()), "other": (other := Artist())}
+    answering(app, "ROOT", "accept")
+    for request, policy in [("Draw.", "ask"), ("Again.", "auto")]:
+        result = turn(base, app, "ROOT", request, modes=[], recommendations=policy)
+        assert result["reply"] == "Stayed." and "session ROOT/" in result["applied"][-1]
+        assert app.chats["ROOT"].setup["connector"] == "echo" and app.chats["ROOT"].session_connector == "echo"
+    assert [entry["text"].splitlines()[-1] for entry in artist.heard] == ["Draw.", "Paint it."]
+    assert all(entry["session"] is None for entry in artist.heard) and not other.heard
+    assert [entry["session"] for entry in echo.heard] == [None, "session-1", "session-2", "session-3"]
+
+    echo.answers.extend([calls(agent), done, calls(setup), done])
+    answering(app, "ROOT", "deny")
+    for suffix in (recommend.DENIED, recommend.DENIED_BEFORE):
+        result = turn(base, app, "ROOT", "No.", modes=[], recommendations="ask")
+        assert suffix in result["applied"][-1]
+    for invalid in ({**agent, "media": "audio/mp3"}, {**agent, "media": "image/*"}, {**agent, "connection": ""},
+                    {**agent, "model": "unknown"}, {**agent, "effort": "unknown"}, {"tool": "agent", "uid": "@"}):
+        echo.answers.extend([calls(invalid), done])
+        result = turn(base, app, "ROOT", "Invalid.", modes=[], recommendations="auto")
+        assert "refused" in result["applied"][-1]
+    assert len(artist.heard) == 2 and not other.heard and len(app.chats["ROOT"].denied) == 1
+    echo.answers.extend([calls({**agent, 'connection': 'other'}), done])
+    other.answers.extend([calls(PICK), done])
+    turn(base, app, 'ROOT', 'Stay on other.', modes=[], recommendations='auto')
+    assert len(artist.heard) == 2 and len(other.heard) == 2
+    assert 'stay on the requested model' in other.heard[-1]['text']
 
 
 @pytest.mark.syngate("ORCHESTRATOR-RECOMMEND-MODEL")
@@ -96,6 +157,7 @@ def test_an_accepted_model_takes_the_turn_over_in_a_new_session_holding_what_the
     app.connectors = {"echo": (echo := Listed(calls({"tool": "query", "uid": "@"}), calls(PICK))), "big": (big := Big())}
     outcome = turn(base, app, "ROOT", "Pick.", modes=[], recommendations="auto")
     rec = recommend.model_recommendation("big", "big-1", "hard")
+    assert 'media' not in PICK and not app.chats['ROOT'].log[-1].get('media')
     assert outcome["reply"] == "done" and outcome["applied"] == ["model → big-1: hard"] and len(echo.heard) == 2
     handover = big.heard[0]
     assert handover == {"text": assassin_ui.TREE_OFF + "\n" + recommend.handover_text("Pick.", ["model → big-1: hard"], rec), "modes": [], "session": None}

@@ -1,0 +1,6 @@
+---
+parents: [OPEN-AI-API]
+test: ~
+---
+Function calling
+sends the offered library as the `tools` of a request in place of a response format, each call of a tool a function of its own name. The tool calls of the response are the calls of one batch, applied in order, the content beside them the text said on the way; a response without any is the reply. A call of the batch whose arguments are no JSON object is refused with its reason, and the history keeps the response's text alone, never the calls, neither as tool messages nor as written lines: a response with no text leaves a neutral line naming no call.

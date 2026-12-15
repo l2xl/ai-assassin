@@ -4,4 +4,4 @@ test: {unit: 5a4254063059cacc2a8226829390515d3e0d1233872800a537b5efa8869f3974, p
 review: 84b27b1f14afb01e7c01ed134224de8d8c2eca37389045ff9c2c33218ade1c8a
 ---
 Session continuity
-holds whatever the session's size: no token bound ends a turn, restarts the session or stands in the settings, and what the session holds shrinks only by the prune verdicts brought into it.
+holds whatever the session's size: no token bound ends a turn, restarts the session or stands in the settings, and what the session holds shrinks only by the switches the user sets.

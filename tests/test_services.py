@@ -2,7 +2,7 @@
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
-"""ORCHESTRATOR-SERVICES: the model services' roles, the model ranking giving each its locators (ORCHESTRATOR-SERVICES-RANK, -RANK-CHECK),
+"""ORCHESTRATOR-SERVICES: the model services' roles and compatible inventory locators (ORCHESTRATOR-SERVICES-RANK-CHECK),
 the fallback of a call over them (ORCHESTRATOR-SERVICES-FALLBACK), the loaded-model locator, the embedding space of a measurement and the
 diagnosis; nothing is probed ahead of a call."""
 
@@ -20,25 +20,13 @@ from test_assassin_ui import app, server  # noqa: F401 -- the app and server fix
 EMBED, BACKUP = {"connection": "emb", "model": "bge-m3"}, {"connection": "cpu", "model": "small"}
 
 
-class Ranker(Heard):
-    """A chat connection whose rank agent answers `ranking`, every other agent plain text; it also serves an embedding model."""
-
-    def __init__(self, ranking):
-        super().__init__()
-        self.ranking = ranking
-
+class Mixed(Heard):
     def settings(self):
-        return {**super().settings(), "services": [{"id": "bge-m3", "name": "bge-m3", "serves": ["embedding"], "family": "bge"}]}
-
-    def dispatch(self, context, text, *args, agent=None, **kwargs):
-        if agent is not None and agent.name == services.RANK_AGENT:
-            self.heard.append({"context": context, "text": text, "model": kwargs.get("model"), "agent": agent.name})
-            return self.ranking, None
-        return super().dispatch(context, text, *args, agent=agent, **kwargs)
+        return {**super().settings(), "services": [{"id": "bge-m3", "serves": "embedding"}]}
 
 
 @pytest.mark.syngate("ORCHESTRATOR-SERVICES-SERVES")
-def test_served_kinds_in_chat_settings_and_ranking():
+def test_served_kinds_in_chat_settings_and_inventory():
     kinds = ["chat", "embedding"]
     connector = api_connection.api_connection("mixed", config=lambda: {"serves": "reranking", "models": [
         {"id": "hybrid", "serves": kinds}, "ranker"]})
@@ -53,49 +41,43 @@ def test_served_kinds_in_chat_settings_and_ranking():
 
 
 @pytest.mark.syngate("ORCHESTRATOR-SERVICES")
-def test_the_roles_are_embed_rerank_and_every_off_context_agent_but_the_rank_agent(app):
-    from ai_scratcher import synthetic
-    roles = services.roles_of(synthetic.load_agents())
-    names = [role["role"] for role in roles]
-    assert names[:2] == ["embed", "rerank"] and {"match", "scan", "prune", "commit", "explore"} <= set(names) and services.RANK_AGENT not in names
-    assert {role["role"]: role["needs"] for role in roles}["embed"] == "embedding" and all(role["needs"] == "chat" for role in roles[2:])
-    assert all(role.get("verdict") for role in roles if role["role"] in ("match", "scan", "prune"))
+def test_the_roles_are_embed_rerank_and_every_off_context_agent():
+    import synthetic
+    agents = synthetic.load_agents()
+    assert "rank" not in agents and {"match", "scan", "commit", "test"} <= agents.keys()
+    assert services.roles_of(agents) == [
+        {"role": "embed", "needs": "embedding"}, {"role": "rerank", "needs": "reranking"},
+        {"role": "commit", "needs": "chat"}, {"role": "test", "needs": "chat"},
+    ]
 
 
-@pytest.mark.real_ranking
-@pytest.mark.syngate("ORCHESTRATOR-SERVICES-RANK")
-def test_the_rank_agent_ranks_on_the_chat_model_once_per_configuration(app):
-    answer = {"roles": [{"role": "scan", "locators": [{"connection": "ranker", "model": "model-b", "effort": None}]},
-                        {"role": "embed", "locators": [{"connection": "ranker", "model": "bge-m3", "effort": None}]}]}
-    app.connectors = {"ranker": (ranker := Ranker(answer))}
-    made = app.ranked({"connector": "ranker", "model": "model-a", "effort": "low"})
-    assert [entry["agent"] for entry in ranker.heard] == [services.RANK_AGENT] and ranker.heard[0]["model"] == "model-a"
-    told = json.loads(ranker.heard[0]["text"].split("\n", 1)[1].rsplit("\n", 1)[0])  # the fenced data: connections and roles
-    assert told["connections"][0]["connection"] == "ranker" and {role["role"] for role in told["roles"]} >= {"embed", "scan"}
-    assert made["roles"]["scan"][0] == {"connection": "ranker", "model": "model-b"} and made["roles"]["embed"] == [{"connection": "ranker", "model": "bge-m3"}]
-    assert made["by"] == {"connection": "ranker", "model": "model-a", "effort": "low"}
-    assert app.ranked() is made and len(ranker.heard) == 1  # kept: no second ranking
-    app.write_settings("connections", {"new": {"base_url": "http://127.0.0.1:1/v1", "models": ["m"]}})  # the configuration changed
-    app.ranked()
-    assert len(ranker.heard) == 2 and ranker.heard[1]["model"] == "model-a"  # ranked anew, on the model that ranked last
+@pytest.mark.inventory
+def test_inventory_routes_reflect_configuration_changes_without_dispatch(app):
+    app.connectors = {"first": (first := Heard())}
+    initial = [{"connection": "first", "model": "model-a"}, {"connection": "first", "model": "model-b"}]
+    assert app.role_locators("commit") == app.role_locators("test") == initial
+    app.connectors = {"second": (second := Heard()), "first": first}
+    assert app.role_locators("commit") == app.role_locators("test") == [
+        {"connection": "second", "model": "model-a"}, {"connection": "second", "model": "model-b"}, *initial,
+    ]
+    assert app.role_locators("match") == app.role_locators("scan") == []
+    assert not first.heard and not second.heard
 
 
 @pytest.mark.syngate("ORCHESTRATOR-SERVICES-RANK-CHECK")
-def test_the_ranking_keeps_offered_models_of_the_kind_closes_agents_with_the_ranker_and_names_unserved_roles():
-    connections = [{"connection": "a", "models": [{"model": "chat-1", "serves": ["chat"]}, {"model": "emb", "serves": ["embedding"]}], "loaded": "chat-1"},
-                   {"connection": "b", "models": [{"model": "chat-2", "serves": ["chat"]}]}]
+def test_inventory_routes_keep_only_models_of_the_required_kind_in_fallback_order():
+    connections = [
+        {"connection": "a", "models": [{"model": "chat-1", "serves": ["chat"]}, {"model": "emb", "serves": ["embedding"]}]},
+        {"connection": "b", "models": [{"model": "hybrid", "serves": ["chat", "embedding"]}]},
+    ]
     roles = [{"role": "embed", "needs": "embedding"}, {"role": "rerank", "needs": "reranking"}, {"role": "scan", "needs": "chat"}]
-    answer = {"roles": [{"role": "embed", "locators": [{"connection": "a", "model": "chat-1"}, {"connection": "a", "model": "emb"}]},
-                        {"role": "scan", "locators": [{"connection": "gone", "model": "x"}, {"connection": "b", "model": "nope"},
-                                                      {"connection": "a", "model": services.LOADED}, {"connection": "b", "model": "chat-2"},
-                                                      {"connection": "a", "model": "chat-1"}, {"connection": "b", "model": "chat-2", "effort": "low"}]}]}
-    made = services.checked(answer, connections, roles, {"connection": "b", "model": "chat-2"})
-    assert made["roles"]["embed"] == [{"connection": "a", "model": "emb"}]  # a chat model serves no embedding
-    assert made["roles"]["scan"][:3] == [{"connection": "a", "model": services.LOADED}, {"connection": "b", "model": "chat-2"}, {"connection": "a", "model": "chat-1"}]
-    assert len(made["roles"]["scan"]) == 3  # at most three, the ranker already among them
-    assert made["roles"]["rerank"] == [] and "reranking" in made["unserved"]["rerank"]
-    alone = services.checked({"roles": []}, connections, roles, {"connection": "b", "model": "chat-2"})
-    assert alone["roles"]["scan"] == [{"connection": "b", "model": "chat-2"}]  # the ranker closes every agent role
+    made = services.routes(connections, roles)
+    assert made["roles"] == {
+        "embed": [{"connection": "a", "model": "emb"}, {"connection": "b", "model": "hybrid"}],
+        "rerank": [],
+        "scan": [{"connection": "a", "model": "chat-1"}, {"connection": "b", "model": "hybrid"}],
+    }
+    assert made["unserved"] == {"rerank": services.UNSERVED.format(kind="reranking")}
 
 
 @pytest.mark.syngate("ORCHESTRATOR-SERVICES-FALLBACK")
@@ -115,20 +97,16 @@ def test_every_call_is_served_by_the_first_answering_locator_and_fails_naming_ea
     with pytest.raises(services.service_failure) as failed:
         services.serve("embed", [EMBED, BACKUP], call)
     assert str(failed.value) == "embed → emb/bge-m3: connection refused, → cpu/small: connection refused"
-    with pytest.raises(services.service_failure, match=services.NO_RANKING):
+    with pytest.raises(services.service_failure, match="unserved: no configured connection serves embedding"):
         services.serve("embed", [], call)
 
 
 @pytest.mark.parametrize('role', ['embed', 'rerank'])
-def test_utility_call_falls_back_on_bad_ca_and_sends_the_selected_models_key(app, tmp_path, monkeypatch, role):
-    from ai_scratcher.api_connection import api_connection
+def test_utility_call_falls_back_on_bad_ca_and_sends_the_selected_models_key(app, monkeypatch, role):
     ranked(app, {role: [EMBED, BACKUP]})
     config = {'base_url': 'https://offline.invalid/v1', 'api_key': 'shared',
               'models': [{'id': 'other', 'api_key': 'other-key'}, {'id': 'small', 'api_key': 'utility-key'}]}
-    bad = api_connection('emb', cwd=tmp_path, config=lambda: {**config, 'ca': 'missing.pem'})
-    good = api_connection('cpu', config=lambda: config)
-    app.connectors = {'emb': bad, 'cpu': good}
-    app.ranked({'connector': 'emb', 'model': 'any'})
+    connections = {'emb': {**config, 'models': ['bge-m3'], 'ca': 'missing.pem'}, 'cpu': config}
     requests = []
 
     def respond(request, **kwargs):
@@ -137,9 +115,12 @@ def test_utility_call_falls_back_on_bad_ca_and_sends_the_selected_models_key(app
         return io.BytesIO(json.dumps(answer).encode())
 
     monkeypatch.setattr('urllib.request.urlopen', respond)
+
     def measure():
+        assert app.write_settings('connections', connections)
         embed, rerank = app.rankers()
         return embed(['text']) if role == 'embed' else rerank('q', ['text'])
+
     assert measure() == ([[0.75]] if role == 'embed' else [0.75])
     config['models'][1].pop('api_key')
     app.vectors.clear()
@@ -209,7 +190,6 @@ def test_a_measurement_keeps_its_embedding_calls_on_the_model_its_first_answerin
             return [[1.0] for _ in texts]
         return embed
     app.connectors = {"emb": Served(), "cpu": Served()}
-    app.ranked({"connector": "emb", "model": "any"})  # a stub ranker: the fixed ranking above
     import ai_scratcher.services as module
     real, module.embedder = module.embedder, embedder
     try:
@@ -222,25 +202,26 @@ def test_a_measurement_keeps_its_embedding_calls_on_the_model_its_first_answerin
 
 
 @pytest.mark.syngate("ORCHESTRATOR-SERVICES-DIAGNOSE")
-def test_the_diagnosis_names_the_ranking_its_failure_and_every_chat_not_idle(app):
+@pytest.mark.inventory
+def test_the_diagnosis_names_current_routes_and_every_chat_not_idle(app):
     from ai_scratcher import assassin_status
-    app.connectors = {"heard": Heard()}
-    assert app.services_state()["ranking"] is None
-    ranked(app, {"embed": EMBED, "default": {"connection": "heard", "model": "model-a"}})
-    app.ranked({"connector": "heard", "model": "model-a"})
+    app.connectors = {"emb": (mixed := Mixed())}
     app.chats["ROOT"] = chat = app._chat("ROOT")
     chat.queue.append({"text": "Meanwhile."})
     found = app.services_state()
-    assert found["ranking"]["roles"]["embed"] == [EMBED] and found["ranking"]["by"] == {"connection": "heard", "model": "model-a"}
-    assert found["failure"] is None and found["chats"]["ROOT/1"]["queue"] == ["Meanwhile."]
+    assert set(found) == {"roles", "unserved", "chats"}
+    assert set(found["roles"]) == {"embed", "rerank", "commit", "test"}
+    assert found["roles"]["embed"] == [EMBED]
+    assert set(found["unserved"]) == {"rerank"}
+    assert found["chats"]["ROOT/1"]["queue"] == ["Meanwhile."]
     out = io.StringIO()
     assassin_status.report(found, out)
     text = out.getvalue()
-    assert "model ranking: by heard/model-a" in text and "✓ embed → emb/bge-m3" in text and "queued: Meanwhile." in text
-    app.ranking, app.ranking_failure = None, {"by": {}, "error": "heard/model-a: refused", "at": 0}
-    out = io.StringIO()
-    assassin_status.report(app.services_state(), out)
-    assert "none yet" in out.getvalue() and "last ranking FAILED — heard/model-a: refused" in out.getvalue()
+    assert "model services:" in text and "✓ embed → emb/bge-m3" in text and "queued: Meanwhile." in text
+    assert "✓ commit → emb/model-a, emb/model-b" in text and "✓ test → emb/model-a, emb/model-b" in text
+    assert "✗ rerank: unserved" in text
+    assert "match" not in text and "scan" not in text
+    assert not mixed.heard
 
 
 def test_the_status_tool_finds_the_server_record_above_and_tells_a_gone_server(tmp_path, capsys):
@@ -258,6 +239,5 @@ def test_the_status_tool_reads_the_live_servers_services(server, capsys):
     (app.root / assassin_status.SERVER_FILE).write_text(json.dumps({"pid": os.getpid(), "port": int(base.rsplit(":", 1)[1]), "token": app.token}))
     assert assassin_status.main(["--root", str(app.root), "--json"]) == 0
     told = json.loads(capsys.readouterr().out)
-    assert told["ranking"] is None and "version" not in told and told["server"]["pid"] == os.getpid()
-    app.ranking_failure = {"by": {}, "error": "refused", "at": 0}
-    assert assassin_status.main(["--root", str(app.root)]) == 3  # the last ranking failed
+    assert set(told) == {"roles", "unserved", "chats", "server"} and told["server"]["pid"] == os.getpid()
+    assert assassin_status.main(["--root", str(app.root)]) == 0

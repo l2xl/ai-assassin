@@ -1,0 +1,7 @@
+---
+parents: [SYNGATE-MODEL]
+order: 60
+test: ~
+---
+Tree refresh
+treats an item removed between directory listing and file reading as absent in both full-tree and single-item lookups, leaving other items available.

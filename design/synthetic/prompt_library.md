@@ -1,25 +1,53 @@
 # Prompt library
 
-**Prompt library.** The markdown files under the package's `prompts/` folder, by file stem
-(`synthetic.LIBRARY`), read from the files anew whenever a prompt is needed — every round of every turn, a skill call, the
-default prompt, the answer schema — and never kept between two reads: `LIBRARY`, `SKILLS`, `PROMPTS` and `ANSWER_SCHEMA` are live
-views that build themselves from the files at every access, a turn taking one consistent read of them per round. Each file is opened by a front matter: `kind` — `skill`, `tool` or `agent` ([agents.md](agents.md)) — a
-`description`, `default` and, for a skill, `delivery`. A default skill heads the default prompt; a default tool —
-the read-only grep tool — is the one tool an off-context agent has without listing it, a verdict agent
-aside ([agents.md](agents.md)). A *tool* defines the format of a structured answer the
-harness turns into a call whose result reaches the model with the next turn; a *skill* is
-description only — the round of calling tools (`call_tool.md`, with `call_tool_text.md` and `call_tool_structured.md`), the rules of the DAG
-(`syngate.md`) and the format of the reply (`reply.md`: the lead first, a long or secondary list —
-tests run, items reworded, files changed — written as a collapsed `<details>` section the chat
-shows folded to its summary) are skills. The default prompt — deliberately not a `CLAUDE.md` — is composed from
-the library: the default skills, the list of the skills on request by name and description, then
-every tool definition. `{"tool": "skill", "name"}` brings a skill on request back as the next
-prompt, the way a query's result comes back.
+The package’s `prompts/` folder holds Markdown prompts named by file stem. `synthetic.LIBRARY`,
+`SKILLS`, `PROMPTS` and `ANSWER_SCHEMA` are live views that reread the files on each access.
+Each round uses one consistent read for the default prompt, answer schema and skill calls.
 
-**Skill delivery.** A skill naming a `delivery` — `text` or `native`, the library delivery a
-connection declares — enters a system prompt only on a connection of that delivery, as a default
-skill or by an agent's lists alike; a skill naming none enters on every connection. It keeps
-what only one carrier of the answer needs out of the other's prompt: `call_tool.md` states the round
-every connection runs and no carrier, `call_tool_text.md` (`text`) the answer object written as the
-message content or its plain form with a fenced block, and `call_tool_structured.md` (`native`) the
-answer tool ([answer.md](answer.md)).
+Each prompt’s front matter gives its `description` and `kind`.
+
+- A **skill** adds instructions to the model’s context. `syngate.md` gives the DAG rules.
+  `reply.md` puts the main point first and folds long or supporting lists of tests, reworded
+  items or changed files into a `<details>` section that initially shows only its summary.
+- A **tool** defines the calls a model can include in an answer. The harness runs the calls
+  and returns their results in the next prompt.
+- An **agent** prompt guides one conversation for one purpose. An **off-context agent** such
+  as `commit` or `test` runs an ordinary chat from that prompt and a request, without a DAG
+  seed. Only the harness invokes **orchestrator agents** such as `match` and `scan` and uses
+  their results to guide a chat. These private exchanges stay out of chat history.
+
+## Prompt delivery
+
+The harness builds the default prompt from the offered library without a `CLAUDE.md`.
+For `text` delivery it includes the default skills, the names and descriptions of skills on
+request, then every offered tool definition. `{"tool": "skill", "name": "test_setup"}` returns
+the requested skill as the next prompt. For `native` delivery the seed contains the applicable
+default skills and the connector supplies tool definitions and on-request skills.
+
+An off-context agent lists every skill it needs, even those marked `default: true`.
+Available default tools such as read-only grep reach both context-bound and off-context
+chats even when unlisted. Orchestrator agents receive no tools or skills.
+
+A skill’s `delivery`, if set, must match the connection for the skill to enter a system
+prompt, whether by default or through an agent’s list. `call_tool.md` describes the round
+for all connections. `call_tool_text.md` (`text`) describes the answer object in the message
+or the plain form with a fenced block. `call_tool_structured.md` (`native`) describes the answer tool.
+
+## Function declarations
+
+The same `calls` that define the answer schema supply `synthetic.function_tools` with one
+OpenAI chat completion function per call. Each uses the call’s name and `description`, typed
+parameters with text from `describe`, and the `required` list. Extra fields are forbidden.
+When alternatives share a call name, as the three grep tools do, only the first declares it.
+
+The `skill` function lists on-request skills as `name` values with their descriptions.
+The `agent` function lists only off-context agents as `name` values. A chat can also delegate
+by `uid` to a context-bound agent whose DAG seed is anchored at that item. Either agent is a
+**subagent** when another chat delegates work to it.
+
+## Prompt authoring
+
+Start a tool, skill or callable off-context agent from `tool.md`, `skill.md` or `subagent.md`
+under `src/ai_scratcher/prompt_templates/`. Only `prompts/` is read at runtime. Before publishing,
+check the prompt against the library parser and its handler or connector. Give each call a
+`description` and each field a `describe` entry. Keep instructions short, technical and free of repetition.

@@ -15,17 +15,18 @@ shape follows what the page shows and what the next session is built from, not w
   tells message from reply, a calls answer parsed into a `calls` step, a subagent's transcript read
   back afterwards. The event lines themselves, the request bodies, the response format a request
   went with and the status of a refusal are gone once the step is built.
-- **Whole exchanges are missing.** A retry after a load refusal, a fallback to the next response
-  format, the embedding and rerank calls of the file measuring, the match gate and its verdict agent,
-  the prune, scan and other verdict agents, and the probes of a role that moved on leave no message
-  and no step. The seed context of a round is not kept either: only the composed system prompt of the
-  session's start (`keep.context`).
-- **It is rewritten, not appended.** The whole file is written at once, debounced. Cuts, pruning
-  verdicts, the removal of a failed turn's message, `erase`, a `resume`, a rename and a filed
+- **Whole exchanges are missing.** The chat log omits retries after a load refusal, response format
+  fallbacks, the embedding and rerank calls used to measure files and the probes of a role that
+  moved on. The harness's exchanges with private orchestrator agents such as `match` and `scan`
+  appear only in the wire log for diagnostics. They create no separate chat and leave no message
+  or step in chat history. Of the system prompts sent across rounds, the chat log keeps only the
+  one composed at the session's start (`keep.context`).
+- **It is rewritten, not appended.** The whole file is written at once, debounced. Cuts, manual
+  pruning, the removal of a failed turn's message, `erase`, a `resume`, a rename and a filed
   conversation all change what was recorded. A turn in flight is never part of the record
   (`Chat.record` leaves it out), so a crash in the middle of a turn loses its steps, and those are
   the turns that most need a look.
-- **It is the AI's own reading.** The log tool and the `history` agent read the chat record, with
+- **It is the AI's own reading.** The log tool reads the chat record, with
   folded text and dropped results withheld. Raw payloads in it would flood those reads and put back
   what the user took out.
 
@@ -36,30 +37,30 @@ So the wire log is its own record: append-only, raw, written as it happens, and 
 Three layers record, each the part of an exchange only it can see:
 
 1. **Orchestrator** (`assassin_ui`: `start_turn`, `chat`, `_session_context`, `_match`,
-   `run_verdict`, `_prune_turn`, `_scan_hold`, `_settle_setup`, `_permit`). It records the turn
+   `run_verdict`, `_scan_hold`, `_settle_setup`, `_permit`). It records the turn
    path: the message that opened the turn, every decision it took before or between rounds, every
    round handed to a connection with the system prompt and text as handed over, the answer as it
    came back (before `parse_reply`), the refusal of a malformed answer, and the reply or error that
    closed the turn.
-2. **Model services** (`services`: `post`, `embedder`, `reranker`, and verdict dispatches through
-   `synthetic.verdict`). It records every call to a role with the role, the locator it was served
-   by, the request and the raw result.
+2. **Model services and agents** record each call's role, locator, request and raw result.
+   `services.post` covers embedding and reranking. `synthetic.verdict` records calls to private
+   orchestrator agents and `synthetic.query` records calls to visible off-context agents such as
+   `commit` and `test`.
 3. **AI connections** (`api_connection.dispatch` / `stream`, `claude_code_connector.dispatch`). It
    records the wire itself: HTTP bodies and streamed lines, or the CLI's argv, input and output.
 
 One recorder, `wirelog`, serves all three. A layer never takes a log argument. The Orchestrator
 binds the recorder to the turn (session address and turn address) for the thread running it. Every
-thread it starts for that turn (a background prune verdict) carries the binding over explicitly; a
-delegated or an off-context session is a session of its own and binds its own. A layer that finds no binding
-records nothing: a call made outside any turn belongs to no chat and stays out of the log. It is
-told on the server's error output, as now.
+thread it starts for that turn carries the binding over explicitly. A subagent, whether context-bound
+or off-context, binds its own session and turn. A layer that finds no binding records nothing.
+Calls outside any turn belong to no chat and go to the server's error output alone.
 
-One round therefore shows up at two layers on purpose. The Orchestrator's `dispatch` entry says what
-the harness asked. The connection's `request` entries say what the provider was actually sent:
-several of them where retries or format fallbacks happened, and none where the turn was stopped
-before sending. For Claude Code the CLI composes the provider request itself, so its argv and input
-are the deepest wire the harness has. The two layers share their large payloads through blobs, so
-the duplication costs a reference.
+A round can appear at several layers. The Orchestrator's `dispatch` entry says what the harness
+asked. For a visible off-context agent, the agent's `request` also records the prompt and input
+sent to its chosen model. The connection's `request` entries say what the provider was actually
+sent, with one entry per attempt and none where the turn stopped before sending. For Claude Code
+the CLI composes the provider request itself, so its argv and input are the deepest wire the harness
+has. The layers share their large payloads through blobs, so the duplication costs a reference.
 
 ## Entry format
 
@@ -74,26 +75,30 @@ An entry is one JSON object on one line:
 - `n`: the entry's number in its session, 1 up. It counts on across turns and server
   runs, so `after=n` reads are exact. A restart takes the next number from the file's last line.
 - `at`: wall-clock seconds, the time the entry was made.
-- `turn`: the turn address `<session>:<n>` it belongs to. A verdict agent's exchanges carry the
-  address of the turn it serves, and the agent's name sits in `origin`.
+- `turn`: the turn address `<session>:<n>` it belongs to. A private orchestrator agent's exchanges
+  carry the address of the turn it serves. A visible off-context agent's exchanges carry its own
+  turn address, for example `commit/7:1`.
 - `kind`, one of:
   - `message`: the user's or a parent turn's message that started the turn, or a queued message
     delivered between rounds.
   - `decision`: an Orchestrator decision: agent match, measured heavy files, context update,
-    pruning replay or fork, a setup or permission recommendation and its answer, a security scan
-    and how it was settled, the round fuse or the stall closing.
+    replay or fork after manual pruning, a setup or permission recommendation and its answer, a
+    security scan and how it was settled, the round fuse or the stall closing.
   - `dispatch`: a round handed to a connection: system prompt and text, model, effort, modes,
     session.
-  - `request`: one call sent to a provider, a model service or the CLI.
+  - `request`: one call to a provider, a model service, an agent's model locator or the CLI.
   - `chunk`: one or more consecutive raw lines of a streamed answer, flushed at most every 0.25 s
     and at the stream's end, so the log is live without one entry per token.
   - `response`: the end of a call: status, closing body or exit status, usage.
   - `answer`: what a connection's dispatch returned to the Orchestrator, before parsing.
   - `failure`: see *Failures*.
   - `reply`: the reply or error that closed the turn.
-- `origin` and `target`: who sent and who received, each as one line: `user`, `orchestrator`,
-  `service embed`, `agent prune`, `connection <name>`, `cli claude`, or a URL with its method, or the
-  role with its locator (`embed → local/bge-m3`).
+- `origin` and `target` name the sender and recipient, each on one line. Examples include `user`,
+  `orchestrator`, `service embed`, `connection <name>`, `cli claude`, a URL with its method and a
+  role with its locator (`embed → local/bge-m3`). Both private orchestrator agents and visible
+  off-context agents use `agent <name>` as the request's `origin`, for example `agent match` or
+  `agent commit`. The `target` names the role and model locator, as in `agents.commit → local/qwen`.
+  The response reverses `origin` and `target`.
 - `answers`: on a `chunk`, `response` or `failure`, the `n` of the request or dispatch it answers.
   Null otherwise.
 - `stage`: on a `failure`, the layer and step that raised it. Null otherwise.
@@ -107,7 +112,9 @@ What a payload holds by layer:
 | API connection | the body as sent, response format and retry attempt included, headers less credentials | the `data:` lines as received | HTTP status; for a refusal, its body |
 | Claude Code | argv, the system prompt file's text, the stream-json user message written to stdin | stdout event lines verbatim | exit status, the last 40 lines of stderr |
 | Embed | model, the number of texts and the texts | n/a | the count and dimension of the vectors, never the vectors |
-| Rerank, verdict | the body or agent data as sent | n/a | the raw answer |
+| Rerank | the body as sent | n/a | the raw answer |
+| Private orchestrator agent | model, effort, system prompt and text | n/a | the raw answer |
+| Visible off-context agent | model, effort, modes, session, system prompt, text and any images | n/a | the raw answer and session ID |
 
 Images in a request are kept in their blob like any payload. They are not summarised: the wire log
 holds what was sent.
@@ -116,8 +123,8 @@ holds what was sent.
 
 ```
 <root>/assassin_wire/
-    <UID>/<s>.jsonl      one session's entries, appended, one line each
-    <agent>/<s>.jsonl    an off-context session's
+    <UID>/<s>.jsonl      one context-bound session's entries, appended, one line each
+    <agent>/<s>.jsonl    one visible off-context agent's session, in the same format
     <UID>.jsonl          an item's legacy log of the earlier per-item layout, read as `<UID>/legacy`, never appended to
     blobs/<sha256>       one payload past the limit, written once
 ```
@@ -158,17 +165,17 @@ one, the request it answers. These cases are covered:
   socket error. A load refusal and a format refusal each get their own failure before the retry's
   new request.
 - a malformed answer (`orchestrator parse`): the `protocol_error` and the answer as received.
-- a model service call failing on a locator (`service <role>`, `agent <name>`): what failed, and the
-  locator the call moves on to, or none.
+- a model service call failing on a locator (`service <role>`). The entry names the failed locator
+  and the next one to try, if any.
+- a connection error for either kind of agent (`agent <name>`). If the harness cannot read a
+  private orchestrator agent's answer, it also records the answer as received under that stage.
 - a turn failing at a phase (`orchestrator <phase>`): the phase and the diagnosis the turn ends with.
-- a verdict agent whose answer cannot be read (`agent <name>`): the answer as received.
 - a turn ended by a stop, a harness bug or an engine restart (`orchestrator stop`,
   `orchestrator interrupted`, `orchestrator restart`).
 - a CLI that exits non-zero or without a result event (`cli claude`): exit status and stderr tail.
 
-A failure that surfaces after its turn ended joins that turn's entries by address: a late prune
-verdict, a background agent's error. Its `n` still takes the next number in the chat, so the file
-stays in the order things happened.
+A failure that surfaces after its turn ends keeps that turn's address and takes the next `n` in
+the session, so the file stays in the order things happened.
 
 ## Harmless recording
 

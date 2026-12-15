@@ -1,4 +1,4 @@
-# Open Trader
+# AI Assassin
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
@@ -379,6 +379,8 @@ def load_tree(syngate_dir=None):
             continue
         try:
             data = parse_item(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:  # another session removed or renamed the item after the directory scan
+            continue
         except yaml.YAMLError as exc:
             errors.append(f"{uid}: unparsable YAML: {exc}")
             continue
@@ -1125,6 +1127,11 @@ def parse_setup(items, item, value):
         setup["report"] = value["report"]
     if value.get("env") is not None:
         env = value["env"]
+        if isinstance(env, str):  # the answer schema declares the map as a JSON string: an open object is no strict object
+            try:
+                env = json.loads(env)
+            except ValueError:
+                env = None
         if not isinstance(env, dict) or not all(isinstance(k, str) and k and isinstance(v, str) for k, v in env.items()):
             raise tree_error("'env' of a test setup must map variable names to text values")
         setup["env"] = dict(env)

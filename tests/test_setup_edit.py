@@ -56,7 +56,7 @@ def test_cli_flags_and_edit_call_write_the_setup_with_bindings_under_stamp(tmp_p
     # the edit call: a setup alone is a whole edit, query reads it back, null removes it
     items, _ = syngatelib.load_tree(syngate_dir)
     setup = {"run": "cargo test {names}", "files": ["src/**/*.rs"], "report": "tap", "env": {"K": "$KEY"}}
-    call = {"tool": "edit", "uid": "LEAF", "setup": setup}
+    call = {"tool": "edit", "uid": "LEAF", "setup": {**setup, "env": '{"K": "$KEY"}'}}  # the schema declares `env` as a JSON string
     assert synthetic.parse_reply({"kind": "calls", "calls": [call]}) == ("calls", [call])
     before = syngatelib.item_stamp(items, "LEAF")
     assert synthetic.apply_call(items, "ROOT", call, syngate_dir=syngate_dir) == "- edited LEAF"
@@ -65,7 +65,11 @@ def test_cli_flags_and_edit_call_write_the_setup_with_bindings_under_stamp(tmp_p
     assert syngatelib.item_stamp(items, "LEAF") != before
     reloaded, errors = syngatelib.load_tree(syngate_dir)
     assert not errors and reloaded["LEAF"].setup == setup and reloaded["LEAF"].tests == {None: None}
-    for bad in ({"run": "x", "shell": True}, {"files": ["a"]}, {"run": "x", "report": "xml"}, {"run": "x", "env": {"K": 1}}):
+    # the call declares `env` as a JSON object written as a string: it is read as the mapping the item stores
+    assert syngatelib.parse_setup(items, items["LEAF"], {"run": "run", "env": '{"TOKEN": "$RUN_SECRET"}'})["env"] == {"TOKEN": "$RUN_SECRET"}
+    assert syngatelib.parse_setup(items, items["LEAF"], {"run": "run", "env": {"TOKEN": "$RUN_SECRET"}})["env"] == {"TOKEN": "$RUN_SECRET"}
+    for bad in ({"run": "x", "shell": True}, {"files": ["a"]}, {"run": "x", "report": "xml"}, {"run": "x", "env": {"K": 1}},
+                {"run": "x", "env": '{"K": 1}'}, {"run": "x", "env": "not json"}):
         with pytest.raises(syngatelib.tree_error):
             synthetic.apply_call(items, "ROOT", {"tool": "edit", "uid": "LEAF", "setup": bad}, syngate_dir=syngate_dir)
     assert items["LEAF"].setup == setup

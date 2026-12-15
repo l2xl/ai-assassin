@@ -9,6 +9,9 @@ requires:
     output: "true"
 calls:
   grep:
+    description: "Search the project's work tree with git grep; the command line after `git grep`"
+    describe:
+      command: "The command line after `git grep`, e.g. `-n 'def main' -- src`"
     required: [command]
 ---
 # Grep

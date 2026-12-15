@@ -75,8 +75,7 @@ def judgement_data(agents, names, message, history):
 
 
 def confirm(match_agent, agents, names, message, history, judge):
-    """The name of the shortlisted agent the match agent confirms for the message, None for none -- an answer naming no shortlisted agent
-    being none. `judge(agent, data)` returns the JSON answer of the verdict agent `agent` -- narrowed to `names` -- over the `data` text."""
+    """Ask the orchestrator's match agent to confirm a shortlisted off-context agent. Return None for any other answer."""
     if not names:
         return None
     answer = judge(shortlisted(match_agent, names), judgement_data(agents, names, message, history))

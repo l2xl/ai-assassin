@@ -91,6 +91,41 @@ def test_the_parts_an_api_reply_media_step_returns_are_kept_in_the_media_store_a
     assert app.media.read(ref["digest"]) == (WAV, "audio/wav")
 
 
+def picture(on_step):
+    on_step({"kind": "media", "parts": [{"media_type": "image/png", "data": base64.b64encode(PNG).decode(), "name": "reply.png"}]})
+    return {"kind": "text"}
+
+
+@pytest.mark.syngate("MEDIA-ONLY-REPLY")
+def test_only_stored_media_of_this_round_can_complete_a_blank_reply(server):
+    base, app = server
+    ref = reference(PNG, "image/png", "reply.png")
+
+    def earlier(on_step):
+        picture(on_step)
+        return {"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]}
+
+    def broken(on_step):
+        on_step({"kind": "media", "parts": [{"media_type": "image/png", "data": "!"}, {**ref, "digest": "0" * 64}]})
+        return ""
+
+    connection = Scripted(earlier, " ", broken, picture)
+    app.connectors = {"echo": connection}
+    assert turn(base, app, "LEAF-001", "Draw")["reply"] == ""
+    assert len(connection.heard) == 4
+    assert all("carries no text" in request["text"] for request in connection.heard[2:])
+    reply = live_chat(base, app, "LEAF-001")["log"][-1]
+    assert reply["role"] == "ai" and reply["text"] == "" and reply["media"] == [ref, ref]
+    assert app.media.read(ref["digest"]) == (PNG, "image/png")
+
+
+def test_media_only_reply_is_visible_in_the_chat(server, chrome):
+    page = open_chat(server, chrome, echo=Scripted(picture))
+    send(page, "LEAF-001", "Draw")
+    page.wait(f"{BLOCK}.querySelector('.chat-msg.ai:not(.interim) img.media-part')?.naturalWidth === 1")
+    assert page.eval(f"{BLOCK}.querySelectorAll('.chat-log img.media-part').length") == 1
+
+
 class SeeingEcho(EchoConnector):
     """The page tests' connection with models taking PNG images alone, keeping the parts every dispatch was handed."""
 

@@ -7,5 +7,3 @@ review: d7d1fe366714dd6a5cefefa66fc0b94f4d23b4b32ff48364c16829f251c0a5a3
 ---
 Files tool
 lists a folder of the project and reads a file by line range in every mode, changing nothing, the result coming back as the next prompt.
-
-[design/tools/files.md](design/tools/files.md)

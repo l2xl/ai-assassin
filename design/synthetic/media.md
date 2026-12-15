@@ -72,14 +72,8 @@ session head — carries the texts, each part standing as one line naming it, ne
 
 ## Media in a reply
 
-Only an OpenAI-compatible model that declares an output type answers with media, and only audio is specified by the API: such
-a model's request carries `modalities: ["text", "audio"]` with the `audio` setting of the connection (`voice`, `format`), and
-the audio the stream returns becomes a part of the reply, its transcript the reply's text where the answer holds no other.
-Images in a chat completions answer are not part of the API — gateways return them each their own way — so an image output type
-is declared and carried only for a server whose answer shape a live call has shown; until then it is refused as a settings
-problem. The answer schema and the tool calls are untouched: media is beside the answer, never a field of it.
+The answering model may return declared image, PDF, audio or video parts alongside its answer, not inside the tool-call JSON. A stored part can stand alone without text. An audio transcript supplies text when the model gives none. Output declarations describe what a configured gateway can carry; they do not establish compatibility with any particular provider.
 
-## Statements this design supersedes
+To use a different model for generation, choose a connection and model from `models` by `media.output`. The `media` field on `agent` or `setup` requests a concrete MIME type. Approval runs that pair in a separate session. The original chat displays the resulting parts by digest; its model receives their names, not the bytes or the child’s transcript. There is no separate generator configuration.
 
-`design/connections/open_ai_api.md` (the model's text alone), `design/connections/api_turn.md` (images only as a WebSurf
-screenshot) and `design/tools/websurf.md` (the one case a prompt carries images) are reworded to agree with it.
+The API connection designs describe how these parts travel on the wire.

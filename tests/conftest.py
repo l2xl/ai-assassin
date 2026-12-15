@@ -28,7 +28,7 @@ for _name in ("syngatelib", "syngate", "assassin_ui", "synthetic", "check_self_a
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "syngate(uid, name=None): bind this test to a leaf binding")
-    config.addinivalue_line("markers", "real_ranking: the app's model ranking asks the rank agent, as the server does")
+    config.addinivalue_line("markers", "inventory: use the real model inventory instead of scripted routes")
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -81,25 +81,17 @@ def syngate_tree(tmp_path):
 
 
 def ranked(app, roles):
-    """Stand a fixed model ranking on `app` -- role -> a model locator or a list of them, best first -- in place of the rank agent, the
-    ranking kept made anew from it at the next turn. A `default` entry serves every agent of the app's library the entries do not name."""
+    """Give a scripted app fixed locators, with `default` serving any agent not named explicitly."""
     from ai_scratcher import services, synthetic
-    agents = synthetic.load_agents(app.library)
     named = {role: services.locators(entry) for role, entry in roles.items()}
     default = named.pop("default", [])
-    app.fixed_ranking = {**{name: list(default) for name in agents if name != services.RANK_AGENT}, **named}
-    app.ranking = None
+    app.service_routes = lambda: {"roles": {**{name: list(default) for name in synthetic.load_agents(app.library)}, **named}, "unserved": {}}
 
 
 @pytest.fixture(autouse=True)
-def fixed_ranking(request, monkeypatch):
-    """The model ranking of every app is the one `ranked` stood on it -- none by default, every role unserved -- and asks no model, so a stub
-    connection hears the turns alone; a test marked `real_ranking` has its app ask the rank agent, as the server does."""
-    if request.node.get_closest_marker("real_ranking"):
+def scripted_routes(request, monkeypatch):
+    """Keep incidental service calls from consuming scripted chat answers. Inventory tests run without this stub."""
+    if request.node.get_closest_marker("inventory"):
         return
     from ai_scratcher import assassin_ui
-
-    def rank_models(self, ranker):
-        roles = {role: list(listed) for role, listed in (getattr(self, "fixed_ranking", None) or {}).items()}
-        return {"roles": roles, "unserved": {}}
-    monkeypatch.setattr(assassin_ui.AssassinApp, "rank_models", rank_models)
+    monkeypatch.setattr(assassin_ui.AssassinApp, "service_routes", lambda self: {"roles": {}, "unserved": {}})

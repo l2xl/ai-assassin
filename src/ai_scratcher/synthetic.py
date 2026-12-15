@@ -1,4 +1,4 @@
-# Open Trader
+# AI Assassin
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
@@ -8,28 +8,17 @@ import hashlib
 import json
 import os
 import re
-import signal
 import subprocess
-import tempfile
 import threading
-import time
-import uuid
 from collections.abc import Mapping
-from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
 import yaml
 
-from . import cc_transcript, syngatelib
+from . import syngatelib
 from . import tiering, wirelog
 
-CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
-CLAUDE_MODEL_EFFORTS = {"fable": CLAUDE_EFFORTS, "opus": CLAUDE_EFFORTS, "sonnet": CLAUDE_EFFORTS, "haiku": CLAUDE_EFFORTS}
-CLAUDE_MODELS = tuple(CLAUDE_MODEL_EFFORTS)
-AGENT_TOOLS = ("Agent", "Task")
-WORKFLOW_TOOL = "Workflow"
-ANSWER_TOOL = "StructuredOutput"
 PLUGIN_NAME = "synthetic"
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
@@ -45,13 +34,12 @@ CONTEXT_UPDATE = "Context update -- what changed since this session started:\n"
 
 
 class prompt(NamedTuple):
-    """One markdown file of the library: its stem is the name, its front matter the `kind` (skill|tool|agent), the `description`
-    listing it and whether it is default -- a skill in the default prompt, a tool in every agent but a verdict one; the text is the body after the front matter. A tool's `calls`
-    map each call it defines to its `required` string fields and its `optional` JSON-schema properties. An agent's `tools` and `skills`
-    are the lists of the library prompts its system prompt holds, its `schema` the answer schema of a verdict agent and its
-    `examples` the phrasings it is matched from a message by. A skill's `delivery` names the library delivery of the connections
-    whose system prompts it enters, None for every connection. Its `requires` are the commands it needs to be offered, its `feature` the
-    facility it serves as one of several alternatives, preferred by its `rank`."""
+    """One Markdown prompt named by file stem, with front matter and body text. Its `kind` is skill, tool or agent.
+    Default skills enter the default prompt and default tools reach both kinds of chat. A skill's `delivery` limits it
+    to matching connections. A tool's `calls` specify required strings and optional JSON schema properties.
+    Off-context agents list `tools` and `skills`, with optional matching `examples` and startup `prefill`.
+    Orchestrator agents declare their answer `schema`. The offer checks `requires` and uses `rank` to choose
+    among alternatives for a `feature`."""
     name: str
     kind: str
     description: str
@@ -92,7 +80,7 @@ def read_prompt(path):
                   meta.get("schema") if isinstance(meta.get("schema"), dict) else None, names_of(meta.get("examples")),
                   meta["delivery"] if meta.get("delivery") in DELIVERIES else None, requirements_of(meta.get("requires")),
                   str(meta["feature"]) if meta.get("feature") else None, rank_of(meta.get("rank")),
-                  meta.get("prefill") if meta.get("kind") == "agent" and meta.get("prefill") in ("git-status", "model-inventory") else None)
+                  meta.get("prefill") if meta.get("kind") == "agent" and meta.get("prefill") == "git-status" else None)
 
 
 def load_prompts(prompts_dir=None):
@@ -167,6 +155,12 @@ def native_prompt(library):
     return "\n".join(entry.text for entry in library.values() if entry.kind == "skill" and entry.default and delivers(entry, "native"))
 
 
+def seed_head(connection, library=None):
+    """The default prompt for the connection's library delivery."""
+    compose = native_prompt if getattr(connection, "library_delivery", "text") == "native" else default_prompt
+    return compose(read_library(library))
+
+
 def library_calls(library):
     """The calls the tools of `library` define: name -> its required fields."""
     return {name: tuple(spec.get("required") or ()) for entry in library.values() if entry.kind == "tool" for name, spec in (entry.calls or {}).items()}
@@ -178,14 +172,13 @@ def load_agents(library=None):
 
 
 def is_verdict(agent):
-    """Whether the agent is a verdict agent: one whose prompt declares an answer schema."""
+    """The current library marks harness-only orchestrator prompts with a dedicated answer schema."""
     return agent.schema is not None
 
 
 def agent_library(agent, library=None, delivery=None):
-    """The prompts of the library an agent's lists name -- its skills, then its tools, in their order -- then the default tools of the library
-    its tool list lacks, the library's other prompts left out; a verdict agent has none. With a `delivery`, a listed skill naming another one
-    is left out too."""
+    """An off-context agent gets its listed skills and tools in order, then any missing default tools.
+    A specified `delivery` filters out incompatible skills. Orchestrator agents get neither skills nor tools."""
     library = read_library(library)
     if is_verdict(agent):
         return {}
@@ -207,9 +200,11 @@ def agent_calls(agent, library=None):
 
 
 def agent_schema(agent, library=None, text=True):
-    """The answer schema of an agent's turn: a verdict agent's own, else the structured answer of the tools its `tools` list names, with
-    its `text` field or without as `answer_schema` builds it."""
-    return agent.schema if is_verdict(agent) else answer_schema(agent_library(agent, library), text)
+    """A private agent supplies its own schema. An off-context agent uses its own library without a CLI skill plugin."""
+    if is_verdict(agent):
+        return agent.schema
+    offered = agent_library(agent, library, "text" if text else "native")
+    return answer_schema(offered, text, plugin=False)
 
 
 # The shipped library and what derives from it, each re-read from the prompt files whenever it is read: an edit of a prompt reaches the
@@ -264,7 +259,7 @@ ANSWER_REFUSED = "Your last answer was refused. No calls ran: {error}\nAnswer ag
 # A calls answer that carries no call: a model that writes its plan into `text` and stops there is told where the calls go, since the bare rule gave it nothing to mend.
 NO_CALLS = ("tree calls must be a non-empty JSON list of objects: your `kind: calls` answer gave none -- the tool calls go in its `calls` field "
             "(the text said beside them is no call), each an object whose `tool` names a tool; to end the turn answer `kind: text` with the reply")
-# A text answer ends the turn as its reply, so one with no text would end it on nothing.
+# A blank reply needs media from the same round.
 EMPTY_ANSWER = "a text answer carries no text: write the reply that ends the turn, or hand over calls"
 RESULTS_PREAMBLE = "Results of the calls in your last answer:\n"
 # A message names an item the way a file is named: `@UID` brings the item's statement into the turn.
@@ -282,17 +277,21 @@ def _call_schema(tool, spec):
             "required": ["tool", *required], "additionalProperties": False}
 
 
-def call_schemas(library):
-    """The canonical call shapes keyed by tool, before any carrier-specific schema adaptation."""
+def call_schemas(library, delivery="text"):
+    """The shapes checked before execution. Native plugin aliases have already been translated by the connector."""
+    if delivery == "native":
+        return {shape["properties"]["tool"]["const"]: shape for shape in claude_call_shapes(library, plugin=False)}
     return {name: _call_schema(name, spec) for entry in library.values() if entry.kind == "tool" for name, spec in (entry.calls or {}).items()}
 
 
-def answer_schema(library, text=True):
+def answer_schema(library, text=True, *, plugin=True):
     """The structured answer as the JSON schema a connection hands its model, built from the call definitions of the library's tools --
     their texts as the description of the answer -- so the shape of a call is enforced by the model side rather than by the parser alone.
-    Without `text` it has no field for the text: the schema of a carrier whose model writes its text outside the answer."""
-    tools = [entry for entry in library.values() if entry.kind == "tool"]
-    shapes = list(call_schemas(library).values())
+    Claude writes text separately. Only calls launched with the plugin can use plugin-qualified skill names."""
+    shapes = list(call_schemas(library).values()) if text else claude_call_shapes(library, plugin=plugin)
+    names = {shape["properties"]["tool"]["const"] for shape in shapes}
+    tools = [entry for entry in library.values() if entry.kind == "tool" and
+             (text or not entry.calls or names.intersection(entry.calls))]
     return {"type": "object", "description": "\n".join(entry.text for entry in tools),
             "properties": {"kind": {"enum": ["text", "calls"] if shapes else ["text"]}, **({"text": STRING} if text else {}),
                            **({"calls": {"type": "array", "items": {"anyOf": shapes}}} if shapes else {})},  # a text answer may give `calls: []`: refused by the schema, the model would add a call to pass
@@ -302,22 +301,88 @@ def answer_schema(library, text=True):
 ANSWER_SCHEMA = live_mapping(lambda: answer_schema(load_prompts()))
 
 
+def function_tools(library):
+    """The calls of the tools of `library` as the `tools` of an OpenAI chat completion, for a carrier whose model is trained to call
+    functions: one function per call, named as the call, with the call's own `description` -- the tool's where it gives none --, its fields
+    as the parameters, each with the text of the call's `describe` map, and its required ones listed. The `skill` function enumerates the
+    skills on request and the `agent` function names the agents of the library it may run, so a model reads both where it calls them."""
+    skills = [entry for entry in library.values() if entry.kind == "skill" and not entry.default]
+    agents = [entry for entry in library.values() if entry.kind == "agent" and not is_verdict(entry)]
+    functions, named = [], set()  # the alternatives of one feature -- three grep tools -- share a call name: the first declares it
+    for entry in (entry for entry in library.values() if entry.kind == "tool"):
+        for name, spec in (entry.calls or {}).items():
+            if name in named:
+                continue
+            named.add(name)
+            required = list(spec.get("required") or ())
+            fields = {**{field: dict(STRING) for field in required}, **(spec.get("optional") or {})}
+            if name == "skill" and skills:
+                fields["name"] = {**STRING, "enum": [skill.name for skill in skills], "description": "; ".join(f"{skill.name}: {skill.description}" for skill in skills)}
+            if name == "agent" and agents:
+                fields["name"] = {**STRING, "description": "Choose an off-context agent from this list. Give the full request in `prompt`. " + "; ".join(f"{agent.name}: {agent.description}" for agent in agents)}
+            for field, text in (spec.get("describe") or {}).items():
+                if field in fields and "description" not in fields[field]:
+                    fields[field] = {**fields[field], "description": str(text)}
+            functions.append({"type": "function", "function": {"name": name, "description": str(spec.get("description") or entry.description),
+                                                               "parameters": {"type": "object", "properties": fields, "required": required, "additionalProperties": False}}})
+    return functions
+
+
+def claude_skills(library):
+    """Skills delivered through the Claude Code plugin, keyed by their library name."""
+    return {entry.name: entry for entry in library.values()
+            if entry.kind == "skill" and not entry.default and delivers(entry, "native")}
+
+
+def claude_call_shapes(library, *, plugin=True):
+    """Claude's answer variants, with the same call and parameter descriptions as the function declarations."""
+    skills = claude_skills(library)
+    agents = [entry.name for entry in library.values() if entry.kind == "agent" and not is_verdict(entry)]
+    shapes = []
+    for declaration in function_tools(library):
+        function = declaration["function"]
+        name, parameters = function["name"], function["parameters"]
+        fields = dict(parameters["properties"])
+        if name == "skill":
+            if not skills:
+                continue
+            names = list(skills)
+            if plugin:
+                names.extend(f"{PLUGIN_NAME}:{skill}" for skill in skills)
+            fields["name"] = {**STRING, "enum": names, "description": "; ".join(f"{s.name}: {s.description}" for s in skills.values())}
+        if name == "agent":
+            if agents:
+                fields["name"] = {**fields["name"], "enum": agents}
+            else:
+                fields.pop("name", None)
+        shapes.append({**parameters, **({"description": function["description"]} if function["description"] else {}),
+                       "properties": {"tool": {"const": name}, **fields}, "required": ["tool", *parameters["required"]]})
+    return shapes
+
+
+def claude_skill_calls(calls, aliases):
+    """Translate only the offered plugin's skill aliases, leaving malformed and unrelated calls for normal validation."""
+    if not isinstance(calls, list) or not aliases:
+        return calls
+    return [{**call, "name": aliases[call["name"]]} if isinstance(call, dict) and call.get("tool") == "skill"
+            and isinstance(call.get("name"), str) and call["name"] in aliases else call for call in calls]
+
+
 def seed_context(items, uid, prompt=DEFAULT_PROMPT, root=None, head=None, label=None, heavy=None):
-    """The named prompt of the library -- or the `head` text given in its place -- then the tree's test switch, then the statements of every
-    ancestor, parents first, the item's own and those of all its descendants in sibling order -- an item reached twice enters once, at its
-    first occurrence -- then the design files their statements link that no key source lists, each once, then the key source files those
-    items list, each once, all read from `root`. The item's own statement is the one marked, with the `label` -- one line, the active item
-    unless the caller names another -- after its `@UID`. The `heavy` files -- path -> reference -- stay out of the file sections: every item
-    naming one keeps its reference under its statement, the statements themselves never cut."""
+    """The library prompt or `head`, the test switch, and complete query views in selection order, then linked designs and key sources.
+    The anchor carries the one-line `label` after its `@UID`. Heavy files enter as references without cutting any item view."""
     if uid not in items:
         raise syngatelib.unknown_uid(f"unknown UID '{uid}'")
     selection = syngatelib.walk(items, uid, descendants=True)
+    children = syngatelib.children_map(items)
     label = " ".join(str(label or ACTIVE_LABEL).split()) or ACTIVE_LABEL
     heavy = heavy or {}
-    statements = "".join(statement_section(selected, items[selected].description, label if selected == uid else None) + held_back(items, selected, heavy)
-                         for selected in selection)
+    sections = "".join(
+        item_section(item_view(items, selected, children=children), label if selected == uid else None) + held_back(items, selected, heavy)
+        for selected in selection
+    )
     designs, sources = seed_files(items, selection, root)
-    return ((PROMPTS[prompt] if head is None else head) + features_section(items, uid) + statements
+    return ((PROMPTS[prompt] if head is None else head) + features_section(items, uid) + sections
             + "".join(design_section(rel, root) for rel in designs if rel not in heavy) + "".join(source_section(rel, root) for rel in sources if rel not in heavy))
 
 
@@ -345,6 +410,12 @@ def statement_section(uid, description, label=None):
     return f"\n@{uid}{f' ({label})' if label else ''}\n{description}" + ("" if description.endswith("\n") else "\n")
 
 
+def item_section(view, label=None):
+    """A query view as an optionally labelled `@UID` line, JSON metadata, and the Markdown statement."""
+    metadata = {key: value for key, value in view.items() if key not in ("uid", "description")}
+    return statement_section(view["uid"], f"Item metadata: {json.dumps(metadata, ensure_ascii=False)}\n\n{view['description']}", label)
+
+
 def design_section(rel, root=None):
     """One design file a statement links as a section of the seed context: its root-relative path under `# Design` over its text in a fence."""
     text = (Path(root or syngatelib.ROOT) / rel).read_text(encoding="utf-8", errors="replace")
@@ -364,18 +435,18 @@ def source_section(rel, root=None):
 
 
 def referenced(items, text, contained=()):
-    """The statements of the items named `@UID` in `text` that the seed context lacks -- `contained` being the UIDs it holds --
-    each as one more section after the seed context."""
+    """Complete views of the items named `@UID` in `text` whose UIDs are absent from `contained`."""
     found = [uid for uid in dict.fromkeys(REFERENCE_RE.findall(text)) if uid in items and uid not in contained]
-    return "".join(statement_section(uid, items[uid].description) for uid in found)
+    if not found:
+        return ""
+    children = syngatelib.children_map(items)
+    return "".join(item_section(item_view(items, uid, children=children)) for uid in found)
 
 
 def system_context(connection, items, uid, text, root=None, library=None, heavy=None):
-    """The system prompt of a session on `connection` anchored at `uid`: the head its library delivery calls for over the seed context -- the
-    `heavy` files held back -- and the statements `text` names."""
-    library = read_library(library)
-    head = native_prompt(library) if getattr(connection, "library_delivery", "text") == "native" else default_prompt(library)
-    return seed_context(items, uid, root=root, head=head, heavy=heavy) + referenced(items, text, syngatelib.walk(items, uid, descendants=True))
+    """The seed context for `connection`, with heavy files held back and any missing item views named in `text` appended."""
+    seed = seed_context(items, uid, root=root, head=seed_head(connection, library), heavy=heavy)
+    return seed + referenced(items, text, syngatelib.walk(items, uid, descendants=True))
 
 
 def read_text(root, rel):
@@ -484,14 +555,15 @@ def rounds_left(left):
     return ROUNDS_LEFT.format(left=left) if left <= ROUNDS_WARNING else ""
 
 
-def item_view(items, uid):
+def item_view(items, uid, *, children=None):
     """The item as the AI reads it back: its fields, its kind, the UIDs of its children in sibling order, for a leaf the names
     of its test bindings, "" naming the default one, and, for an item carrying one, its test setup."""
     if uid not in items:
         raise syngatelib.unknown_uid(f"unknown UID '{uid}'")
     item = items[uid]
+    children = syngatelib.children_map(items) if children is None else children
     return {"uid": uid, "description": item.description, "parents": item.parents, "sources": list(item.sources),
-            "children": syngatelib.sorted_children(items, syngatelib.children_map(items), uid),
+            "children": syngatelib.sorted_children(items, children, uid),
             "kind": "branch" if item.tests is None else "leaf", **({} if item.tests is None else {"tests": [name or "" for name in item.tests]}),
             **({} if item.setup is None else {"setup": dict(item.setup)})}
 
@@ -548,7 +620,7 @@ def models_listing(connectors, current=None):
     """The models a chat may run on, one entry per model of every (name, connector) of `connectors` that tells its settings: its `connection`
     and `model`, the `family`, `tier` and `strengths` its settings give it, its `efforts`, and `current` on the model of the chat's own
     setup, `current` being its (connection, model)."""
-    return [{"connection": name, "model": model["id"], **{field: model[field] for field in ("family", "tier", "strengths") if field in model},
+    return [{"connection": name, "model": model["id"], **{field: model[field] for field in ("family", "tier", "strengths", "media") if field in model},
              "efforts": list(model.get("efforts") or ()), **({"current": True} if current == (name, model["id"]) else {})}
             for name, connector in connectors if hasattr(connector, "settings") for model in connector.settings().get("models") or ()]
 
@@ -666,8 +738,8 @@ class protocol_error(ValueError):
 
 
 # The phases a turn passes, by the name its failure is told with (ORCHESTRATOR-FAILURE-PHASE).
-PREPARATION, RANKING, MATCH, MEASURING, QUERY, FORMAT, SCAN, EXECUTION, PRUNING = PHASES = (
-    "turn preparation", "model ranking", "agent match", "file measuring", "LLM query", "answer format", "security scan", "tool execution", "pruning")
+PREPARATION, MATCH, MEASURING, QUERY, FORMAT, SCAN, EXECUTION = PHASES = (
+    "turn preparation", "agent match", "file measuring", "LLM query", "answer format", "security scan", "tool execution")
 
 
 class turn_failure(Exception):
@@ -822,13 +894,13 @@ def field_error(value, schema, path):
     return None
 
 
-def parse_reply(reply, known=None, *, schemas=None):
+def parse_reply(reply, known=None, *, schemas=None, has_media=False):
     """("chat", text) for a plain answer, ("calls", [call, ...]) for the tree calls of an answer, the text said beside them split off by
     `split_reply` (`query` hands it to the chat as a message). Every call is checked against `known`, the calls the answer may carry with
-    their required fields, those of the tool library by default; a plain answer carrying no text is refused."""
+    their required fields, those of the tool library by default; a blank answer needs media kept from this dispatch."""
     text, calls = split_reply(reply)
     if calls is None:
-        if not str(text).strip():
+        if not has_media and not text.strip():
             raise protocol_error(EMPTY_ANSWER)
         return "chat", text
     if isinstance(calls, list) and not calls:
@@ -865,7 +937,7 @@ def parse_reply(reply, known=None, *, schemas=None):
     return "calls", calls
 
 
-def apply_call(items, anchor, call, syngate_dir=None, measure=None, library=None):
+def apply_call(items, anchor, call, syngate_dir=None, measure=None, library=None, *, connection=None):
     """Perform one parsed Syngate API call against the loaded tree, `@` standing for the
     anchored item. -> the line reporting what it did, or what a query read; a refusal raises
     `syngatelib.tree_error`.
@@ -874,8 +946,8 @@ def apply_call(items, anchor, call, syngate_dir=None, measure=None, library=None
     standing over the changed content, so the user meets a violated review
     rather than a silently unreviewed item.
 
-    A `context` call is measured when `measure` -- (uid, purpose) -> the heavy files by path and reference -- is given, `purpose` being the
-    call's `for` text or None; without it every file enters whole. A `skill` call brings a skill of `library`, the shipped one by default."""
+    A `context` call uses `library` in the connection's delivery mode. `measure`, when supplied, maps the item's UID and the call's `for`
+    text to file references. A `skill` call reads from the same library, which defaults to the shipped one."""
     at = lambda value: anchor if value == "@" else value
     tool, uid = call["tool"], at(call.get("uid"))
     if tool in RUNS or tool in DELEGATIONS or tool in GITS or tool in GREPS or tool in SURFS or tool in PATCHES or tool in SHELLS or tool in FILES or tool in LOGS or tool in SETUPS:
@@ -889,7 +961,9 @@ def apply_call(items, anchor, call, syngate_dir=None, measure=None, library=None
         return f"- {uid}: {json.dumps(item_view(items, uid), ensure_ascii=False)}"
     if tool == "context":
         heavy = measure(uid, call.get("for")) if measure and uid in items else None
-        return f"- context of {uid}:\n{seed_context(items, uid, root=Path(syngate_dir).parent if syngate_dir else None, label=call.get('label'), heavy=heavy)}"
+        root = Path(syngate_dir).parent if syngate_dir else None
+        seed = seed_context(items, uid, root=root, head=seed_head(connection, library), label=call.get("label"), heavy=heavy)
+        return f"- context of {uid}:\n{seed}"
     if tool == "add":
         parent = at(call.get("parent") or "@")
         family = syngatelib.sorted_children(items, syngatelib.children_map(items), parent) if parent in items else []
@@ -992,8 +1066,8 @@ def query(connectors, items, uid, text, connector, model, effort, modes=(), sess
 
 
 def verdict(connectors, agent, data, connector, model, effort=None, library=None):
-    """The JSON answer of a verdict `agent` judging `data`, which goes in fenced as the message of one fresh turn above the agent's prompt
-    alone, its schema the answer schema; an answer that is no JSON object raises `protocol_error`, since the harness reads it."""
+    """Send fenced data to an orchestrator agent in a fresh exchange using its own prompt and schema.
+    Return the JSON object to the harness or raise `protocol_error` for an invalid response."""
     connection = connectors.get(connector)
     if connection is None:
         raise query_error(f"unknown connector '{connector}'")
@@ -1021,29 +1095,8 @@ def verdict(connectors, agent, data, connector, model, effort=None, library=None
 
 
 def agent_target(agent, connector, model):
-    """The role of an agent with the locator its call went to, as the wire log names it: `agents.prune → local/qwen`."""
+    """The role of an agent with the locator its call went to, as the wire log names it: `agents.commit → local/qwen`."""
     return f"agents.{agent.name} → {connector}/{model}"
-
-
-def result_text(content):
-    if isinstance(content, list):
-        return "\n".join(str(block.get("text") or "") for block in content if isinstance(block, dict) and block.get("type") == "text")
-    return "" if content is None else content if isinstance(content, str) else json.dumps(content)
-
-
-def prompt_text(message):
-    """The text of a user message the CLI replays as it takes it: its string content or its text blocks joined; None for the tool results of an answer."""
-    content = message.get("content") if isinstance(message, dict) else None
-    if isinstance(content, str):
-        return content
-    blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
-    return None if not blocks or any(block.get("type") == "tool_result" for block in blocks) else result_text(blocks)
-
-
-def anchor_of(prompt):
-    """The item a subagent prompt opens with, `@UID` on its first line."""
-    match = REFERENCE_RE.search(prompt.split("\n", 1)[0])
-    return match.group(1) if match else None
 
 
 def read_json(path):
@@ -1068,207 +1121,6 @@ def read_jsonl(path):
         if isinstance(entry, dict):
             entries.append(entry)
     return entries
-
-
-class turn_steps:
-    """The steps of one `claude` turn folded from its stream-json events as they come. A step is announced through `on_step` when it
-    starts and again, as the same top-level object, whenever it or a step nested in it changes; `at` counts seconds since the start.
-    The events of a subagent nest in its agent step; those inside a workflow stay out, a workflow being one opaque step. An assistant's
-    text is a `message` step, but for a subagent's closing one, which is its report; the turn's answer is the structured output.
-    A text of the turn's own is held back until what follows tells which it is: a message once a tool call of the CLI's own or a calls
-    answer follows, the reply -- no step, kept as `text` -- on a text answer or at the result. `text` is what the model wrote ahead of
-    its last answer, "" where a call made it a message; None while no answer tool was called and nothing was written ahead of the result.
-    `prompts` are the texts of the user messages the CLI replayed as it took them, no step."""
-
-    def __init__(self, on_step=None, on_calls=None):
-        self.on_step, self.on_calls = on_step or (lambda step: None), on_calls  # `on_calls` hears the calls of an answer as its answer tool is called
-        self.started, self.wall = time.monotonic(), time.time()
-        self.steps, self.result, self.noise, self.text, self.prompts = [], None, [], None, []
-        self.open, self.agents, self.top, self.seen, self.held = {}, {}, {}, set(), []
-
-    def now(self):
-        return round(time.monotonic() - self.started, 2)
-
-    def at_of(self, entry):
-        try:
-            return round(datetime.fromisoformat(str(entry["timestamp"]).replace("Z", "+00:00")).timestamp() - self.wall, 2)
-        except (KeyError, ValueError):
-            return self.now()
-
-    def feed(self, line):
-        try:
-            event = json.loads(line)
-        except ValueError:
-            if line.strip():
-                self.noise.append(line.strip())
-            return
-        if not isinstance(event, dict):
-            return
-        parent = event.get("parent_tool_use_id")
-        if event.get("type") == "result":
-            self.result = event
-            written = self.release(False)
-            if self.text is None:  # no answer tool was called: the text ahead of the stream's end is the reply
-                self.text = written or None
-        elif event.get("type") == "user" and parent is None and (said := prompt_text(event.get("message"))) is not None:
-            self.prompts.append(said)
-        elif parent is None or parent in self.agents:
-            self.fold(event, self.agents.get(parent), self.now())
-
-    def fold(self, event, parent, at):
-        message = event.get("message")
-        content = message.get("content") if isinstance(message, dict) else None
-        for block in content if isinstance(content, list) else ():
-            if isinstance(block, dict) and (block.get("type") != "text" or event.get("type") == "assistant"):
-                self.block(block, parent, at)
-
-    def block(self, block, parent, at):
-        kind, key = block.get("type"), block.get("id")
-        if kind == "thinking" and block.get("thinking"):
-            self.say(("reasoning", id(parent), block["thinking"]), {"kind": "reasoning", "text": block["thinking"]}, parent, at)
-        elif kind == "text" and block.get("text"):
-            self.say(("message", id(parent), block["text"]), {"kind": "message", "text": block["text"]}, parent, at)
-        elif kind == "tool_use" and key not in self.seen:
-            name, given = block.get("name"), block.get("input") if isinstance(block.get("input"), dict) else {}
-            if parent is None:
-                written = self.release(name != ANSWER_TOOL or bool(given.get("calls")))
-                if name == ANSWER_TOOL:
-                    self.text = written  # whatever text the tool was given is not read: the answer's text is what was written
-            if name == ANSWER_TOOL:
-                if parent is None and self.on_calls and isinstance(given.get("calls"), list) and given["calls"]:
-                    self.on_calls(given["calls"])  # told now: the CLI hands the answer over only once it has closed its turn
-                if key is not None:
-                    self.seen.add(key)
-                return
-            if name in AGENT_TOOLS:
-                prompt = str(given.get("prompt") or "")
-                step = self.agents[key] = {"kind": "agent", "uid": anchor_of(prompt), "prompt": prompt, "report": None, "steps": []}
-            elif name == WORKFLOW_TOOL:
-                step = {"kind": "workflow", "input": given, "result": None}
-            else:
-                step = {"kind": "tool", "name": name, "input": given, "result": None, "seconds": None}
-            self.open[key] = step
-            self.add(key, step, parent, at)
-        elif kind == "tool_result" and block.get("tool_use_id") in self.open:
-            step = self.open.pop(block["tool_use_id"])
-            step["report" if step["kind"] == "agent" else "result"] = result_text(block.get("content"))
-            if step["kind"] == "tool":
-                step["seconds"] = round(max(at - step["at"], 0), 2)
-            self.settle(step)
-
-    def say(self, key, step, parent, at):
-        """Take what the model said as a step: a text of the turn's own is held back until what follows tells a message from the reply,
-        the reasoning written behind a held text waiting with it for its place."""
-        if parent is None and (step["kind"] == "message" or self.held):
-            self.held.append((key, step, at))
-        else:
-            self.add(key, step, parent, at)
-
-    def release(self, said):
-        """Settle what was held back: its texts are messages when a call followed them -- `said` -- else the reply, no step; the
-        reasoning held behind them is a step either way, each at the time it was written. -> the texts of the reply, joined; "" when none."""
-        held, self.held = self.held, []
-        written = []
-        for key, step, at in held:
-            if said or step["kind"] != "message":
-                self.add(key, step, None, at)
-            else:
-                written.append(step["text"])
-        return "\n\n".join(written)
-
-    def settle(self, step):
-        """Announce the step once more, a subagent's closing message dropped when it is the report the step already holds."""
-        nested = step.get("steps") or []
-        if nested and nested[-1]["kind"] == "message" and nested[-1]["text"].strip() == (step["report"] or "").strip():
-            nested.pop()
-        self.on_step(self.top[id(step)])
-
-    def add(self, key, step, parent=None, at=None):
-        if key in self.seen:
-            return
-        self.seen.add(key)
-        step["at"] = self.now() if at is None else at
-        (parent["steps"] if parent else self.steps).append(step)
-        self.top[id(step)] = self.top[id(parent)] if parent else step
-        self.on_step(self.top[id(step)])
-
-    def attach_transcripts(self, folder, session):
-        """Fold the subagents' own turns read from the session's transcript under `folder` into their agent steps: the per-agent files
-        `<session>/subagents/agent-*.jsonl`, matched by the tool use their `.meta.json` names, and the sidechain entries of `<session>.jsonl`,
-        matched by the prompt opening them. Unknown shapes are ignored."""
-        groups = {}
-        for entry in read_jsonl(Path(folder) / f"{session}.jsonl"):
-            if entry.get("isSidechain") and entry.get("agentId"):
-                groups.setdefault(str(entry["agentId"]), (None, []))[1].append(entry)
-        for path in sorted((Path(folder) / session / "subagents").glob("*.jsonl")):
-            meta = read_json(path.with_suffix(".meta.json"))
-            groups[path.stem.removeprefix("agent-")] = (meta.get("toolUseId"), read_jsonl(path))
-        pending = list(groups.values())
-        while ready := [(entries, agent) for tool_use, entries in pending if (agent := self.agent_of(tool_use, entries))]:
-            pending = [group for group in pending if all(group[1] is not entries for entries, _ in ready)]
-            for entries, agent in ready:
-                for entry in entries:
-                    if entry.get("type") in ("assistant", "user"):
-                        self.fold(entry, agent, self.at_of(entry))
-                self.settle(agent)
-
-    def agent_of(self, tool_use, entries):
-        if tool_use in self.agents:
-            return self.agents[tool_use]
-        opening = next((entry["message"].get("content") for entry in entries if entry.get("type") == "user" and isinstance(entry.get("message"), dict)), None)
-        return next((agent for agent in self.agents.values() if isinstance(opening, str) and opening.strip() == agent["prompt"].strip()), None)
-
-
-def claude_transcripts_dir(root):
-    """Where the `claude` CLI keeps the transcripts of the sessions run in `root`."""
-    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    return config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(Path(root).resolve()))
-
-
-def send(proc, message):
-    try:
-        proc.stdin.write(json.dumps(message) + "\n")
-        proc.stdin.flush()
-    except (BrokenPipeError, OSError, ValueError):
-        pass
-
-
-def close(proc):
-    try:
-        proc.stdin.close()
-    except (BrokenPipeError, OSError):
-        pass
-
-
-class live_round:
-    """The stdin of the `claude` process a round runs, every write to it under `lock`: the user messages written into the round while it works
-    wait until the CLI replays them as taken, and the stdin is closed at the first result that leaves none waiting -- at any result once the
-    round is being stopped. No message is taken once the stdin is closed, the round is being stopped or its model called the answer tool."""
-
-    def __init__(self, proc, steps):
-        self.proc, self.steps, self.lock = proc, steps, threading.Lock()
-        self.waiting, self.heard, self.closed, self.stopping = [], 0, False, False
-
-    def write(self, message, text):
-        """Write the user `message` of `text` into the round -> whether it was taken."""
-        with self.lock:
-            if self.closed or self.stopping or self.steps.text is not None:
-                return False
-            self.waiting.append(text)
-            send(self.proc, message)
-            return True
-
-    def settle(self):
-        """At a result: the messages the CLI replayed since are taken; the stdin closed when none written waits, or the round is being stopped."""
-        with self.lock:
-            for said in self.steps.prompts[self.heard:]:
-                taken = next((index for index, text in enumerate(self.waiting) if text.strip() == said.strip()), None)
-                if taken is not None:
-                    del self.waiting[taken]
-            self.heard = len(self.steps.prompts)
-            if self.stopping or not self.waiting:
-                self.closed = True
-                close(self.proc)
 
 
 # The kind of a media part by its media type: an exact type, else a `kind/` prefix.
@@ -1322,355 +1174,6 @@ def media_split(parts, connection, model):
     return [part for part in parts if all(part is not other for other in refused)], refused
 
 
-# The media the Claude Code connector takes, as its settings declare it for every model: four image types in, nothing out (a PDF stays undeclared).
-CLAUDE_MEDIA = {"input": ("image/png", "image/jpeg", "image/gif", "image/webp"), "output": ()}
-
-
-def message_content(text, images=()):
-    """The content of a user message: the plain text, or, with `images`, its text block followed by one base64 image block each; a part
-    that is no image of a type `CLAUDE_MEDIA` declares raises `connection_error`."""
-    for image in images:
-        media_type = str(image.get("media_type") or "").strip().lower()
-        if part_kind(image) != "image" or media_type not in CLAUDE_MEDIA["input"]:
-            raise connection_error(f"{image.get('name') or 'a part'}: {media_type or 'an unknown type'} is not taken by Claude Code -- "
-                                   f"it takes {', '.join(CLAUDE_MEDIA['input'])}")
-    if not images:
-        return text
-    return [{"type": "text", "text": text},
-            *({"type": "image", "source": {"type": "base64", "media_type": image["media_type"].strip().lower(), "data": image["data"]}} for image in images)]
-
-
-class wire_chunks:
-    """The raw lines of a streamed answer recorded as `chunk` entries answering the request `asked`: the lines held since the last entry
-    flushed once `every` seconds have passed and at the stream's end, so the wire log is live without one entry per line."""
-
-    def __init__(self, origin, target, asked, every=0.25):
-        self.origin, self.target, self.asked, self.every = origin, target, asked, every
-        self.lines, self.last = [], time.monotonic()
-
-    def add(self, line):
-        self.lines.append(line.rstrip("\n"))
-        if time.monotonic() - self.last >= self.every:
-            self.flush()
-
-    def flush(self):
-        if self.lines:
-            wirelog.record("chunk", self.origin, self.target, self.lines, answers=self.asked)
-        self.lines, self.last = [], time.monotonic()
-
-
-def write_skill_plugin(folder, library):
-    """Write the skills on request of `library` into `folder` as a Claude Code plugin, each a `skills/<name>/SKILL.md` whose front matter
-    carries the skill's name and description over its text. -> whether there is any skill to hand to the CLI."""
-    skills = [entry for entry in library.values() if entry.kind == "skill" and not entry.default]
-    if skills:
-        (Path(folder) / ".claude-plugin").mkdir()
-        (Path(folder) / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": PLUGIN_NAME, "description": "Skills on request of the prompt library"}))
-    for entry in skills:
-        (Path(folder) / "skills" / entry.name).mkdir(parents=True)
-        (Path(folder) / "skills" / entry.name / "SKILL.md").write_text(
-            f"---\nname: {entry.name}\ndescription: {json.dumps(entry.description)}\n---\n{entry.text}", encoding="utf-8")
-    return bool(skills)
-
-
-def gateway_scrubber(secret):
-    """Redact the launch credential in CLI diagnostics, including its escaped forms in stream JSON."""
-    if not secret:
-        return lambda value: value
-    forms = {secret, *(json.dumps(secret, ensure_ascii=ascii_only)[1:-1] for ascii_only in (True, False))}
-    pattern = re.compile("|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True)))
-
-    def scrub(value):
-        if isinstance(value, str):
-            return pattern.sub(wirelog.REDACTED, value)
-        if isinstance(value, dict):
-            return {key: scrub(part) for key, part in value.items()}
-        if isinstance(value, list):
-            return [scrub(part) for part in value]
-        return value
-    return scrub
-
-
-class claude_code_connector:
-    label = "Claude Code"
-    settings_section = "claude_code"
-    gateway_auth = {"bearer": "ANTHROPIC_AUTH_TOKEN", "api_key": "ANTHROPIC_API_KEY"}
-    models = CLAUDE_MODELS
-    efforts = CLAUDE_EFFORTS
-    model_efforts = CLAUDE_MODEL_EFFORTS
-    library_delivery = "native"
-    default_model = "sonnet"
-    default_effort = "high"
-    # The tree files are closed to the turn in every mode, to read as to write: the tree is read and changed only through tree calls. The
-    # connector's own edit tools are off in every mode too: project files change only through the patch call of the harness. So are its own
-    # subagent tools: every subagent starts through the agent call of the harness.
-    denied = ("Read(syngate/**)", "Edit(syngate/**)", "Write(syngate/**)", "Edit", "MultiEdit", "Write", "NotebookEdit", *AGENT_TOOLS)
-    # The built-in tools a turn has whatever its modes. The CLI is named its whole tool set -- these, the tools of the modes that are on and
-    # `Skill` while a skill on request is delivered -- so a tool the connector does not name is not in the model's context, whatever the CLI ships.
-    own = ("Read",)
-    # What keeps the machine's Claude Code configuration out of every call: no setting source -- user, project, local, with their CLAUDE.md
-    # files, skills, hooks and permission rules -- and, by the environment, neither auto memory nor bundled skills.
-    isolation = ("--setting-sources", "")
-    environment = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}
-    # Call modes: what a turn may do without prompting, as (label, hint, on by default, advanced, permission mode, allowed tools);
-    # an advanced mode is kept out of the page's switch row, in its drop-down list.
-    modes = {
-        "internet": ("Internet", "search and fetch the web", True, False, None, ("WebSearch", "WebFetch")),
-        "bash": ("Raw command", "run shell commands", False, True, None, ("Bash",)),
-        "workflows": ("Workflows", "run workflow scripts", False, True, None, ("Workflow",)),
-    }
-    # What the CLI's closing `result` event tells of the turn's cost, folded into the closing `usage` step when present.
-    usage_fields = ("duration_ms", "total_cost_usd", "usage")
-
-    # Seconds a `claude` process asked to interrupt its turn may take to end before it is killed with its process group.
-    grace = 5.0
-    # Who sends and who receives a call of the CLI, as the wire log names them.
-    wire_origin, wire_target = "connection claude_code", "cli claude"
-
-    def __init__(self, cli=("claude",), cwd=None, transcripts_dir=None, config=None):
-        self.cli = list(cli)
-        self.cwd = cwd
-        self.transcripts_dir = transcripts_dir
-        self.config = config or dict
-        self.live = {}
-        self.forks = {}  # session -> the entry the next call resumes it at, forked: a rollback of its pruning
-
-    def interrupt(self, ident):
-        """End the turn the thread `ident` is running: its `claude` process is asked to interrupt -- the model stops and the session records
-        it -- and killed with its process group if it is still there after `grace` seconds."""
-        live = self.live.get(ident)
-        if live is None:
-            return
-        proc = live.proc
-        with live.lock:
-            live.stopping = True
-            send(proc, {"type": "control_request", "request_id": f"stop-{proc.pid}", "request": {"subtype": "interrupt"}})
-
-        def kill():
-            try:
-                proc.wait(self.grace)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-        threading.Thread(target=kill, daemon=True).start()
-
-    def deliver(self, ident, text, images=()):
-        """Hand `text`, with its `images`, to the round the thread `ident` is running, the connector's mid-round input: a stream-json user
-        message written to the open stdin of its `claude` process, which takes it while it works and answers it within the round.
-        -> whether the round took it: none runs, its model answered, its stdin was closed or it is being stopped, and it is not."""
-        live = self.live.get(ident)
-        message = {"type": "user", "message": {"role": "user", "content": message_content(text, images)}}
-        if live is None or not live.write(message, text):
-            return False
-        wirelog.record("request", self.wire_origin, self.wire_target, {"stdin": message})
-        return True
-
-    def settings(self):
-        return {"label": self.label, "library": self.library_delivery,
-                "models": [{"id": model, "name": model.removeprefix("claude-"), "efforts": list(self.model_efforts.get(model, ())),
-                            "media": {kind: list(types) for kind, types in CLAUDE_MEDIA.items()}} for model in self.models],
-                "efforts": list(self.efforts), "default": {"model": self.default_model, "effort": self.default_effort},
-                "modes": [{"id": mode, "label": label, "hint": hint, "default": default, "advanced": advanced}
-                          for mode, (label, hint, default, advanced, _, _) in self.modes.items()]}
-
-    def launch_settings(self, model):
-        """Take one snapshot of gateway settings -> child environment, CLI model and credential to redact."""
-        config = self.config()
-        env = {**os.environ, **self.environment}
-        credential = None
-        if "base_url" in config:
-            url = config["base_url"]
-            if not isinstance(url, str) or not url.strip() or "\x00" in url:
-                raise connection_error("claude_code.base_url must be a non-empty URL")
-            env["ANTHROPIC_BASE_URL"] = url
-        if "api_key_env" in config:
-            name = config["api_key_env"]
-            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
-                raise connection_error("claude_code.api_key_env must name an environment variable")
-            credential = os.environ.get(name)
-            if not credential or not credential.strip():
-                raise connection_error(f"claude_code.api_key_env: {name} is unset or empty")
-            auth = config.get("auth_type", "bearer")
-            if not isinstance(auth, str) or auth not in self.gateway_auth:
-                raise connection_error("claude_code.auth_type must be bearer or api_key")
-            for variable in (*self.gateway_auth.values(), "CLAUDE_CODE_OAUTH_TOKEN"):
-                env.pop(variable, None)
-            env[self.gateway_auth[auth]] = credential
-        aliases = config.get("model_aliases", {})
-        if not isinstance(aliases, dict) or any(not isinstance(value, str) or not value.strip() or "\x00" in value for value in aliases.values()):
-            raise connection_error("claude_code.model_aliases must map aliases to non-empty model IDs")
-        return env, aliases.get(model, model), credential
-
-    def dispatch(self, context, text, model=None, effort=None, modes=(), session=None, on_step=None, stopped=lambda: False, library=None, images=(),
-                 agent=None, on_open=None):
-        """(answer, session id) of one non-interactive `claude -p` turn, the answer being the structured output shaped by
-        the `answer_schema` of the prompt `library` (the shipped one by default) less its text field -- the text the model wrote ahead
-        of a text answer put back into it, the result's own text where the stream told none -- else the reply text; the seed context is the
-        appended system prompt and `session` continues an earlier one. The library's skills on request go to the CLI as the
-        skills of a plugin folder, its tools as the calls of the answer schema; neither is in the seed context. The text goes in on stdin as the user message of a stream-json input, which
-        keeps the stdin open for an `interrupt`; with `images` the message is the text block followed by their base64 image blocks. The turn lasts until the process exits: a subagent or workflow launched in
-        it is awaited by the CLI, which answers again on its report, and the answer of the turn is that last one.
-        Its events stream into `on_step` as steps while it runs; once it exits, the subagents' own turns are read from the
-        session's transcript and the wall time, cost and token counts the result event reports close it as a usage step.
-        The effort, which is what asks the model for its reasoning, goes only with a model that has effort levels.
-        The turn of an off-context `agent` is a fresh call of the CLI -- no session resumed but the agent's own -- whose system prompt is
-        the `context`, the agent's prompt, in place of the CLI's own, every tool of the CLI's own denied, no plugin handed and the
-        `agent_schema` as the answer schema.
-        Every call names the CLI its whole built-in tool set and is started without the machine's Claude Code configuration.
-        A turn `stopped` before its process is spawned spawns none. `on_open` is called once the round takes mid-round input (`deliver`):
-        its process started, its stdin open and the round's own message written."""
-        root = Path(self.cwd or os.getcwd())
-        if stopped():
-            raise connection_error("turn stopped")
-        env, cli_model, credential = self.launch_settings(model)
-        scrub = gateway_scrubber(credential)
-        redacted_steps = {}  # repeat announcements of a top-level step must keep the same identity
-
-        def hear(step):
-            if not credential or step.get("kind") == "answer":
-                on_step(scrub(step))
-            else:
-                kept = redacted_steps.setdefault(id(step), {})
-                kept.update(scrub(step))
-                on_step(kept)
-
-        steps = turn_steps(hear if on_step else None, (lambda calls: hear({"kind": "answer", "calls": calls})) if on_step else None)
-        permission = next((self.modes[mode][4] for mode in modes if self.modes[mode][4]), None)
-        tools = list(dict.fromkeys(tool for mode in modes for tool in self.modes[mode][5]))
-        effort = effort if effort in self.model_efforts.get(model, self.efforts) else None
-        library = read_library(library)
-        if agent is not None:
-            permission, tools = None, []
-        with (tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8") as seed, tempfile.TemporaryFile("w+", encoding="utf-8") as errors,
-              tempfile.TemporaryDirectory() as plugin):
-            seed.write(context)
-            seed.flush()
-            argv = [*self.cli, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--forward-subagent-text",
-                    "--json-schema", json.dumps(answer_schema(library, text=False) if agent is None else agent_schema(agent, library, text=False)),
-                    "--append-system-prompt-file" if agent is None else "--system-prompt-file", seed.name,
-                    "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--replay-user-messages", *self.isolation]
-            if agent is None and write_skill_plugin(plugin, library):
-                argv += ["--plugin-dir", plugin]
-                tools.append("Skill")
-            argv += ["--tools", ",".join((*self.own, *tools) if agent is None else ())]
-            for flag, value in (("--model", cli_model), ("--effort", effort), ("--resume", session), ("--permission-mode", permission),
-                                ("--allowedTools", ",".join(tools)), ("--disallowedTools", ",".join(self.denied))):
-                if value:
-                    argv += [flag, value]
-            if session and (fork := self.forks.pop(session, None)):
-                argv += ["--resume-session-at", fork, "--fork-session"]
-            ident = threading.get_ident()
-            message = {"type": "user", "message": {"role": "user", "content": message_content(text, images)}}
-            asked = wirelog.record("request", self.wire_origin, self.wire_target, scrub({"argv": argv, "system_prompt": context, "stdin": message}))
-            chunks = wire_chunks(self.wire_target, self.wire_origin, asked)
-            try:
-                with subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True,
-                                      start_new_session=True, env=env) as done:
-                    live, answered = live_round(done, steps), None
-                    try:
-                        with live.lock:  # no message handed to the round goes ahead of its own
-                            self.live[ident] = live
-                            send(done, message)
-                        if stopped():
-                            self.interrupt(ident)
-                        if on_open:
-                            on_open()
-                        for line in done.stdout:
-                            chunks.add(scrub(line))
-                            steps.feed(line)
-                            if steps.result is not answered:
-                                answered = steps.result
-                                live.settle()
-                        done.wait()
-                    finally:
-                        chunks.flush()
-                        self.live.pop(ident, None)
-            except OSError as err:
-                wirelog.failure(self.wire_target, f"claude could not be started: {err}", answers=asked)
-                raise
-            errors.seek(0)
-            stderr = scrub(errors.read())
-        tail = stderr.splitlines()[-RUN_TAIL:]
-        wirelog.record("response", self.wire_target, self.wire_origin, {"exit": done.returncode, "stderr": tail}, answers=asked)
-        if done.returncode or steps.result is None:
-            wirelog.failure(self.wire_target, f"claude exited with {done.returncode}" + ("" if steps.result is not None else " without a result event"),
-                            answers=asked, payload={"exit": done.returncode, "stderr": tail})
-        reply = steps.result
-        if reply and reply.get("session_id"):
-            steps.attach_transcripts(self.transcripts_dir or claude_transcripts_dir(root), str(reply["session_id"]))
-        if reply and any(field in reply for field in self.usage_fields):
-            steps.add("usage", self.usage_step(reply, steps.now()))
-        if reply is None:
-            raise connection_error((stderr or scrub("\n".join(steps.noise))).strip() or f"claude exited with {done.returncode}")
-        if done.returncode or reply.get("is_error"):
-            raise connection_error(scrub(str(reply.get("result") or stderr.strip() or f"claude exited with {done.returncode}")))
-        answer, written = reply.get("structured_output"), reply.get("result") if steps.text is None else steps.text
-        if answer is None:
-            return scrub(written), reply.get("session_id")
-        if isinstance(answer, dict) and not answer.get("calls") and (agent is None or not is_verdict(agent)):
-            answer = {**answer, "text": written if isinstance(written, str) else ""}  # what the model wrote, never a field of the answer tool
-        return scrub(answer), reply.get("session_id")
-
-    def transcript_path(self, session):
-        """The file the CLI keeps the transcript of `session` in."""
-        return Path(self.transcripts_dir or claude_transcripts_dir(Path(self.cwd or os.getcwd()))) / f"{session}.jsonl"
-
-    def turn_span(self, session, rounds):
-        """{session, first, last, tokens}: the span the turn that ended `session` after `rounds` rounds left in its transcript; None where the
-        transcript does not show it."""
-        found = cc_transcript.span(cc_transcript.read(self.transcript_path(session)), rounds)
-        return {"session": session, **found} if found else None
-
-    def replay_session(self, session, turns, block, now=None, force=False):
-        """Bring the pruning settled for `turns` -- {turn, span, steps, reply, verdicts} each, from the earliest changed turn on, in order --
-        into the session before its next call, where that is worth it. A transcript the replay knows is written anew, the old one kept: what
-        stands ahead of the first turn copied as it is, every turn rebuilt from the transcript its span names -> ("replayed", new session). Any
-        other is rolled back: the next call resumes `session` forked at the answer ahead of the first turn, the `block` heading its message
-        -> ("forked", None). None where neither is worth it or can be done: the change waits; with `force` -- a switch set by hand -- the
-        worth is not asked."""
-        rows, now = cc_transcript.read(self.transcript_path(session)), cc_transcript.now() if now is None else now
-        first = turns[0]["span"].get("first") if turns else None
-        at = next((index for index, row in enumerate(rows) if first and row.get("uuid") == first), None)
-        if at is None:
-            return None
-        held, last = cc_transcript.tokens(rows[at:]), cc_transcript.last_at(rows)
-        if cc_transcript.replayable(rows):
-            sources, rebuilt = {session: rows}, []
-            for record in turns:
-                source = record["span"].get("session")
-                if source not in sources:
-                    sources[source] = cc_transcript.read(self.transcript_path(source))
-                part = cc_transcript.turn_rows(sources[source], record["span"])
-                if part is None:
-                    rebuilt = None
-                    break
-                rebuilt.append(cc_transcript.prune_rows(part, record["turn"], record["steps"], record["verdicts"], record.get("reply") or ""))
-            if rebuilt is not None:
-                sent = cc_transcript.tokens([row for part, _ in rebuilt for row in part])
-                if not force and not cc_transcript.worth(held - sent, sent, last, now):
-                    return None
-                replayed = str(uuid.uuid4())
-                cc_transcript.write(self.transcript_path(replayed), cc_transcript.assemble(rows[:at], rebuilt, replayed))
-                return "replayed", replayed
-        resume = cc_transcript.anchor(rows, first)
-        sent = len(block) // 4
-        if resume is None or not (force or cc_transcript.worth(held - sent, sent, last, now)):
-            return None
-        self.forks[session] = resume
-        return "forked", None
-
-    @staticmethod
-    def usage_step(result, elapsed):
-        """The turn's wall time in seconds, its cost in dollars and its input -- the cache included -- and output tokens, each None
-        when the result event lacks it."""
-        usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
-        counted = [usage.get(key) for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens") if isinstance(usage.get(key), int)]
-        return {"kind": "usage", "seconds": round(result["duration_ms"] / 1000, 2) if isinstance(result.get("duration_ms"), (int, float)) else elapsed,
-                "cost_usd": result.get("total_cost_usd"), "input_tokens": sum(counted) if counted else None, "output_tokens": usage.get("output_tokens")}
-
-
 # Native tool-use markup a model trained on it may leak around a fenced call block when its tools come as text.
 TOOL_MARKUP_RE = re.compile(r"</?(?:antml:)?(?:function_calls|invoke|parameter)\b[^>]*>")
 # Such markup naming a tool with no call block beside it: the calls the model meant, written where the harness does not read them.
@@ -1682,5 +1185,19 @@ BARE_CALL = "bare tool calls have no answer envelope: " + CALL_GUIDANCE
 BROKEN_ANSWER = "expected one valid answer object: " + CALL_GUIDANCE
 
 
-# The built-in connectors; the OpenAI-compatible API connections come from the server settings (`api_connection`).
-CONNECTORS = {"claude_code": claude_code_connector}
+# The Claude Code connector lives in `claude_code.py`; its names are read here as they are there, the prompt files' live views alone staying
+# this module's own. `CONNECTORS` stays the registry of the built-in connections; the OpenAI-compatible API connections come from the server
+# settings (`api_connection`).
+_MOVED = ("CLAUDE_EFFORTS", "CLAUDE_MODEL_EFFORTS", "CLAUDE_MODELS", "CLAUDE_MEDIA", "AGENT_TOOLS", "WORKFLOW_TOOL", "ANSWER_TOOL",
+          "claude_code_connector", "turn_steps", "live_round", "wire_chunks", "claude_transcripts_dir", "message_content",
+          "write_skill_plugin", "gateway_scrubber")
+
+
+def __getattr__(name):
+    """A name of the Claude Code connector, read in `claude_code.py`."""
+    from . import claude_code
+    if name == "CONNECTORS":
+        return {"claude_code": claude_code.claude_code_connector}
+    if name in _MOVED:
+        return getattr(claude_code, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

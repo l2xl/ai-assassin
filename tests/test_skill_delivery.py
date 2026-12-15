@@ -59,8 +59,9 @@ def test_a_skill_naming_a_delivery_enters_only_the_prompts_of_connections_of_tha
         seeded, agent = connection.contexts
         assert ("# Block" in seeded, "# Tool" in seeded) == ("# Block" in agent, "# Tool" in agent) == (name == "text", name == "native")
         assert agent == synthetic.agent_prompt(worker, library, name)
-    for shipped in ("commit", "explore", "test"):  # every shipped agent that calls tools is told the carrier of its connection, never the other
-        agent = synthetic.load_agents()[shipped]
+    for agent in synthetic.load_agents().values():
+        if synthetic.is_verdict(agent):
+            continue
         block, tool = synthetic.SKILLS["call_tool_text"].text, synthetic.SKILLS["call_tool_structured"].text
         told = [synthetic.agent_prompt(agent, delivery=delivery) for delivery in synthetic.DELIVERIES]
         assert [(block in prompt, tool in prompt) for prompt in told] == [(True, False), (False, True)]
@@ -71,7 +72,7 @@ def test_each_attempt_teaches_the_effective_carrier_and_examples_use_the_commit_
     library = synthetic.read_library()
     agent = library['commit']
     context = synthetic.agent_prompt(agent, library)
-    config = {'base_url': 'https://unused.invalid', 'models': ['m']}
+    config = {'base_url': 'https://unused.invalid', 'models': ['m'], 'tools': False}
     conn = api_connection.api_connection('example', config=lambda: config, sessions_dir=tmp_path)
     seen = []
 

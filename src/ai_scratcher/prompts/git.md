@@ -6,6 +6,10 @@ requires:
     output: "true"
 calls:
   git:
+    description: "Run a git command of the history tool: read the history, stage, commit, branch -- never erasing or rewriting what git holds"
+    describe:
+      command: "The command line after the word `git`, split into words as a shell splits them, e.g. `log --oneline -5`; quote a multiword commit subject"
+      path: "A submodule or nested repository folder, relative to the root, to run the command in instead of the project root"
     required: [command]
     optional:
       path: {type: string}

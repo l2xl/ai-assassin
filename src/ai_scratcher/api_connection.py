@@ -44,11 +44,13 @@ LOCAL_OWNER = "llamacpp"
 DEFAULT_BUDGETS = {"low": 1024, "medium": 2048, "high": 4096}
 # The refusals of a llama.cpp router for a model whose load fell over or that is not loaded: the request goes again after a load request.
 LOAD_REFUSED_RE = re.compile(r"failed to load|not loaded|not running", re.IGNORECASE)
-# The refusals of a server for the response format it was sent -- a schema outside OpenAI's strict subset, or no json_schema support at
-# all: the request goes again in the next of FORMATS.
-FORMAT_REFUSED_RE = re.compile(r"response_format|json_schema", re.IGNORECASE)
-# The forms of the answer schema a request goes with, in the order tried: the schema as the library builds it, its strict form, none.
-FORMATS = ("schema", "strict", None)
+# The refusals of a server for the answer format it was sent -- the library's functions it takes no `tools` of, a template they need
+# (`tools param requires --jinja`), a schema outside OpenAI's strict subset, no json_schema support at all, or a generic invalid request a
+# channel's own validator raised against it: the request goes again in the next of FORMATS.
+FORMAT_REFUSED_RE = re.compile(r"response_format|json_schema|\btools?\b|tool_choice|jinja|invalid_request|некорректный запрос", re.IGNORECASE)
+# The carriers of the answer a request goes with, in the order tried: the library's functions as the request's `tools`, the answer schema
+# as the library builds it, its strict form, none -- the answer then a fenced block.
+FORMATS = ("tools", "schema", "strict", None)
 # Seconds the streamed lines of a request gather before they are recorded as one chunk entry of the wire log.
 CHUNK_EVERY = 0.25
 JSON_TYPES = {str: "string", bool: "boolean", int: "integer", float: "number"}
@@ -86,9 +88,12 @@ def attempt_context(context, offered, form, schema):
     if skill is None or skill.text not in context:
         return context
     head, _, forms = skill.text.partition('\n## Structured\n')
-    structured, _, plain = forms.partition('\n## Plain\n')
+    structured, _, forms = forms.partition('\n## Plain\n')
+    plain, _, functions = forms.partition('\n## Functions\n')
     if not structured or not plain:
         return context
+    if form == 'tools' and functions:
+        return context.replace(skill.text, head.rstrip() + '\n' + functions.strip() + '\n', 1)
     known = synthetic.library_calls(offered)
     examples = [{'tool': 'git', 'command': 'status'}, {'tool': 'git', 'command': 'diff'}, {'tool': 'query', 'uid': '@'},
                 {'tool': 'list'}, {'tool': 'log'}, {'tool': 'grep', 'command': '-n TODO'}]
@@ -226,9 +231,12 @@ def declared_media(value, fallback=None):
 
 
 def media_problem(media):
-    """The declared type no request carries -- a video input type, an image or video output type --; None where there is none."""
-    return next((entry for field, kinds in (("input", ("video",)), ("output", ("image", "video"))) for entry in media[field]
-                 if synthetic.media_kind(entry) in kinds), None)
+    """The first unsupported declaration, or None for supported inputs and native output kinds."""
+    for entry in media["input"]:
+        if synthetic.media_kind(entry) == "video":
+            return entry
+    return next((entry for entry in media["output"] if not synthetic.media_kind(entry) or not (
+        synthetic.MEDIA_TYPE_RE.fullmatch(entry) or entry in ("image/*", "audio/*", "video/*"))), None)
 
 
 def joined_audio(pieces):
@@ -237,6 +245,135 @@ def joined_audio(pieces):
         return base64.b64encode(b"".join(base64.b64decode(piece, validate=True) for piece in pieces)).decode()
     except ValueError:
         raise connection_error("the answer's audio is no base64") from None
+
+
+class reply_media:
+    """Native parts of one completion attempt, released together only once the whole answer is valid."""
+
+    def __init__(self, outputs, audio_format):
+        self.outputs, self.audio_format = outputs, audio_format
+        self.parts, self.audio, self.transcript = [], [], []
+        self.has_audio = False
+        self.tools = {}
+
+    def add(self, mime, data, name=None, kind=None):
+        """Check an inline payload without fetching or converting it."""
+        mime = mime.strip().lower() if isinstance(mime, str) else ""
+        if not synthetic.MEDIA_TYPE_RE.fullmatch(mime) or not synthetic.media_kind(mime) or kind and synthetic.media_kind(mime) != kind:
+            raise connection_error("invalid media type in API reply")
+        if mime not in self.outputs and mime.split('/')[0] + '/*' not in self.outputs:
+            raise connection_error(f"undeclared media output: {mime}")
+        try:
+            if not isinstance(data, str) or not base64.b64decode(data, validate=True):
+                raise ValueError
+        except ValueError:
+            raise connection_error(f"invalid base64 in {mime} reply") from None
+        if name is not None and not isinstance(name, str):
+            raise connection_error("invalid media filename in API reply")
+        self.parts.append({"media_type": mime, "data": data, "name": name or "reply." + mime.split('/')[1]})
+
+    def part(self, block, kind=None):
+        """Read a typed inline part or a chat-completions data URL, never a remote link."""
+        if not isinstance(block, dict):
+            raise connection_error("invalid media part in API reply")
+        tag = block.get("type")
+        if tag in ("image_url", "video_url", "audio_url"):
+            kind = tag.split('_')[0]
+        value = block.get("file", block.get(f"{kind}_url", block))
+        fields = value if isinstance(value, dict) else {}
+        name = fields.get("filename", block.get("name"))
+        url = value if isinstance(value, str) else fields.get("url", fields.get("file_data"))
+        if url is None:
+            self.add(fields.get("media_type"), fields.get("data"), name, kind)
+            return
+        header, _, data = url.partition(',') if isinstance(url, str) else ('', '', '')
+        if not header.startswith('data:') or not header.endswith(';base64'):
+            raise connection_error("expected inline base64 media in API reply")
+        self.add(header[5:-7], data, name, kind)
+
+    def collect(self, delta, content):
+        """Separate the text, complete inline parts and streaming audio of a delta or message."""
+        text = delta.get("content")
+        if isinstance(text, str):
+            content.append(text)
+        elif isinstance(text, list):
+            for block in text:
+                if isinstance(block, dict) and block.get("type") in ("text", "output_text") and isinstance(block.get("text"), str):
+                    content.append(block["text"])
+                else:
+                    self.part(block)
+        elif text is not None:
+            raise connection_error("invalid API reply content")
+        self.functions(delta.get("tool_calls"))
+        for key, kind in (("images", "image"), ("videos", "video"), ("files", None), ("media", None)):
+            blocks = delta.get(key)
+            if blocks is not None:
+                if not isinstance(blocks, list):
+                    raise connection_error(f"invalid {key} in API reply")
+                for block in blocks:
+                    self.part(block, kind)
+        audio = delta.get("audio")
+        if audio is not None:
+            if not isinstance(audio, dict):
+                raise connection_error("invalid audio in API reply")
+            self.has_audio = True
+            for key, pieces in (("data", self.audio), ("transcript", self.transcript)):
+                if key in audio:
+                    if not isinstance(audio[key], str) or key == "data" and not audio[key]:
+                        raise connection_error(f"invalid audio {key} in API reply")
+                    pieces.append(audio[key])
+
+    def functions(self, pieces):
+        """Gather the pieces of the function calls a delta or message holds: each call arrives under its `index`, its name once and its
+        arguments in parts, a complete message carrying them whole."""
+        if pieces is None:
+            return
+        if not isinstance(pieces, list) or not all(isinstance(piece, dict) for piece in pieces):
+            raise connection_error("invalid tool_calls in API reply")
+        for position, piece in enumerate(pieces):
+            index = piece.get("index") if type(piece.get("index")) is int else position
+            function = piece.get("function") if isinstance(piece.get("function"), dict) else {}
+            slot = self.tools.setdefault(index, {"name": "", "arguments": ""})
+            if isinstance(function.get("name"), str) and not slot["name"]:
+                slot["name"] = function["name"]
+            if isinstance(function.get("arguments"), str):
+                slot["arguments"] += function["arguments"]
+
+    def called(self):
+        """[(function name, its arguments as written)] of the calls gathered, in the order the model made them."""
+        return [(slot["name"], slot["arguments"]) for _, slot in sorted(self.tools.items()) if slot["name"]]
+
+    def finish(self):
+        """Join independently encoded audio chunks and return all validated parts."""
+        if self.has_audio:
+            fmt = self.audio_format
+            self.add(AUDIO_TYPES.get(fmt, f"audio/{fmt}"), joined_audio(self.audio), f"reply.{fmt}", "audio")
+        return self.parts
+
+
+NO_TEXT = "(no text said)"
+
+
+def called_text(text, used):
+    """The assistant message the session keeps of a response that called functions: its text alone, a neutral line naming no call where it
+    had none -- the calls and their results come back in the next user message, so no written form of a call is kept."""
+    return text.strip() or NO_TEXT
+
+
+def function_answer(text, used):
+    """The answer of a response that called functions: its calls, the arguments of each read as the JSON object of the call's fields next to
+    its `tool` -- unset fields, which a model fills with null, dropped -- and the response's text beside them; arguments that are no JSON
+    object make a malformed answer, refused with its reason."""
+    calls = []
+    for name, arguments in used:
+        try:
+            fields = json.loads(arguments) if arguments.strip() else {}
+        except ValueError as err:
+            return synthetic.malformed_answer(called_text(text, used), f"the arguments of the {name} function are not valid JSON: {err}")
+        if not isinstance(fields, dict):
+            return synthetic.malformed_answer(called_text(text, used), f"the arguments of the {name} function must be a JSON object of its fields")
+        calls.append({"tool": name, **{key: value for key, value in without_nulls(fields).items() if key != "tool"}})
+    return {"kind": "calls", **({"text": text.strip()} if text.strip() else {}), "calls": calls}
 
 
 def json_answer(content, verdict=False):
@@ -382,7 +519,7 @@ class api_connection:
         self.config = config or (lambda: {})
         self.sessions_dir = sessions_dir
         self.halted = set()
-        # model -> the index in FORMATS of the response format its server last took
+        # (model, whether functions are offered) -> the form of FORMATS its server last took
         self.formats = {}
         self._listing = (None, 0.0, ({}, False))
         self._lock = threading.Lock()
@@ -531,7 +668,7 @@ class api_connection:
                     and (not self.declares_key(config) or self.api_key(config)))
 
     def settings(self):
-        """The connection as the page and the model ranking read it: its chat models under `models`, those serving no chat -- an embedding
+        """The connection as the page and service inventory read it: its chat models under `models`, those serving no chat -- an embedding
         or reranking model -- under `services`, each with the kinds it `serves`."""
         config, every = self.setup()
         models = {model: spec for model, spec in every.items() if "chat" in spec["serves"]}
@@ -673,6 +810,10 @@ class api_connection:
             with opener.open(request, timeout=timeout) as response:
                 if seen is not None:
                     seen["status"] = getattr(response, "status", None)
+                if response.headers.get_content_type() == "application/json":
+                    lines.put(("", response.read().decode("utf-8-sig", "replace")))
+                    lines.put(None)
+                    return
                 event, data = "", []
                 for raw in io.TextIOWrapper(response, encoding="utf-8-sig", errors="replace"):
                     if cancelled.is_set():
@@ -692,7 +833,8 @@ class api_connection:
         except urllib.error.HTTPError as err:
             text = err.read().decode("utf-8", "replace")
             message = api_message(label, text, err.code, request.get_header("Authorization", "").removeprefix("Bearer "))
-            refused = (load_refused if LOAD_REFUSED_RE.search(message) else format_refused if err.code in (400, 422) and FORMAT_REFUSED_RE.search(message)
+            refused = (load_refused if LOAD_REFUSED_RE.search(message)
+                       else format_refused if (err.code in (400, 422) or err.code == 500 and "jinja" in message) and FORMAT_REFUSED_RE.search(message)
                        else connection_error)
             lines.put(refusal(refused, message, err.code, text))
         except connection_error as err:
@@ -703,7 +845,7 @@ class api_connection:
     def stream(self, config, key, body, timeout, halted, on_step, started, note=None, heard=None):
         """(content, finish reason, usage) of one streamed request, its reasoning announced as a growing step and the prompt progress a
         llama.cpp router reports as a growing prompt step; a stop fails it at once, the connection shut down even before an answer began.
-        The pieces of the audio the answer streams, and of its transcript, go into the `data` and `transcript` lists of `heard` when given.
+        `heard` collects native parts from streamed deltas or a complete JSON message.
         The wire log records the request -- its body as sent, its headers and the `note` of its response format and attempt --, the `data:`
         lines as received in chunks, and its response or, for a refusal, its status and body, then the failure."""
         url, origin = self.base_url(config) + "/chat/completions", f"connection {self.name}"
@@ -714,7 +856,15 @@ class api_connection:
         lines, cancelled, held, seen, received = queue.Queue(), threading.Event(), [], {}, []
         opener = closable_opener(self.context(config), cancelled, held)
         threading.Thread(target=self.read_stream, args=(config, opener, request, timeout, lines, cancelled, seen), daemon=True).start()
+        if heard is None:
+            heard = reply_media((), AUDIO_SETTING["format"])
         content, reasoning, prompt, usage, announced, finish, flushed = [], None, None, None, 0.0, None, time.monotonic()
+
+        def stream_refusal(text, status):
+            """The error of a refusal inside the stream: `format_refused` while a response format was sent and the server names it -- a
+            channel's own validator rejecting the schema -- so the request goes again in the next form, else `connection_error`."""
+            message = api_message(self.label_of(config), text, status, key)
+            return format_refused(message) if ("response_format" in body or "tools" in body) and FORMAT_REFUSED_RE.search(text) else connection_error(message)
 
         def flush(due=False):
             nonlocal flushed
@@ -739,7 +889,7 @@ class api_connection:
                     raise connection_error("turn stopped")
                 status = f"{seen['status']} stream error" if seen.get("status") is not None else "stream error"
                 if event == "error":
-                    raise connection_error(api_message(self.label_of(config), line, status, key))
+                    raise stream_refusal(line, status)
                 if line == "":
                     continue
                 if isinstance(line, connection_error):
@@ -753,7 +903,7 @@ class api_connection:
                 if not isinstance(chunk, dict):
                     continue
                 if chunk.get("error") is not None:
-                    raise connection_error(api_message(self.label_of(config), line, status, key))
+                    raise stream_refusal(line, status)
                 usage = chunk["usage"] if isinstance(chunk.get("usage"), dict) else usage
                 progress = chunk.get("prompt_progress")
                 if isinstance(progress, dict) and isinstance(progress.get("total"), int):
@@ -765,7 +915,11 @@ class api_connection:
                 for choice in chunk.get("choices") or ():
                     if isinstance(choice, dict):
                         finish = choice.get("finish_reason") or finish
-                    delta = choice.get("delta") if isinstance(choice, dict) and isinstance(choice.get("delta"), dict) else {}
+                    if not isinstance(choice, dict):
+                        continue
+                    delta = choice.get("delta") or choice.get("message") or {}
+                    if not isinstance(delta, dict):
+                        raise connection_error("invalid API reply message")
                     thought = delta.get("reasoning_content") or delta.get("reasoning")
                     if isinstance(thought, str) and thought and (reasoning is not None or thought.strip()):
                         if reasoning is None:
@@ -774,13 +928,7 @@ class api_connection:
                         if time.monotonic() - announced >= self.announce_every:
                             announced = time.monotonic()
                             on_step(reasoning)
-                    if isinstance(delta.get("content"), str):
-                        content.append(delta["content"])
-                    audio = delta.get("audio")
-                    if heard is not None and isinstance(audio, dict):
-                        for field in ("data", "transcript"):
-                            if isinstance(audio.get(field), str) and audio[field]:
-                                heard.setdefault(field, []).append(audio[field])
+                    heard.collect(delta, content)
         except connection_error as err:
             flush()
             if getattr(err, "status", None) is not None:
@@ -836,17 +984,18 @@ class api_connection:
             if any(spec["state"] for spec in models.values()):
                 # a llama.cpp router reads a long prompt silently: its progress keeps the request alive and shows on the page
                 body["return_progress"] = True
-            heard = {} if any(synthetic.media_kind(entry) == "audio" for entry in media["output"]) else None
-            if heard is not None:
+            kinds = list(dict.fromkeys(synthetic.media_kind(entry) for entry in media["output"]))
+            if kinds:
+                body["modalities"] = ["text", *kinds]
+            if "audio" in kinds:
                 setting = config.get("audio") if isinstance(config.get("audio"), dict) else {}
-                body["modalities"] = ["text", "audio"]
                 body["audio"] = {**AUDIO_SETTING, **{name: value for name, value in setting.items() if isinstance(value, str) and value}}
             library = synthetic.read_library(library)
             offered = library if agent is None else synthetic.agent_library(agent, library, 'text')
             schema = None
             if config.get("structured", True) is not False:
                 if agent is not None and synthetic.is_verdict(agent):
-                    schema = agent.schema  # a verdict agent's answer is its own JSON, not the answer format
+                    schema = agent.schema  # Orchestrator agents return JSON directly to the harness.
                 else:
                     schema = {name: value for name, value in (synthetic.answer_schema(library) if agent is None else synthetic.agent_schema(agent, library)).items()
                               if name != "description"}
@@ -854,19 +1003,28 @@ class api_connection:
                     schema["properties"] = {**schema["properties"], "text": {**synthetic.STRING, "description": "The reply with kind text, or optional commentary beside the batch with kind calls"}}
             timeout = config.get("timeout") if isinstance(config.get("timeout"), (int, float)) and config["timeout"] > 0 else TIMEOUT
             retries = config.get("load_retries") if type(config.get("load_retries")) is int and config["load_retries"] >= 0 else LOAD_RETRIES
-            form = self.formats.get(model, 0) if schema else len(FORMATS) - 1
+            verdict = agent is not None and synthetic.is_verdict(agent)
+            # the library's functions go as the request's tools, the carrier the model is trained on, unless the connection turns them off
+            functions = [] if verdict or config.get("tools", True) is False else synthetic.function_tools(offered)
+            forms = [form for form in FORMATS if form is None or (form == "tools" and functions) or (form != "tools" and schema)]
+            memory = (model, bool(functions))
+            form = forms.index(self.formats[memory]) if memory in self.formats and self.formats[memory] in forms else 0
             while True:
-                body.pop("response_format", None)
-                effective = FORMATS[form]
-                shape = strict_schema(flat_calls(schema)) if effective == 'strict' else schema
-                if effective:
+                for field in ("response_format", "tools"):
+                    body.pop(field, None)
+                effective = forms[form]
+                shape = strict_schema(flat_calls(schema)) if effective == 'strict' else schema if effective == "schema" else None
+                if effective == "tools":
+                    body["tools"] = functions
+                elif effective:
                     body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": shape}}
                 body['messages'][0]['content'] = attempt_context(context, offered, effective, shape)
                 try:
                     for attempt in range(retries + 1):
                         try:
+                            heard = reply_media(media["output"], body.get("audio", AUDIO_SETTING)["format"])
                             reply, finish, usage = self.stream(config, key, body, timeout, halted, on_step, started,
-                                                               {"format": FORMATS[form] or "none", "attempt": attempt}, heard)
+                                                               {"format": forms[form] or "none", "attempt": attempt}, heard)
                             break
                         except load_refused:
                             if attempt == retries or halted():
@@ -875,28 +1033,28 @@ class api_connection:
                     break
                 except format_refused:
                     # a gateway serves models of providers holding different subsets of the schema: each model keeps the form its server took
-                    if not FORMATS[form] or halted():
+                    if not forms[form] or halted():
                         raise
                     form += 1
-            if schema:
-                self.formats[model] = form
+            self.formats[memory] = forms[form]
         finally:
             self.halted.discard(ident)
-        if heard and heard.get("data"):
-            spoken = body["audio"]["format"]
-            on_step({"kind": "media", "parts": [{"media_type": AUDIO_TYPES.get(spoken, f"audio/{spoken}"), "data": joined_audio(heard["data"]), "name": f"reply.{spoken}"}],
-                     "at": round(time.monotonic() - started, 2)})
-        if heard and heard.get("transcript") and not reply.strip():
-            reply = "".join(heard["transcript"])
+        parts = heard.finish()
+        if parts and finish != "length":
+            on_step({"kind": "media", "parts": parts, "at": round(time.monotonic() - started, 2)})
+        if not reply.strip():
+            reply = "".join(heard.transcript)
         on_step({"kind": "usage", "seconds": round(time.monotonic() - started, 2), "cost_usd": None,
                  "input_tokens": (usage or {}).get("prompt_tokens"), "output_tokens": (usage or {}).get("completion_tokens"),
                  "at": round(time.monotonic() - started, 2)})
         if finish == "length":
             raise connection_error(f"{label} cut the answer at its output limit of {body['max_tokens']} tokens: raise `max_tokens` of the connection {self.name}")
-        if not reply.strip():
+        used = heard.called()
+        if not reply.strip() and not parts and not used:
             raise connection_error(f"{label} answered without content")
         session = session or uuid.uuid4().hex
-        self.write_session(session, [*history, asked, {"role": "assistant", "content": reply}])
-        verdict = agent is not None and synthetic.is_verdict(agent)
-        answer = without_nulls(json_answer(reply, verdict)) if config.get("structured", True) is not False else None
+        self.write_session(session, [*history, asked, {"role": "assistant", "content": called_text(reply, used) if used else reply}])
+        if used:
+            return function_answer(reply, used), session
+        answer = without_nulls(json_answer(reply, verdict)) if effective == "tools" or config.get("structured", True) is not False else None
         return (reply if answer is None else answer), session

@@ -7,7 +7,7 @@ name: assassin-local
 x-assassin:
   description: Embedding and rerank models of this machine, on the CPU and, with an NVIDIA card, on the card
   # The models the router serves, by the id a request names: what each serves, whether it runs on the card -- served only by the GPU
-  # variant -- the card memory it declares, and what the model ranking reads of it.
+  # variant -- the card memory it declares, and its inventory metadata.
   models:
     bge-m3:
       serve: embedding

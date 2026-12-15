@@ -9,6 +9,9 @@ requires:
     output: GNU grep
 calls:
   grep:
+    description: "Search the project's files with GNU grep; the command line after `grep`"
+    describe:
+      command: "The command line after the program's name, e.g. `-rn 'def main' src`"
     required: [command]
 ---
 # Grep

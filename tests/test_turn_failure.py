@@ -35,12 +35,7 @@ def test_a_failed_turn_names_the_phase_its_fault_met_on_its_outcome_and_its_erro
     assert outcome["phase"] == synthetic.QUERY and "claude exited with 1" in outcome["error"]
     assert app.chats["LEAF-001"].log[-1] == {**app.chats["LEAF-001"].log[-1], "role": "error", "phase": synthetic.QUERY}
 
-    def broken(self, ranker):
-        raise services.service_error("the ranker is down")
-    app.rank_models = broken.__get__(app)
-    app.ranking = None
-    outcome = turn_of(app, "LEAF-001", "Again.")
-    assert outcome["phase"] == synthetic.RANKING and "the ranker is down" in outcome["error"] and app.ranking_failure is not None
+    assert "model ranking" not in synthetic.PHASES
     assert {phase for phase in synthetic.PHASES} >= {"turn preparation", "agent match", "file measuring", "answer format", "security scan", "tool execution", "pruning"}
 
 

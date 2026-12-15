@@ -7,13 +7,18 @@ never depends on the behaviour, and the behaviour never looks at how it was made
 
 ## What is recommended
 
-- **A model.** Whether the task of a message is better served by another model is judged by
-  **the model the chat runs on** — it holds the seed context and the message, which is what the
-  judgement needs — and it judges knowing the alternatives, not a scale: which model suits a task
-  depends on what the task is and on which connections this server has.
+- **A model.** In a context-bound chat, the current model uses the message and the anchor's
+  DAG seed context to judge whether another model available on this server better suits the task.
 - **A permission.** A call the harness would refuse only because a permission switch is off is
   held, not refused, and the harness itself recommends switching that permission on. The model
   takes no part: it sees its call applied or refused.
+
+**Off-context agents** such as `commit` and `test` cannot change their setup. Their prompts
+list the tools and skills they need. The harness checks permissions in the source chat and
+uses the requested connection and model or the first resolvable chat model on the agent's route.
+
+Only the harness calls the private **orchestrator agents** `match` and `scan`. They use the
+originating chat's connection, model and effort without a separate setup decision.
 
 ## The alternatives
 
@@ -35,10 +40,9 @@ connection:
   of different families are not compared.
 - **strengths** — a line, in words, on what the model is the right choice for.
 
-The assessment skill, a default skill, has every turn weigh the task against the model it runs
-on — first when the session opens, again whenever the task turns out lighter or heavier than it
-looked — and, in doubt, read the alternatives and recommend one. It
-describes the two dimensions of a choice:
+The default assessment skill asks the model in a context-bound chat to weigh the task when the
+session opens and whenever it proves lighter or heavier than expected. When in doubt, the model
+reads the alternatives and recommends one. It compares models along two dimensions.
 
 - **along the family** — the same kind of model, weaker or stronger: `sonnet` to `opus` for a
   hard design, `sonnet` to `haiku` for a rename;
@@ -58,23 +62,22 @@ describes the two dimensions of a choice:
 
 ## Delegated turns
 
-A delegated turn is configured as any chat and then follows the same design:
+Delegation by item starts a **context-bound subagent** with its own anchor's seed context.
+It inherits the caller's connection, model, effort and recommendation behaviour by default.
 
-- **It starts on the setup of the turn that delegated**: its connection, model and effort, and
-  its behaviour. The off-context agents — commit, test, match, prune, scan and the like — are the
-  exception: the settings route them, and they recommend nothing.
-- **The delegating turn may recommend first.** It has read the task it hands on, so its agent
-  call may name the connection and model of the listing its subagent should run on. A setup that
-  differs from the delegating chat's own is a recommendation of that chat — a lower, a raise or
-  a switch against its own model — and passes its behaviour as any other: applied, or asked on
-  the delegating chat's recommendation message before the subagent starts. Denied, the subagent
-  starts on the delegating chat's setup.
-- **The subagent may recommend again.** Its own session carries the assessment above its own,
-  narrower context, and its setup call and its refused calls are recommendations of its own
-  chat, under the behaviour it was started with. A recommendation it is asked on holds its turn
-  there and shows as blocked in the chat that started it.
-- **A permission** granted to a subagent is its own chat's: it does not switch the permission on
-  in the chat that started it.
+- **The caller may recommend first.** An `agent` call can name a listed connection and model
+  with optional effort. A change counts as a lower, raise or switch relative to the caller's
+  setup. The caller's behaviour determines whether to apply it or ask in the caller's chat
+  before launch. On denial, ordinary delegation uses the caller's setup.
+- **Media generation** requires `setup` or `agent` with `media` naming an output MIME type and
+  an exact listed connection and model supporting it. The same direction, behaviour and denial
+  checks apply. Approval starts a fresh session at the caller's item and leaves the caller's
+  session intact. Denial starts nothing. The caller receives only the report and stored media
+  references.
+- **The subagent may recommend again.** It assesses its own task in its own context. Its model
+  and permission recommendations follow its inherited behaviour. A question holds its turn
+  in its own chat and shows as blocked in the caller's chat.
+- **A permission** granted to the subagent applies only to its chat.
 
 ## Lower, raise and switch
 
@@ -107,7 +110,7 @@ recommendation message.
   permission as a pill styled as the setup and permission pills — a click accepts it; the deny
   mark, the red cross in a circle — the setup stays; and the drop-down choosing the behaviour of
   this chat from then on.
-- **An accepted model** takes the turn over where it stands: a new session of the conversation
+- **An accepted ordinary chat model** takes the turn over where it stands: a new session of the conversation
   on the new setup, holding what the turn has done so far, goes on with the same message. A
   recommendation made in a session's first answer, before any work, costs nothing but that
   answer; a later one costs the prefix its cache, which the skill tells the model to weigh.
@@ -129,10 +132,10 @@ the statements anyway.
 Kept for the later evolution of this section; nothing of it is part of the design above. Surveyed
 in November 2026; the figures are the sources' own and several are recent preprints.
 
-The chosen design is the simplest of the kinds below — the model's own judgement under a default
-skill, at any time of a session — beside what the harness already has: a subagent started on a
-model its agent call names, and the off-context agents on the routes of the settings. The survey's
-main caution is that **a model judges its own limits badly** (agents succeeding 22% of the time
+The design uses the simplest approach below. The model can recommend a change at any time under
+the default assessment skill. A caller can also select a model for a subagent, and the inventory
+provides the default routes for off-context chats. The survey's main caution is that **a model
+judges its own limits badly** (agents succeeding 22% of the time
 predicted 77%, [arXiv 2602.06948](https://arxiv.org/abs/2602.06948)): a lower recommended by a
 strong model is reliable, a raise recommended by a weak one is not, and no surveyed project makes
 self-judgement its only trigger.

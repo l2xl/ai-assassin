@@ -1,6 +1,7 @@
 ---
 parents: [AI_CONNECTION]
 order: 10
+sources: [src/ai_scratcher/claude_code.py]
 test: 1a0e17191fcfcc8886d01339b783410431c6e8301fbae8c72be381cfe7d548a8
 review: 194a7ac210901c5d3eac8a4587f80a3a0296f269288462364047bea01cf5b2d6
 ---

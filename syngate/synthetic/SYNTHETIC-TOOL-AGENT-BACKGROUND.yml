@@ -5,4 +5,4 @@ test: c628d200a300d8422a496c2e362069f6032f2509ce963521fc55e7f3035a4035
 review: 69f050b59376bdb25852e35c36bb4cb481543b8e2e6102271007726834b87cf6
 ---
 Background agent call
-starts the turn of the child session without the parent awaiting it when the call carries `background: true`, answered at once with the session's address, the child's report joining the log of the parent session when it ends.
+starts a child turn without waiting and returns its session address immediately. The report joins the parent's log on completion. A report still awaiting delivery survives a server restart and is included with the next parent message, without starting a turn on its own.

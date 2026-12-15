@@ -4,5 +4,5 @@ order: 10
 test: 1d260d4f04b9a338775c7ba94be729425105e1facadc2d9c5e7e05e46e7965b8
 review: 01260e8187051d74c3f7a92ed8743668d01aa085f387b5790eb397b4aec58330
 ---
-Seed context anchoring
-The synthetic agent shall work above the seed context of the anchored item.
+Context-bound agent
+starts with the project DAG projected onto one anchor item in its system prompt. The seed includes each ancestor, the anchor and its descendants once, with their full statements.

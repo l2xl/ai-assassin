@@ -1,0 +1,8 @@
+---
+parents: [SYNTHETIC-MEDIA, AI-CHAT]
+order: 420
+---
+Model-generated media
+can be returned in every chat as images, documents, audio or video, directly by the answering model or by a subagent on the exact connection and model the caller selects, without a separate generation tool or generator setup.
+
+The orchestrator routes a model change requested for media generation through the existing escalation controls to a subagent instead of switching the chat. Denial starts no substitute; the original chat shows the resulting media without the child's transcript.

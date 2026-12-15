@@ -7,5 +7,3 @@ review: 6da3e9ee33cc3bafff4ea241046ce5c9792a3246c414c25d004ce80f8a9ffbb0
 ---
 Delegation skill
 is a default skill telling a turn to hand a request for a change to the item whose statement it details — adding that item first where none states it yet — and on to that item's separable children through the agent call, reviewing their reports and delegating anew, narrower, one closed by a limit.
-
-[design/synthetic/delegation.md](design/synthetic/delegation.md)

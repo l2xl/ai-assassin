@@ -3,6 +3,16 @@ kind: tool
 description: Drive one real tab of the user's own browser — open a page, read its live DOM, look at it and, where permitted, type and click in it
 calls:
   websurf:
+    description: "Drive the user's surf tab: open a page, read its live DOM, look at it and, where permitted, type and click"
+    describe:
+      action: "What to do in the surf tab"
+      url: "The http or https page `open` loads"
+      origin: "The origin of the page a page action is meant for, from the page info or the events"
+      selector: "A CSS selector: what `query` reads, `fill` types into, a pointer step aims at"
+      value: "The text `fill` types"
+      steps: "The pointer steps `mouse` plays, in order"
+      max_chars: "The cut of a `query` result, 200000 at most"
+      seconds: "The bound of a `wait`"
     required: [action]
     optional:
       action: {enum: [open, close, status, query, screenshot, fill, mouse, wait]}
@@ -40,7 +50,7 @@ calls:
 - Nothing is timed out: an answer and a `wait` take as long as the page needs, the user's stop ends them. Give a `wait` sent after an action that may not navigate its `seconds`: without them it ends only with a page event.
 - A refusal ends the batch it stands in, not your task: the calls after it did not run, and it comes back as your next prompt with its reason — the browser's error and, for a failed action, what the surf tab shows. Read it, look again where that helps (`status`, `wait`, `query`, `screenshot`), change what was wrong — the origin, the selector, the URL, the `seconds` — and send the rest of the batch anew. Hand to the user only what is theirs to settle: a browser to attach, a hidden tab to show, an origin the host lists refuse, a credential to type, the Interactive WebSurf switch to turn on.
 - Every answer carrying websurf calls is one round of your turn, which has a bounded number of them — 40 once you surf, unless the server settings say otherwise, the prompt telling you when few are left — so batch what belongs together into one answer, `[open, wait, query]` or `[fill, mouse, wait, query]`.
-- All chats of this AI Assassin server share its surf tab; another server open in the same browser has one of its own. While another running turn holds the page it opened, your `open` and `close` are refused, naming that turn: act on its page with its origin, or open once that turn ends.
+- Chats on this server share its surf tab. While a turn holds the tab, it and its delegates can `open` or `close` it. A hold refusal names the holder. Use page actions with the current origin or wait for the hold to end.
 - You act only in a surf tab the user can see: while it is hidden — its window minimized, another tab in front of it — every call, `open` included, is refused until the user shows it again or closes it. Ask the user to, rather than retrying.
 - The host lists of the user's settings bound what you open, read and act on: a blocked origin never, with an allowlist only the listed origins, a private or link-local host only by its exact entry — `localhost` and the other loopback hosts, the user's own machine, count like any public origin. A redirect or the page itself can still take the tab to a refused origin; its answers and events are then told by origin alone. A refusal comes back as your next prompt.
 - The browser serves this server only while its AI Assassin page is open there with the WebSurf extension installed: *no browser attached* means none is — ask the user to open the page in such a browser rather than retrying.

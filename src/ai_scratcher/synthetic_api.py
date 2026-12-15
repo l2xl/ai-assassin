@@ -10,7 +10,7 @@ and command is a translation onto the app's own operation (`chats_snapshot`, `ch
 REST, `GET /api/synthetic/…`, each stamped with the synthetic `version`:
     chats                      every session as `chats_snapshot` tells it: {chats, live[, legacy][, setup]}
     chat/<UID>/<n>             one session whole (`chat_snapshot`), the running turn's `steps` so far included
-    services                   the model services' ranking and its failure (`services_state`)
+    services                   current role locators, unserved reasons and non-idle chats (`services_state`)
     wire/<UID>/<n>?after=<n>   {entries, last}: the session's wire log entries numbered past `after`, read at once -- `<UID>/legacy` too
     wire/blob/<sha256>         {blob, json} or {blob, text}: a payload blob by its digest, as JSON where it parses as JSON
     media/<sha256>             a message part's bytes by digest under its media type, from the media store -- served by the server itself, not as JSON
@@ -24,7 +24,7 @@ either gets the `services` events. Every event but `services` carries the `sessi
     step      {session, turn, index, step}: the step at `index` of the running `turn`, appended or replaced
     wire      {session, entries}: entries the session's wire log appended, as the wire read gives them
     services  the model services' state as `services_state` tells it with the step of the first setup under way as `setup` (None when
-              none runs): on a change of the ranking, of its failure or of that step
+              none runs): whenever that step changes
 A subscription's snapshot event holds {chats, live, services} for `{}`, {chat: the session whole or null, wire: its last entry number} for a session.
 
 Commands -- a session is named by `session`, its address, or by `uid`, the item whose live session it is:
@@ -292,17 +292,7 @@ class tracker:
         if app.setup_step != self.setup:
             self.setup = app.setup_step
             if publish:
-                self._services()
-
-    def _services(self):
-        self._publish("services", {**self.app.services_state(), "setup": self.app.setup_step})
-
-    def services_changed(self):
-        """Publish the model services' state anew: the ranking or its failure changed; a failure is told and never raised."""
-        try:
-            self._services()
-        except Exception as err:
-            print(f"assassin: services event not published: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
+                self._publish("services", {**app.services_state(), "setup": self.setup})
 
     def snapshot(self, context, args):
         """The whole state a subscription of `args` holds: every session with the services, or the one session whole with its wire log's last number."""

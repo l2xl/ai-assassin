@@ -13,7 +13,7 @@ until it ends; it is also run by hand.
    server does not run it again.
 3. **Nothing is overwritten.** A key the settings already hold stays; the command reports what it
    wrote and, where the preset did not come up, the embed and rerank roles left with no model —
-   those the ranking then names unserved.
+   those the services snapshot names unserved.
 
-No model is routed by it: the off-context agents and the embedding and rerank roles take their models
-from the model ranking, which reads the `local` connection beside the configured ones.
+First setup does not assign routes. When a role is needed, the orchestrator reads the `local`
+connection alongside the other connections and uses models that serve the required kind.

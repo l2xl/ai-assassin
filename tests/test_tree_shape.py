@@ -186,6 +186,30 @@ def test_review_state_is_attributed_to_the_item_that_carries_it(syngate_tree):
     assert "LEAF-1" not in syngatelib.item_problems(items)
 
 
+@pytest.mark.syngate("SYNGATE-TREE-REFRESH")
+def test_an_item_removed_between_listing_and_reading_is_absent_from_both_lookups(syngate_tree, monkeypatch):
+    from pathlib import Path
+    import assassin_ui
+
+    folder, make_item = syngate_tree
+    _seed_minimal(folder, make_item)
+    app = assassin_ui.AssassinApp(root=folder.parent, syngate_dir=folder)
+    leaf = folder / "LEAF-1.yml"
+    read = Path.read_text
+
+    def remove_before_read(path, *args, **kwargs):
+        if path == leaf:
+            path.unlink()
+        return read(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", remove_before_read)
+    items, errors = syngatelib.load_tree(folder)
+    assert not errors and set(items) == {"ROOT-1"} and not leaf.exists()
+    make_item(folder, "LEAF-1", "the leaf shall pass", parents=["ROOT-1"], tests=None)
+    assert not app._known("LEAF-1") and not leaf.exists()
+    assert app._known("ROOT-1")
+
+
 @pytest.mark.syngate("SYNGATE-TREE-LAYOUT")
 def test_live_syngate_tree_has_a_valid_layout():
     """The real syngate/ tree loads and satisfies the layout this item

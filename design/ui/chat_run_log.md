@@ -10,15 +10,15 @@ too large to travel inline.
 
 ## The tab
 
-- **One tab per session.** Its caption is `<address> log` (`AREA-010/4 log`, `explore/7 log`), cut
+- **One tab per session.** Its caption is `<address> log` (`AREA-010/4 log`, `commit/7 log`), cut
   and whole in its tooltip like every tab caption. It holds the session's whole log across its
   turns: a later turn adds to the same tab and never opens another, and another session of the
-  same item has a tab of its own.
+  same item or off-context agent has a tab of its own.
 - **Opening.** The tab opens by itself, selected and shown (the bottom panel unfolded where it was
   folded), when a turn of the session starts from this page and when the page finds a turn of a
   session it shows running, at load or in the chats it follows. Where the tab is already open, it
-  is only selected. A session a turn began — a delegated or an off-context one — opens no log tab
-  by itself: the chat's setup menu opens it on demand (see *Menu entry*).
+  is only selected. When a turn starts a subagent, whether context-bound or off-context, its log
+  opens on demand from the subagent's chat setup menu (see *Menu entry*).
 - **Mark.** The tab carries a spinner while a turn of the session runs and no mark otherwise. A turn
   that ended on a failure leaves `✗` until the next turn starts.
 - **Rename and removal.** The log moves with its session to the item's new UID, but the tab does
@@ -95,20 +95,28 @@ styles, read-only: the message that began each turn as a user message; every rou
 AI as what the AI was sent — the system prompt folded to a line `seed context · <size>`, shown once
 per turn and again only where it changed, the text of the round as a message of the harness; what
 the AI answered assembled from the stream — its text as AI messages, its reasoning and every tool
-call as step lines unfolding to their parsed input and result; the calls of the model services and
-the verdict agents, and the orchestrator's decisions, as dim step lines; a failure as an error message; the reply that closed the turn
-as the AI's reply. Where the stream is not of a shape the page knows, the round shows the
-connection's `answer` entry in its place. Every message and line names the number of the entry it
-comes from, and a click on it switches to the formatted view at that entry. The connection's own
-requests and responses stand behind their round and show in the other two views alone.
+call as step lines unfolding to their parsed input and result. A failure appears as an error
+message and the reply that closed the turn as the AI's reply. Where the stream is not of a shape
+the page knows, the round shows the connection's `answer` entry in its place.
+
+Model service calls, `agent <name>` exchanges and the orchestrator's decisions appear as dim step
+lines. Exchanges with private orchestrator agents such as `match` and `scan` appear only as
+diagnostics in the log of the turn they serve. They add nothing to chat history and open no
+separate chat or log tab. Visible off-context agents such as `commit` and `test` have their own
+chat sessions, with `agent <name>` entries in their own wire logs. For these agents, the system
+prompt shown under `seed context` comes from the prompt library and contains no DAG seed.
+
+Every message and line names the number of the entry it comes from, and a click on it switches
+to the formatted view at that entry. The connection's own requests and responses stand behind
+their round and show in the other two views alone.
 
 ## Live follow
 
 - **Reading.** An opened tab first reads its session's entries from the start. It then follows the
   `wire` events of its session's subscription on the `synthetic` socket from the version it read,
   appending the entries each carries past the last number it holds. It follows them while the tab is
-  open, whether a turn runs or not, so a late failure (a prune verdict, a background agent)
-  appears without a reload. A tab that is closed, or whose session was removed, ends its subscription.
+  open, so a failure reported after its turn ends still appears without a reload. A tab that is
+  closed, or whose session was removed, ends its subscription.
 - **Order.** Entries stand in the order of their numbers, never sorted by time or grouped by
   layer. A turn address that differs from the entry before it opens a separator line naming the
   turn, so the turns of a session read apart.

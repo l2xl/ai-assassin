@@ -1,8 +1,8 @@
 # Claude Code connector
 
-The Claude Code connector runs the local `claude` CLI with the call modes as its permission mode
-and allowed tools: Internet allows `WebSearch` and `WebFetch` and is on by default, the advanced
-Raw command allows `Bash` and Workflows `Workflow`, both off by default. Its models are the unversioned aliases `fable`, `opus`, `sonnet` and `haiku`, passed
+The Claude Code connector runs the local `claude` CLI. In context-bound chats, Internet allows
+`WebSearch` and `WebFetch` by default. Raw command (`Bash`) and Workflows (`Workflow`) are
+off by default. Its models are the unversioned aliases `fable`, `opus`, `sonnet` and `haiku`, passed
 as `--model` so the installed CLI resolves the current version unless a gateway override is configured, a model's display name
 being its id without a `claude-` prefix, and the chosen effort goes as `--effort`, a turn without
 one leaving the CLI's default. Its default setup is `sonnet` at `high`.
@@ -10,22 +10,17 @@ one leaving the CLI's default. Its default setup is `sonnet` at `high`.
 The model never opens the files under `syngate/`: the connector denies `Read`, `Edit` and `Write`
 under `syngate/**` in every mode, a shell command reading there refused the same way.
 
-Its own subagents are off: the connector denies `Agent` and `Task` in every mode, so every subagent
-starts through the harness's agent call.
-
-**Closed tool set.** The connector names the CLI its whole built-in tool set with `--tools`: `Read`,
-the tools of the call modes that are on and `Skill` while a skill on request is delivered; an agent
-call names none. What the CLI ships beyond these — its scheduling, worktree, messaging and task
-tools, whatever a later version adds — is not in the model's context, so the deny list is the second
-fence and not the only one. The CLI keeps the answer tool of the schema and its own `EndConversation`
-whatever it is named.
+**Closed tool set.** For a context-bound chat, `--tools` lists `Read`, the tools of enabled
+modes and `Skill` when the connector delivers skills on request. Off-context chats (`commit`,
+`test`) and private orchestrator requests (`match`, `scan`) get an empty `--tools` list and
+no skill plugin. The CLI always keeps the schema's answer tool and `EndConversation`.
 
 **Configuration isolation.** Nothing of the machine's Claude Code configuration enters a call:
 `--setting-sources ""` leaves out the user, project and local settings with their `CLAUDE.md` files,
 rules, skills, commands, subagents, hooks and permission rules, `--strict-mcp-config` every MCP
 server, and the environment turns off the auto memory (`CLAUDE_CODE_DISABLE_AUTO_MEMORY`) and the
-bundled skills (`CLAUDE_CODE_DISABLE_BUNDLED_SKILLS`). What a turn is told about the project is its
-seed context: a project's `CLAUDE.md` reaches it only as a design file an item links. The managed
+bundled skills (`CLAUDE_CODE_DISABLE_BUNDLED_SKILLS`). Only a context-bound chat gets the item's
+seed context, which can include `CLAUDE.md` when an item links it as a design file. The managed
 policy of the host and the login are read by the CLI regardless, and its own plugins still list
 their skills (`design`, `doctor`, `plugin-authoring`) while `Skill` is in the tool set.
 
@@ -34,18 +29,19 @@ exposes its reasoning still depends on the model and the effort — so `reasonin
 optional in every transcript, never promised. It closes the turn with a `usage` step — `seconds`,
 `cost_usd`, `input_tokens`, `output_tokens` as the CLI's `result` event reports them.
 
-## Subagents of its own
+## Delegation
 
-**Own subagents off.** The connector denies `Agent` and `Task` in every mode, so no subagent starts inside the model's own
-session; should the CLI report one anyway, it is observed, not steered. The Claude Code connector runs `claude` with
-`--output-format stream-json --verbose`, so every message, tool call and result arrives as an
-event, a subagent's launch with its prompt and its final report among them; after the turn the
-connector reads the session's transcript files for the subagents' own turns and attaches them to
-the `agent` steps. The delegation skill asks the model to open every subagent prompt with its
-target item (`@UID` on the first line), and the harness mirrors such a subagent's report and
-transcript into that item's chat as an agent message once the turn ends — every `agent`
-step naming a known item other than the turn's anchor and its explicitly delegated children. The connector takes no
-record of the project's files: its own edit tools are denied, so the files a turn changes are those
+The connector denies `Agent` and `Task` in every mode. A chat delegates through the harness's
+`agent` call. The subagent runs in its own session, context-bound when addressed by item and
+off-context when addressed by name.
+
+With `--output-format stream-json --verbose`, every message, tool call and result arrives as
+an event. If the CLI still reports a delegation, the connector records the prompt and report
+in an `agent` step and attaches the delegated turns from the transcript. An `@UID` on the
+prompt's first line identifies the item whose chat receives the report and transcript, except
+for the anchor and children already delegated to through the harness.
+
+The connector takes no record of the project's files: its own edit tools are denied, so the files a turn changes are those
 its patch calls name, and what its shell or a workflow writes is left to the project's git.
 
 ## Workflows

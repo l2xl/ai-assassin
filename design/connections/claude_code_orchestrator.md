@@ -3,22 +3,21 @@
 The Claude Code connector runs a CLI that owns its session and tools of its own. It serves the
 prototype phase of the project; where it cannot do what the design says, it does this instead:
 
-- **System prompt.** The stored system prompt is handed to every call of the CLI as it is to an
-  API connection; context updates head the prompt.
+- **Context-bound chats.** Each call appends the stored seed context with
+  `--append-system-prompt-file`. Context updates precede the user's message.
+- **Off-context chats.** `commit` and `test` use their named prompt as the whole system prompt
+  (`--system-prompt-file`). Each can resume its own session and use its offered harness tools.
+- **Orchestrator agents.** Only the harness calls `match` and `scan`. Each private request
+  starts fresh with the agent's system prompt and JSON answer schema, without tools or chat
+  history. The exchange stays out of the chat.
 - **Pruning.** Its transcript is never rewritten in place. A change of what the session holds
   pruned — a verdict that waited, a switch set by hand — is brought in before the next message,
   from the earliest turn it touches (see *Pruning by replay* below); where that is not worth it the
   change waits. No size of the transcript ends the session or starts a fresh one: it shrinks by
   the replays alone.
-- **Its own tools.** `Agent` and `Task` are denied in every mode, as its edit tools are, so
-  subagents and file changes go through the harness. Its reads, its web tools (Internet) and its
-  `Bash` (Raw command) stay its own and reach the turn as steps; the CLI is named exactly these as
-  its tool set and started without the machine's configuration, so nothing else stands beside the
-  harness's calls.
-- **Agents.** An off-context agent is a fresh call of the CLI, never a resumed session: the agent's
-  prompt as its system prompt and every tool of the CLI's own denied, so the agent has the
-  harness tools of its `tools` list and nothing else. A verdict agent's `schema` is handed over as
-  the answer schema of that call.
+- **CLI tools.** The connector denies `Agent`, `Task` and the CLI's edit tools in every mode.
+  Delegation and file edits go through the harness. In context-bound chats the CLI's own reads,
+  web calls (Internet) and `Bash` commands (Raw command) appear as steps.
 - **Scan.** A web result among its steps marks the session as a harness result does. The hold
   stands on every altering call of the harness and before the next turn; its
   own `Bash` runs inside the same process and is not held, so Raw command together with Internet
@@ -78,8 +77,8 @@ The CLI gives its host more than the connector takes. Each step removes one exce
 are taken one at a time, each with its items and tests first.
 
 1. **The closed call** — taken: the named tool set and the configuration isolation.
-2. **The system prompt.** `--system-prompt-file` in place of the appended one, as an agent call has
-   it: the seed context is then the whole system prompt, without the CLI's own instructions,
+2. **The system prompt.** Extend `--system-prompt-file` to context-bound chats so that the
+   seed context becomes the whole system prompt, without the CLI's own instructions,
    environment section and git snapshot. The CLI records the prompt on a session's first request and
    resends it verbatim on every resume — the stored system prompt of the design.
 3. **A gate before its own tools.** A `PreToolUse` hook runs before every call of the CLI's own

@@ -9,7 +9,7 @@ sessions shown in a tab only, the context-bound ones opened on demand and the ta
 import pytest
 
 import assassin_ui
-from test_agents import Heard
+from test_agents import Heard, _library_agent
 from test_assassin_ui import (EchoConnector, GatedConnector, LEAF_BLOCK, RunningAgentConnector, app, call, chrome, enter_reply,  # noqa: F401 -- fixtures
                               item_page, open_chat, reload, send, server)
 from test_matching import MatchingConnection, embed
@@ -133,6 +133,7 @@ def test_an_off_context_session_the_user_starts_opens_its_selected_tab_at_once_a
 @pytest.mark.syngate("ASSASSIN-UI-CHAT-TAB-OFF-CONTEXT", "link")
 def test_an_off_context_session_a_turn_started_opens_by_its_link(server, chrome):
     base, app = server
+    _library_agent(app, "explore", "tools: [files]\n")
     app.connectors = {"echo": (scripted := Heard({"kind": "calls", "calls": [{"tool": "agent", "name": "explore", "prompt": "Read the tree."}]},
                                                   {"kind": "text", "text": "Explored."}))}
     ranked(app, {"default": {"connection": "echo", "model": "model-a"}})

@@ -133,7 +133,7 @@ def test_a_chat_is_built_from_the_offered_library_while_the_shipped_library_stay
 
 
 @pytest.mark.syngate("SYNTHETIC-PROMPTS-OFFER-DEFAULT")
-def test_a_default_tool_enters_every_chat_and_every_agent_but_a_verdict_one_while_its_requirements_are_met_and_none_while_not(tmp_path):
+def test_available_default_tools_reach_both_chat_types_and_stay_out_of_orchestrator_requests(tmp_path):
     shipped = synthetic.LIBRARY
     assert {name for name, entry in shipped.items() if entry.kind == "tool" and entry.default} == {"grep_rg", "grep_gnu", "grep_git"}
     assert all(shipped[name].feature == "grep" and shipped[name].requires for name in ("grep_rg", "grep_gnu", "grep_git"))

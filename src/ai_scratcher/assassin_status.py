@@ -2,15 +2,13 @@
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
-"""assassin-status (ORCHESTRATOR-SERVICES-DIAGNOSE): why a chat of the live AI Assassin server is stuck -- the server's process, the
-model ranking with every role's locators and the unserved roles, the failure of the last ranking, and every chat not idle with what it is
-asked, its queued messages and its running or held turn."""
+"""assassin-status (ORCHESTRATOR-SERVICES-DIAGNOSE): report the live server process, current role locators, unserved roles and
+non-idle chats with their questions, queued messages and running or held turns."""
 
 import argparse
 import json
 import os
 import sys
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -48,24 +46,14 @@ def call(record, path, timeout=120):
 
 
 def report(state, out=None):
-    """The diagnosis as lines for a person -- the ranking and its roles, the last ranking's failure, then each chat not idle -- on `out`,
-    the standard output by default."""
+    """Print the available routes, unserved roles and non-idle chats on `out`, stdout by default."""
     out = out or sys.stdout
-    ranking, failure = state.get("ranking"), state.get("failure")
-    if ranking:
-        by = ranking.get("by") or {}
-        when = time.strftime("%H:%M:%S", time.localtime(ranking["at"])) if isinstance(ranking.get("at"), (int, float)) else "?"
-        stale = "" if ranking.get("current", True) else " — the connections changed since: the next turn ranks anew"
-        print(f"model ranking: by {by.get('connection')}/{by.get('model')} at {when}{stale}", file=out)
-        for role, listed in (ranking.get("roles") or {}).items():
-            if listed:
-                print(f"  ✓ {role} → " + ", ".join(f"{locator.get('connection')}/{locator.get('model')}" for locator in listed), file=out)
-        for role, why in (ranking.get("unserved") or {}).items():
-            print(f"  ✗ {role}: {why}", file=out)
-    else:
-        print("model ranking: none yet — the next turn ranks the models", file=out)
-    if failure:
-        print(f"  last ranking FAILED — {failure.get('error')}", file=out)
+    print("model services:", file=out)
+    for role, listed in state["roles"].items():
+        if listed:
+            print(f"  ✓ {role} → " + ", ".join(f"{locator['connection']}/{locator['model']}" for locator in listed), file=out)
+    for role, why in state["unserved"].items():
+        print(f"  ✗ {role}: {why}", file=out)
     chats = state.get("chats") or {}
     print(f"chats not idle: {len(chats)}", file=out)
     for uid, chat in chats.items():
@@ -109,7 +97,7 @@ def main(argv=None):
     else:
         print(f"server: pid {record['pid']}, port {record['port']} ({path})")
         report(state)
-    return 3 if state.get("failure") else 0
+    return 0
 
 
 if __name__ == "__main__":

@@ -1,0 +1,7 @@
+---
+parents: [SYNTHETIC-IMAGE]
+order: 10
+test: ~
+---
+Media-only replies
+finish the turn successfully with stored, visible parts even without text, while an answer with neither text nor media remains invalid.

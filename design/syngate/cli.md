@@ -23,9 +23,10 @@ is their genuine spelling rather than a second implementation.
   children move with it, dropped with `--clear-review`; test tags, coverage records and statements
   naming the old UID are left as they are.
 - `syngate delete <UID>` — remove a childless item's file.
-- `syngate query <UID>` — print the item as the AI reads it back: description, parents, sources,
-  children in sibling order and kind, as JSON.
-- `syngate context <UID>` — print the seed context an AI exchange anchored at the item is formed from.
+- `syngate query <UID>` — print the item's UID, statement, parents, sources, children in sibling
+  order and kind as JSON, with test bindings for a leaf and test setup where declared.
+- `syngate context <UID>` — print the item's seed context. Every selected item includes all the
+  fields returned by `query`.
 - `syngate test <UID…> [--build-dir DIR] [--coverage-out FILE]` — run the routines bound to leaf
   items (literals or glob patterns) without stamping: pytest routines by node id in one process,
   Catch2 cases by an OR of their tag pairs in one run per test binary. With `--coverage-out` the

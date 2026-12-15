@@ -5,4 +5,4 @@ test: 649341a19f2f94e2016aa524191bdcbfa8b9626c87c523d5b89b96d6a0a8b886
 review: 5bcdc70e30a26860e607f85990db0140bc4db7a498ddae29bfcbb13f382a19e9
 ---
 Failing model service
-of the match, the measuring or the scan ends the turn at its phase, with every locator tried and its fault: no turn goes on without them.
+of the measuring ends the turn at its phase, with every locator tried and its fault: no turn goes on without it. The match agent and the scan agent run on the chat own model, their fault ending the turn as a failed query does.

@@ -2,8 +2,8 @@
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
-"""SYNTHETIC-AGENTS: the agents of the prompt library -- their tool and skill lists, the starting chat's cover of them, the shipped ones, the
-verdict agents, the CLI call of an agent and the route the settings give it."""
+"""SYNTHETIC-OFF-CONTEXT-AGENT and SYNTHETIC-AGENT-VERDICT cover the library agents, their tools and skills,
+delegation, model routing and Claude Code calls."""
 
 import json
 import sys
@@ -32,7 +32,7 @@ print(json.dumps({"type": "result", "result": json.dumps({"argv": argv, "seed": 
 
 
 def _library(folder):
-    """Two skills -- `rules` default, `brief` on request -- two tools, an agent white-listing `brief` and `echo`, and a verdict agent."""
+    """Two skills, two tools, an off-context agent listing `brief` and `echo`, and an orchestrator agent."""
     folder.mkdir(exist_ok=True)
     (folder / "rules.md").write_text("---\nkind: skill\ndescription: The rules\ndefault: true\n---\n# Rules\nFollow them.\n")
     (folder / "brief.md").write_text("---\nkind: skill\ndescription: Be brief\n---\nSay less.\n")
@@ -60,12 +60,12 @@ class Heard:
 
 
 class Routed(Heard):
-    """A connection an agent is routed to: the verdict agents the harness runs on the same route never take from its script."""
+    """Orchestrator calls on this connection leave scripted chat replies untouched."""
 
     def dispatch(self, context, text, *args, agent=None, **kwargs):
         if agent is not None and synthetic.is_verdict(agent):
             self.heard.append({"context": context, "text": text, "model": kwargs.get("model"), "agent": agent.name})
-            return {"texts": [], "findings": [], "agent": None}, "session-v"
+            return {"match": {"agent": None}, "scan": {"findings": []}}[agent.name], "session-v"
         return super().dispatch(context, text, *args, agent=agent, **kwargs)
 
 
@@ -183,6 +183,18 @@ def test_the_skill_prompts_of_the_list_alone_enter_the_system_prompt_after_the_a
     _check_entry("skill", tmp_path)
 
 
+@pytest.mark.syngate("SYNTHETIC-AGENT-SKILLS-LOOKUP")
+def test_agent_skill_lookup_is_limited_to_its_own_list_and_delivery(app):
+    _library_agent(app, "reader", "tools: [skill]\nskills: [test_setup, call_tool_structured]\n")
+    requests = [_calls({"tool": "skill", "name": name}) for name in ("syngate", "call_tool_structured", "test_setup")]
+    heard = Heard(*requests)
+    _routed(app, {"reader": {"connection": "heard", "model": "model-a"}}, heard=heard)
+    app.run_agent("reader", {"uid": "ROOT", "text": "Read.", "modes": ["tree"]})
+    for row, name in zip(heard.heard[1:3], ("syngate", "call_tool_structured")):
+        assert "refused" in row["text"] and app.library[name].text not in row["text"]
+    assert app.library["test_setup"].text in heard.heard[3]["text"]
+
+
 def _delegation(base, app, name, modes=(), behaviour="ask", uid="ROOT", parent=None, child=None):
     """Start a turn of `uid`, its model calling the agent `name` once; the agent route is the `child` connection. -> (parent, child, the turn key)."""
     parent = parent or Heard(_calls({"tool": "agent", "name": name, "prompt": "Do it."}), {"kind": "text", "text": "Parent done."})
@@ -193,7 +205,7 @@ def _delegation(base, app, name, modes=(), behaviour="ask", uid="ROOT", parent=N
 
 
 def _ran(child, name):
-    """The turns the connection `child` served for the agent `name`: the verdict agents the harness runs on the same route are not its."""
+    """Return the named agent's turns on `child`, excluding other calls on that connection."""
     return [entry for entry in child.heard if entry["agent"] == name]
 
 
@@ -247,13 +259,6 @@ def test_a_denied_permission_forbids_the_whole_run_of_the_agent_and_is_not_asked
     assert parent.heard[1]["text"].count("the agent editor is forbidden here") == 1 and "the agent editor is forbidden here" in parent.heard[3]["text"]
 
 
-@pytest.mark.syngate("SYNTHETIC-AGENT-EXPLORE")
-def test_the_explore_agent_has_the_reading_tools_alone_and_reports_the_places_found():
-    agent = _shipped("explore")
-    assert agent.tools == ("files",) and agent.schema is None and set(synthetic.agent_calls(agent)) == {"list", "read", "grep"}
-    assert "report the places found" in agent.text and "change nothing" in agent.text
-
-
 @pytest.mark.syngate("SYNTHETIC-AGENT-COMMIT")
 def test_the_commit_agent_checks_final_status_and_accounts_for_remaining_changes(repo):
     agent = _shipped("commit")
@@ -284,7 +289,20 @@ def test_the_test_agent_has_the_tree_calls_alone_and_runs_the_routines_under_the
 
 
 @pytest.mark.syngate("SYNTHETIC-AGENT-VERDICT")
-def test_a_verdict_agent_declares_a_schema_and_no_tools_and_its_answer_is_the_json_the_harness_reads(tmp_path):
+def test_only_the_harness_can_call_an_orchestrator_agent_and_read_its_answer(tmp_path):
+    shipped = synthetic.read_library()
+    tool = next(entry["function"] for entry in synthetic.function_tools(shipped) if entry["function"]["name"] == "agent")
+    offered = tool["parameters"]["properties"]["name"]["description"]
+    native = next(shape for shape in synthetic.claude_call_shapes(shipped) if shape["properties"]["tool"]["const"] == "agent")
+    names = native["properties"]["name"]["enum"]
+    assert "off-context" in offered and all(f"{name}: " in offered for name in ("commit", "test"))
+    assert {"commit", "test"} <= set(names)
+    default = synthetic.default_prompt(shipped)
+    for name in ("match", "scan"):
+        assert name not in names and f"{name}: " not in offered
+        assert shipped[name].text not in default and shipped[name].description not in default
+        assert not synthetic.agent_library(shipped[name], shipped)
+
     library = _library(tmp_path / "prompts")
     judge = library["judge"]
     assert synthetic.is_verdict(judge) and not synthetic.is_verdict(library["echoer"])
@@ -300,6 +318,7 @@ def test_a_verdict_agent_declares_a_schema_and_no_tools_and_its_answer_is_the_js
 @pytest.mark.syngate("SYNTHETIC-AGENT-MATCH")
 def test_the_match_agent_answers_one_shortlisted_agent_or_none():
     agent = _shipped("match")
+    assert "orchestrator" in agent.text and "last_exchange" in agent.text
     assert synthetic.is_verdict(agent) and agent.schema["required"] == ["agent"]
     assert agent.schema["properties"]["agent"]["type"] == ["string", "null"] and "shortlisted" in agent.text
 
@@ -307,25 +326,9 @@ def test_the_match_agent_answers_one_shortlisted_agent_or_none():
 @pytest.mark.syngate("SYNTHETIC-AGENT-SCAN")
 def test_the_scan_agent_answers_a_list_of_findings_each_a_span_a_category_and_a_reason():
     agent = _shipped("scan")
+    assert "orchestrator" in agent.text and "fenced" in agent.text
     findings = agent.schema["properties"]["findings"]
     assert synthetic.is_verdict(agent) and findings["type"] == "array" and findings["items"]["required"] == ["span", "category", "reason"]
-
-
-@pytest.mark.syngate("SYNTHETIC-AGENT-PRUNE")
-def test_the_prune_agent_answers_for_every_ai_text_whether_it_states_something_new_and_for_every_reading_whether_the_turn_rests_on_it():
-    agent = _shipped("prune")
-    texts, readings = agent.schema["properties"]["texts"], agent.schema["properties"]["readings"]
-    assert synthetic.is_verdict(agent) and texts["items"]["required"] == ["index", "new"]
-    assert texts["items"]["properties"]["new"]["type"] == "boolean"
-    assert readings["items"]["required"] == ["index", "used"] and readings["items"]["properties"]["used"]["type"] == "boolean"
-    assert agent.schema["required"] == ["texts", "readings"] and agent.schema["additionalProperties"] is False
-
-
-@pytest.mark.syngate("SYNTHETIC-AGENT-HISTORY")
-def test_the_history_agent_lists_the_log_tool_alone_and_reports_a_summary_over_the_exact_turns_it_rests_on():
-    agent = _shipped("history")
-    assert agent.tools == ("log",) and agent.schema is None and set(synthetic.agent_calls(agent)) == {"log", "grep"} and agent.examples
-    assert all(words in agent.text for words in ("log tool", "summary", "start message", "exact turns it rests on"))
 
 
 def _subagent_tree(syngate_dir, make_item):
@@ -349,15 +352,16 @@ def test_a_dag_bound_subagent_runs_above_its_items_seed_context_its_start_messag
 @pytest.mark.syngate("SYNTHETIC-SUBAGENT-OFF-CONTEXT")
 def test_an_off_context_subagent_runs_above_its_agents_prompt_alone_without_seed_context(tmp_path, syngate_tree):
     items = _subagent_tree(*syngate_tree)
-    agent = _shipped("explore")
-    synthetic.query({"heard": (heard := Heard())}, items, "LEAF-001", "Where is @ROOT?", "heard", "model-a", "low", root=tmp_path, agent=agent)
-    context = heard.heard[0]["context"]
-    assert context == synthetic.agent_prompt(agent) and heard.heard[0]["agent"] == "explore"
+    agent, request = _shipped("test"), "Run the tests under @ROOT."
+    synthetic.query({"heard": (heard := Heard())}, items, "LEAF-001", request, "heard", "model-a", "low", root=tmp_path, agent=agent)
+    sent, = heard.heard
+    context = sent["context"]
+    assert context == synthetic.agent_prompt(agent) and sent["agent"] == "test" and sent["text"] == request
     assert not any(part in context for part in ("is the root", "carries a tag", "# Tree features", "@LEAF-001"))
 
 
 @pytest.mark.syngate("SYNTHETIC-SUBAGENT-REPORT")
-def test_a_delegating_session_receives_of_its_subagent_the_closing_text_and_the_cumulative_change_alone(tmp_path, syngate_tree):
+def test_a_delegating_session_receives_the_closing_text_media_and_cumulative_change_without_steps(tmp_path, syngate_tree):
     syngate_dir, make_item = syngate_tree
     _subagent_tree(syngate_dir, make_item)
     (tmp_path / "notes.txt").write_text("one\n")
@@ -378,8 +382,58 @@ def test_a_delegating_session_receives_of_its_subagent_the_closing_text_and_the_
     assert f"- agent LEAF-001 (session LEAF-001/1): {report}" in received
     assert not any(part in received for part in ("edited", "added LEAF", "renamed", "removed", "replace", "Halfway", "(×", "signed tag"))
     assert assassin_ui.delegation_report({"error": "turn stopped", "applied": ["- edited LEAF-001"]}) == "turn stopped"
+    ref = app.media.keep({"media_type": "image/png", "data": "YWJj", "name": "release.png"})
+    steps = [{"kind": "message", "text": "private"}, {"kind": "media", "parts": [ref]}]
+    assert assassin_ui.delegation_report({"reply": "Done", "steps": steps}) == "Done\n[attached image: release.png, image/png, 3 bytes]"
+    assert assassin_ui.delegation_report({"error": "failed", "steps": steps}) == "failed"
     told = synthetic.SKILLS["delegate"].text
     assert all(phrase in told for phrase in ("all you receive of a delegated session", "the address of the session", "closing text", "cumulative change", "named once"))
+
+
+@pytest.mark.syngate("MEDIA-AGENT-RESULT")
+@pytest.mark.parametrize("delivery", ["foreground", "addressed", "background", "deferred"])
+def test_child_media_reaches_the_parent_without_the_child_steps(tmp_path, syngate_tree, delivery):
+    _subagent_tree(*syngate_tree)
+    app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=syngate_tree[0])
+    part = {"media_type": "image/png", "data": "YWJj", "name": "art.png"}
+    ref = app.media.keep(part)
+    entered, release = threading.Event(), threading.Event()
+
+    class Artist(Heard):
+        def dispatch(self, context, text, **kwargs):
+            if kwargs["model"] == "model-b":
+                if delivery == "deferred":
+                    entered.set()
+                    assert release.wait(10)
+                if delivery != "addressed" or "again" in text:
+                    kwargs["on_step"]({"kind": "message", "text": "private sketch"})
+                    kwargs["on_step"]({"kind": "media", "parts": [part]})
+                return "Ready", "artist"
+            return super().dispatch(context, text, **kwargs)
+
+    artist = Artist(_calls({"tool": "agent", "uid": "LEAF-001", "model": "model-b", "background": delivery == "background"}))
+    if delivery == "addressed":
+        artist.answers.append(_calls({"tool": "agent", "session": "LEAF-001/1", "prompt": "again"}))
+    app.connectors = {"heard": artist}
+    data = {"uid": "ROOT", "connector": "heard", "model": "model-a", "effort": "low", "text": "Draw"}
+    turn = app._turn(app.start_turn(data)["turn"])
+    if delivery == "deferred":
+        assert entered.wait(10)
+        app.start_turn({**data, "text": "More", "queue": True})
+    try:
+        assert turn.snapshot(wait=10)["reply"] == "done"
+    finally:
+        release.set()
+    with app._chat_lock:
+        assert app._chat_lock.wait_for(lambda: any(m.get("media") for m in turn.chat.log), timeout=10)
+        messages = [m for m in turn.chat.log if m.get("media")]
+    assert len(messages) == 1 and messages[0]["media"] == [ref]
+    assert "private sketch" not in json.dumps(turn.chat.log) and part["data"] not in json.dumps(turn.chat.log)
+    if delivery == "background":
+        assert messages[0]["agent_report"] == "LEAF-001"
+    else:
+        assert [s["parts"] for s in messages[0]["steps"] if s["kind"] == "media"] == [[ref]]
+        assert "art.png" in artist.heard[-1]["text"]
 
 
 @pytest.mark.syngate("SYNTHETIC-SUBAGENT-READING")
@@ -397,24 +451,61 @@ def _stub(tmp_path):
 
 
 @pytest.mark.syngate("CLAUDE_CODE-AGENT-CALL")
-def test_an_agent_runs_as_a_fresh_cli_call_with_its_prompt_as_the_system_prompt_and_every_tool_of_the_cli_denied(tmp_path):
-    agent = _shipped("explore")
-    prompt = synthetic.agent_prompt(agent)
-    echoed = json.loads(_stub(tmp_path).dispatch(prompt, "Where is it?", model="haiku", modes=("internet", "bash"), agent=agent)[0])
-    argv = echoed["argv"]
-    assert echoed["seed"] == prompt and "--append-system-prompt-file" not in argv and "--system-prompt-file" in argv
-    assert argv[argv.index("--tools") + 1] == "" and not {"--plugin-dir", "--allowedTools", "--resume", "--permission-mode"} & set(argv)
-    assert json.loads(argv[argv.index("--json-schema") + 1]) == synthetic.agent_schema(agent, text=False)
+def test_an_off_context_agent_uses_its_native_prompt_and_restricts_cli_tools_on_initial_and_resumed_calls(tmp_path):
+    library = synthetic.read_library()
+    agent = library["commit"]
+    connector = _stub(tmp_path)
+
+    def launch(session=None):
+        answer, returned = synthetic.query({"claude": connector}, {}, "ROOT", "Commit the requested changes.", "claude", "haiku", None,
+                                           modes=("internet", "bash", "workflows"), session=session, agent=agent, library=library)
+        return json.loads(answer), returned
+
+    first, session = launch()
+    resumed, resumed_session = launch(session)
+    prompt = synthetic.agent_prompt(agent, library, connector.library_delivery)
+    assert synthetic.SKILLS["call_tool_structured"].text in prompt
+    assert synthetic.SKILLS["call_tool_text"].text not in prompt
+    assert session == resumed_session == "session-a"
+    for echoed, resumed_call in ((first, False), (resumed, True)):
+        argv = echoed["argv"]
+        assert echoed["seed"] == prompt and "--append-system-prompt-file" not in argv and "--system-prompt-file" in argv
+        assert argv[argv.index("--tools") + 1] == ""
+        assert argv[argv.index("--disallowedTools") + 1].split(",") == list(connector.denied)
+        assert not {"--plugin-dir", "--allowedTools", "--permission-mode"} & set(argv)
+        if resumed_call:
+            assert argv[argv.index("--resume") + 1] == session
+        else:
+            assert "--resume" not in argv
+        assert json.loads(argv[argv.index("--json-schema") + 1]) == synthetic.agent_schema(agent, library, text=False)
+
+
+@pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "agent")
+def test_off_context_skill_choices_match_validation_without_a_plugin(tmp_path):
+    library = synthetic.read_library()
+    worker = synthetic.prompt("reader", "agent", "Read", False, "Read.\n", tools=("skill",), skills=("test_setup",))
+    connector = _stub(tmp_path)
+    offered = synthetic.agent_library(worker, library, "native")
+    session = None
+    for text in ("Read.", "Continue."):
+        answer, session = synthetic.query({"claude": connector}, {}, "ROOT", text, "claude", "haiku", None,
+                                          session=session, agent=worker, library=library)
+        argv = json.loads(answer)["argv"]
+        assert "--plugin-dir" not in argv and argv[argv.index("--tools") + 1] == ""
+        schema = json.loads(argv[argv.index("--json-schema") + 1])
+        shapes = {shape["properties"]["tool"]["const"]: shape for shape in schema["properties"]["calls"]["items"]["anyOf"]}
+        assert shapes["skill"]["properties"]["name"]["enum"] == ["test_setup"]
+        assert shapes == synthetic.call_schemas(offered, "native")
 
 
 @pytest.mark.syngate("CLAUDE_CODE-AGENT-SCHEMA")
-def test_a_verdict_agents_schema_is_the_answer_schema_of_its_cli_call(tmp_path):
+def test_the_cli_uses_the_orchestrator_agents_own_answer_schema(tmp_path):
     agent = _shipped("scan")
     argv = json.loads(_stub(tmp_path).dispatch(synthetic.agent_prompt(agent), "text", agent=agent)[0])["argv"]
     assert json.loads(argv[argv.index("--json-schema") + 1]) == agent.schema
 
 
-@pytest.mark.real_ranking
+@pytest.mark.inventory
 @pytest.mark.syngate("SYNTHETIC-AGENT-PREFILL")
 def test_startup_data_is_scoped_to_the_first_request(app, monkeypatch):
     heard = Heard()
@@ -437,34 +528,28 @@ def test_startup_data_is_scoped_to_the_first_request(app, monkeypatch):
     app.run_agent("commit", data)
     assert assassin_ui.GIT_ABSENT in heard.heard[-1]["text"] and "draft.txt" not in heard.heard[-1]["text"]
 
-    listings = []
-    monkeypatch.setattr(heard, "settings", lambda: listings.append(True) or {"models": [{"id": "offered-only"}]})
-    app.rank_models(route)
-    request = heard.heard[-1]
-    assert listings == [True] and request["agent"] == "rank" and request["text"].count("offered-only") == 1
-    assert request["context"] == _shipped("rank").text and synthetic.agent_calls(_shipped("rank")) == {}
-
 
 @pytest.mark.syngate("SYNTHETIC-AGENT-LOCATOR")
-def test_an_agent_runs_on_the_model_locator_of_its_name_else_on_the_default_one(app):
-    route = {"default": {"connection": "first", "model": "model-a"}, "explore": [{"connection": "second", "model": "model-b", "effort": "low"}]}
+def test_an_agent_uses_its_first_resolvable_locator_else_the_default_one(app):
+    route = {"default": {"connection": "first", "model": "model-a"},
+             "commit": [{"connection": "missing", "model": "model-x"}, {"connection": "second", "model": "model-b", "effort": "low"}]}
     _routed(app, route, first=(first := Heard()), second=(second := Heard()))
-    assert app.agent_of("explore")[1] == {"connection": "second", "model": "model-b", "effort": "low"}
-    assert app.agent_of("commit")[1] == {"connection": "first", "model": "model-a", "effort": None}
-    app.run_agent("explore", {"uid": "ROOT", "text": "Where?"})
+    assert app.agent_of("commit")[1] == {"connection": "second", "model": "model-b", "effort": "low"}
+    assert app.agent_of("test")[1] == {"connection": "first", "model": "model-a", "effort": None}
     app.run_agent("commit", {"uid": "ROOT", "text": "Commit."})
-    assert [(entry["agent"], entry["model"]) for entry in second.heard] == [("explore", "model-b")]
-    assert [(entry["agent"], entry["model"]) for entry in first.heard] == [("commit", "model-a")]
+    app.run_agent("test", {"uid": "ROOT", "text": "Run the tests."})
+    assert [(entry["agent"], entry["model"]) for entry in second.heard] == [("commit", "model-b")]
+    assert [(entry["agent"], entry["model"]) for entry in first.heard] == [("test", "model-a")]
     ranked(app, {})
-    with pytest.raises(assassin_ui.ApiError, match="no model for the agent explore"):
-        app.run_agent("explore", {"uid": "ROOT", "text": "Where?"})
+    with pytest.raises(assassin_ui.ApiError, match="no model for the agent commit"):
+        app.run_agent("commit", {"uid": "ROOT", "text": "Commit."})
 
 
 @pytest.mark.syngate("SYNTHETIC-TOOL-AGENT-NAMED")
 def test_a_named_agent_call_runs_the_off_context_agent_of_the_library_and_its_report_comes_back_as_the_next_prompt(app):
     with pytest.raises(synthetic.protocol_error, match="uid, name or session"):
         synthetic.parse_reply(_calls({"tool": "agent", "prompt": "Who?"}))
-    assert synthetic.parse_reply(_calls({"tool": "agent", "name": "explore", "prompt": "Where?"}))[0] == "calls"
+    assert synthetic.parse_reply(_calls({"tool": "agent", "name": "test", "prompt": "Run the tests."}))[0] == "calls"
     _library_agent(app, "reader", "tools: [files]\n")
     (app.root / "notes.txt").write_text("one\n")
     parent = Heard(_calls({"tool": "agent", "name": "reader", "prompt": "Read the notes."}), {"kind": "text", "text": "Reported."})
@@ -474,6 +559,15 @@ def test_a_named_agent_call_runs_the_off_context_agent_of_the_library_and_its_re
     assert outcome["reply"] == "Reported." and "- agent reader (session reader/1): The notes say one." in parent.heard[1]["text"]
     assert child.heard[0]["context"] == synthetic.agent_prompt(synthetic.load_agents(app.library)["reader"], app.library)
     assert (child.heard[0]["agent"], child.heard[0]["model"], child.heard[0]["text"]) == ("reader", "model-b", "Read the notes.") and "one" in child.heard[1]["text"]
+
+    # A guessed name must fail even with a valid explicit model. No child is started.
+    sessions = set(app.chats)
+    for name in ("match", "scan"):
+        attempt = {"tool": "agent", "name": name, "prompt": "Review this.", "connection": "child", "model": "model-b"}
+        parent.answers.extend([_calls(attempt), {"kind": "text", "text": "Understood."}])
+        result = app.chat({"uid": "ROOT", "text": "Delegate.", "connector": "parent", "model": "model-a", "modes": ["tree"]})
+        assert result["reply"] == "Understood." and "only the harness" in parent.heard[-1]["text"]
+        assert set(app.chats) == sessions and len(child.heard) == 2
 
 
 @pytest.mark.syngate("SYNTHETIC-TOOL-AGENT-SETUP")

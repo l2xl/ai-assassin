@@ -1,4 +1,4 @@
-# Open Trader
+# AI Assassin
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
@@ -91,8 +91,14 @@ API_SOCKET_ROUTE = r"/api/([a-z][a-z_]*)/ws"
 API_ROUTE = r"/api/([a-z][a-z_]*)/(.+)"
 # A part's bytes by digest from the media store (SYNTHETIC-MEDIA-STORE), served by the server itself under their media type rather than as JSON.
 MEDIA_ROUTE = r"/api/synthetic/media/([0-9a-f]{64})"
-# Project files opened from a link: git-tracked files are readable, only markdown is written.
+# Project files opened from a link: text is bounded for JSON delivery; media is streamed under these explicit types.
 FILE_LIMIT = 1 << 20
+FILE_MEDIA_TYPES = {
+    ".avif": "image/avif", ".bmp": "image/bmp", ".gif": "image/gif", ".ico": "image/x-icon", ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp",
+    ".aac": "audio/aac", ".flac": "audio/flac", ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".oga": "audio/ogg",
+    ".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav", ".weba": "audio/webm",
+}
 # The project files the mention hint offers: at most this many, the walk without git skipping hidden folders and these.
 # The chats of the items, kept next to the tree across server runs; a settled change is written this many seconds after the first.
 CHATS_FILE = "assassin_chats.json"
@@ -169,7 +175,6 @@ def failure_note(messages):
 
 
 # The faults of a verdict call that move it on to the next locator of its role: a connection failing, an answer that is no JSON object.
-VERDICT_FAULTS = (synthetic.connection_error, synthetic.protocol_error, synthetic.query_error, OSError)
 INTERRUPTED = "The chat was interrupted by an unexpected error in the harness — this is a bug, not something to retry blindly: {error}"
 SURF_OFF = ("Interactive WebSurf is off for this chat: fill and mouse are refused, open, close, status, query, screenshot and wait stay on — "
             "switch Interactive WebSurf on to act")
@@ -359,10 +364,20 @@ def changed_lines(view):
     return [*([f"Changed items: {items}"] if items else []), *([f"Changed files: {files}"] if files else [])]
 
 
+def reply_media(steps):
+    """The references of the reply alone, never attachments from a user step or a tool result."""
+    return [ref for step in steps if step.get("kind") == "media" for ref in step.get("parts") or () if medialib.is_reference(ref)]
+
+
+def delegation_media(outcome):
+    """The parts a successful subagent turn returned, already kept in the shared store."""
+    return [] if "error" in outcome else reply_media(outcome.get("steps") or ())
+
+
 def delegation_report(outcome):
-    """All a starting session receives of a subagent: its closing text -- or error -- and its cumulative change, none of its calls,
-    results or intermediate texts."""
-    return "\n".join([outcome.get("reply", outcome.get("error")) or "", *changed_lines(outcome.get("changed"))]).strip("\n")
+    """The text the caller's model receives: closing text, part names and cumulative change, never bytes or intermediate steps."""
+    text = medialib.with_lines(outcome.get("reply", outcome.get("error")), delegation_media(outcome))
+    return "\n".join([text, *changed_lines(outcome.get("changed"))]).strip("\n")
 
 
 class Turn:
@@ -382,7 +397,7 @@ class Turn:
         self.started = time.monotonic()
         self.steps, self.origins = [], []
         self.children, self.job, self.procs = [], None, []  # the turns it delegated, the test run it awaits, the shell processes it runs
-        self.rounds, self.pruning = 0, None  # the rounds the turn sent to its connection, the thread of its prune agent
+        self.rounds = 0  # the rounds the turn sent to its connection
         self.phase = synthetic.PREPARATION  # the phase the turn stands in, which a fault met there is told by (ORCHESTRATOR-FAILURE-PHASE)
         self.users = []  # the user's messages of the log the turn answers, which its failure marks
         self.told = []  # the user's messages of earlier failed turns its failure note told
@@ -406,6 +421,11 @@ class Turn:
             else:
                 self.steps[index] = stored
         self.changed()
+
+    def add_report_media(self, refs):
+        """Show a subagent's parts as reply media without sending them as input to the parent model."""
+        if refs:
+            self.add_step({"kind": "media", "parts": refs, "at": self.elapsed()})
 
     def finish(self, outcome):
         with self.cond:
@@ -480,7 +500,7 @@ class Chat:
         self.queue = []
         self.denied = []  # the keys of the recommendations denied in the live conversation, never shown again in it
         self.scan = security.scan_mark()  # the external text the conversation took and has not had scanned; ends with the conversation
-        self.prune = pruning.new_state()  # the prune verdicts and the switches set by hand of the live conversation; ends with it
+        self.prune = pruning.new_state()  # the switches the user set and the spans of the turns, which end with the conversation
         self.keep = {}  # what the session keeps of its start: the composed system prompt, the statements and the files measured; ends with the session
         self.interrupted = False  # whether the engine's restart stopped the session's last turn: the restarted engine continues it, once
         self.failure = None  # {phase, diagnosis} of the chat's last turn where it failed, until the next turn starts (ORCHESTRATOR-FAILURE-PILL)
@@ -491,7 +511,7 @@ class Chat:
         return {"started": self.started, "log": [dict(m) for m in self.log], "session": self.session, "setup": dict(self.setup), "statement": self.statement,
                 **({"session_connector": self.session_connector, **({"keep": self.keep} if self.keep else {})} if self.session else {}),
                 **({"scan": self.scan.to_json()} if self.scan.marked else {}), **({"denied": list(self.denied)} if self.denied else {}),
-                **({"prune": copy.deepcopy(self.prune)} if {**self.prune, "sent": 0} != pruning.new_state() else {})}  # a turn sent alone is no state: turns end with the run
+                **({"prune": copy.deepcopy(self.prune)} if self.prune != pruning.new_state() else {})}
 
     @property
     def address(self):
@@ -847,10 +867,6 @@ class AssassinApp:
         # The embedding vectors by the space they were computed in -- the model locator's connection and model, or the embedding set on the app -- and the
         # text: the server's memory only, so a text is embedded once per run and again only once it changed.
         self.vectors = {}
-        # The model ranking (ORCHESTRATOR-SERVICES-RANK): {roles, unserved, by, at, key} -- every role's model locators, the model that ranked them
-        # and the configuration they were ranked for -- kept until the configuration changes; the fault of the last ranking that failed.
-        self.ranking, self.ranking_failure = None, None
-        self._rank_lock = threading.Lock()
         # The security scan's verdicts by the hash of the scanned text, the server's memory only, and the home whose `.ai-assassin` keeps the
         # findings the user accepted, the user's own unless a test names another.
         self.scan_verdicts = {}
@@ -918,11 +934,12 @@ class AssassinApp:
         self.library = synthetic.offered_library(self.root)
 
     def rankers(self):
-        """(embed, rerank) of the dense and rerank signals of one measurement: the callables set on the app, else those over the locators the
-        ranking gives the `embed` and `rerank` roles, each call served by the first that answers -- an embedding staying on the model its first
-        answering call took (ORCHESTRATOR-SERVICES-SPACE); None for an unserved role. Vectors are kept per locator, never mixing two models' spaces."""
+        """The dense and rerank signals of a measurement, from injected callables or one inventory snapshot.
+        An embedding stays on the first model that answers (ORCHESTRATOR-SERVICES-SPACE); an unserved signal is None."""
+        routes = self.service_routes()["roles"] if not (self.embed and self.rerank) else {}
+
         def served(role, build):
-            listed = self.role_locators(role)
+            listed = routes.get(role)
             if not listed:
                 return None
             chosen = []  # the locator the first answering embedding call took: the measurement's later calls stay on it
@@ -946,72 +963,16 @@ class AssassinApp:
         """The locator with the model it names at this call: a `@loaded` one resolved anew (ORCHESTRATOR-SERVICES-LOADED)."""
         return services.resolve_locator(self.sync_connections(), locator)
 
-    def ranking_key(self):
-        """What a ranking is made for: the `connections` settings and the agents of the library; a ranking of another key is made anew."""
-        return json.dumps([self.settings("connections"), sorted(synthetic.load_agents(self.library))], sort_keys=True, default=str)
-
-    def ranked(self, by=None):
-        """The model ranking of the configuration read now (ORCHESTRATOR-SERVICES-RANK): the one kept while it was made for it, else one made
-        anew by the rank agent on `by` -- the setup {connector, model, effort} of the chat needing it -- or, without one, on the model that made
-        the last ranking or the new-chat setup. A ranking that fails raises `turn_failure` at the model ranking phase."""
-        key = self.ranking_key()
-        with self._rank_lock:
-            if self.ranking is not None and self.ranking["key"] == key:
-                return self.ranking
-            setup = by or (self.ranking or {}).get("by") or self.chat_defaults()
-            ranker = {"connection": setup.get("connector") or setup.get("connection"), "model": setup.get("model"),
-                      **({"effort": setup["effort"]} if setup.get("effort") else {})}
-            try:
-                if not (ranker["connection"] and ranker["model"]):
-                    raise services.service_error("no chat model to rank on: choose a connection and a model")
-                made = self.rank_models(ranker)
-            except synthetic.turn_failure:
-                raise
-            except Exception as err:
-                fault = f"{services.locator_name(ranker)}: {str(err) or type(err).__name__}"
-                self.ranking_failure = {"by": ranker, "error": fault, "at": time.time()}
-                wirelog.failure("orchestrator " + synthetic.RANKING, fault)
-                self._services_changed()
-                raise synthetic.turn_failure(synthetic.RANKING, fault) from None
-            self.ranking = {"roles": made.get("roles") or {}, "unserved": made.get("unserved") or {}, "by": ranker, "at": time.time(), "key": key}
-            self.ranking_failure = None
-            wirelog.record("decision", "orchestrator", "orchestrator", {"ranking": self.ranking["roles"], "unserved": self.ranking["unserved"]})
-        self._services_changed()
-        return self.ranking
-
-    def rank_models(self, ranker):
-        """The ranking the rank agent makes on the `ranker` locator over the connections configured now, checked (ORCHESTRATOR-SERVICES-RANK-CHECK)."""
-        connectors = self.sync_connections()
-        agents = synthetic.load_agents(self.library)
-        agent = agents.get(services.RANK_AGENT)
-        if agent is None:
-            raise services.service_error("the library holds no rank agent")
-        offered = services.offered(connectors)
-        roles = services.roles_of(agents)
-        answer = synthetic.verdict(connectors, agent, services.rank_data(offered if agent.prefill == "model-inventory" else None, roles), ranker["connection"], ranker["model"], ranker.get("effort"),
-                                   library=self.library)
-        return services.checked(answer, offered, roles, ranker)
+    def service_routes(self):
+        """The current model service routes, computed without a verdict or a cached routing decision."""
+        return services.routes(services.offered(self.sync_connections()), services.roles_of(synthetic.load_agents(self.library)))
 
     def role_locators(self, role):
-        """The model locators the ranking gives `role`, best first; [] for an unserved one or while no ranking was made."""
-        ranking = self.ranking if self.ranking is not None and self.ranking["key"] == self.ranking_key() else None
-        if ranking is None:
-            try:
-                ranking = self.ranked()
-            except synthetic.turn_failure:
-                return []
-        return list(ranking["roles"].get(role) or ())
-
-    def _services_changed(self):
-        """Tell the pages the model ranking changed."""
-        publish = getattr(getattr(self, "synthetic_api", None), "services_changed", None)
-        if publish:
-            publish()
+        """The compatible model locators for `role`, in fallback order; [] for an unserved role."""
+        return self.service_routes()["roles"].get(role, [])
 
     def services_state(self):
-        """The diagnosis of a stuck chat (ORCHESTRATOR-SERVICES-DIAGNOSE): the model ranking -- each role with its locators, the unserved roles,
-        the model that ranked and when -- the failure of the last ranking, and every session not idle, by its address: its state, what it is
-        asked, its queued messages and its running turn, held or not."""
+        """Current routes and unserved roles, plus each non-idle session's state, question, queue and running or held turn."""
         with self._chat_lock:
             chats = {}
             for chat in self._sessions():
@@ -1021,9 +982,7 @@ class AssassinApp:
                 held = chat.turn.held if chat.running else None
                 chats[uid] = {**state, "queue": [m["text"] for m in chat.queue], "turn": chat.turn.id if chat.running else None,
                               **({"held": held} if held is not None else {})}
-        ranking = self.ranking
-        return {"ranking": ({key: ranking[key] for key in ("roles", "unserved", "by", "at")} | {"current": ranking["key"] == self.ranking_key()})
-                if ranking else None, "failure": self.ranking_failure, "chats": chats}
+        return {**self.service_routes(), "chats": chats}
 
     def _measure(self, items, uid, message):
         """The measurement of the seed context of `uid` for `message`: the token budget and signal weights of the `orchestrator` settings, the chat's
@@ -1325,7 +1284,7 @@ class AssassinApp:
             try:
                 if path.stem == uid and isinstance(syngatelib.parse_item(path.read_text(encoding="utf-8")), dict):
                     return True
-            except (yaml.YAMLError, ValueError):
+            except (FileNotFoundError, yaml.YAMLError, ValueError):
                 continue
         return False
 
@@ -1377,9 +1336,7 @@ class AssassinApp:
     # -- linked project files ---------------------------------------------
 
     def _file_at(self, rel):
-        """(absolute path, writable) for a normalised project-relative path;
-        any file inside the project is served -- `_text` admits UTF-8 text alone -- but git's own folder
-        and the server's settings and stored chats; only markdown is writable."""
+        """(absolute path, writable) inside the project, excluding git's own folder and the server's settings and chats."""
         if not rel or Path(rel).is_absolute() or ".." in Path(rel).parts or rel != Path(rel).as_posix() or rel.startswith("-"):
             raise ApiError(400, f"'{rel}' is not a normalised project-relative path")
         path = (self.root / rel).resolve()
@@ -1403,9 +1360,21 @@ class AssassinApp:
         return text
 
     def read_file(self, rel):
+        """Text and its digest, or media metadata with a revision key that changes when the file does."""
         path, writable = self._file_at(rel)
+        if media_type := FILE_MEDIA_TYPES.get(path.suffix.lower()):
+            stat = path.stat()
+            revision = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+            return {"path": rel, "text": None, "media_type": media_type, "sha": hashlib.sha256(repr(revision).encode()).hexdigest(), "writable": False}
         text = self._text(path, rel)
         return {"path": rel, "text": text, "sha": hashlib.sha256(text.encode()).hexdigest(), "writable": writable}
+
+    def file_media(self, rel):
+        """The resolved project path and its allowed media type, refusing text and unsupported formats."""
+        path, _ = self._file_at(rel)
+        if not (media_type := FILE_MEDIA_TYPES.get(path.suffix.lower())):
+            raise ApiError(415, f"{rel} is not a supported image or audio file")
+        return path, media_type
 
     def save_file(self, data):
         """Whole-file compare-and-swap against the text the page loaded, the
@@ -1773,6 +1742,8 @@ class AssassinApp:
                 chat.failure = None  # the failure pill leaves with the next turn's start
                 if waiting:
                     self._taken(chat, waiting, turn)
+                    for message in waiting:
+                        turn.add_report_media(message.get("report_media"))
                 started = self._changed(chat)
         if offered is not None:
             with offered.feeding:  # a round opening meanwhile writes the queue in after this one, never ahead of it
@@ -1834,7 +1805,14 @@ class AssassinApp:
         refs = []
         for part in step.get("parts") or ():
             try:
-                refs.append(part if medialib.is_reference(part) else self.media.keep(part))
+                if not synthetic.media_kind(medialib.media_type_of(part.get("media_type"))):
+                    continue
+                if medialib.is_reference(part):
+                    if not self.media.path(part["digest"]).is_file():
+                        continue
+                    refs.append(part)
+                else:
+                    refs.append(self.media.keep(part))
             except (medialib.media_error, AttributeError):
                 continue
         return {**step, "parts": refs}
@@ -1929,11 +1907,10 @@ class AssassinApp:
                 how = {"replayed": REPLAYED, "rewritten": REWRITTEN}.get(replayed[0], FORKED)
                 turn.add_step({"kind": "context", "text": how.format(turn=replayed[1]), "at": turn.elapsed()})
             sent = "".join(chat.reports) + text if chat.session else text  # without a session the kept history carries the reports
-            pruning.message_sent(chat.prune, int(turn.id.rpartition(":")[2]))  # a prune verdict on an earlier turn arriving now is late
             sent = pruning.carry(sent, pruning.take_stubs(chat.prune))
             reports, chat.reports = chat.reports, []
             origin, asked = matching.turn_origin(data, parent), str(data.get("text") or "")
-            exchange = {"uid": uid or chat.anchor, "text": sent, "session": chat.session, "history": history, "keep": chat.keep, "retry": bool(data.get("retry")),
+            exchange = {"uid": uid or chat.anchor, "text": sent, "requested_output": data.get('requested_output'), "session": chat.session, "history": history, "keep": chat.keep, "retry": bool(data.get("retry")),
                         **chat.setup, **({"agent_name": chat.agent, "agent_start": chat.turns == 1} if chat.agent else {}), **({"images": parts} if parts else {})}
             self._bump()
 
@@ -1951,11 +1928,9 @@ class AssassinApp:
             if replayed:
                 wirelog.record("decision", "orchestrator", "orchestrator", {"pruning": replayed[0], "turn": replayed[1]})
             try:
-                turn.phase = synthetic.RANKING
-                self.ranked(chat.setup if chat.setup.get("connector") else None)
                 turn.phase = synthetic.MATCH
                 if matching.matched(origin) and chat.agent is None:
-                    name = self._match(uid, asked, kept)
+                    name = self._match(uid, asked, kept, chat)
                     wirelog.record("decision", "orchestrator", "orchestrator", {"match": name})
                 if name:  # the matched message begins a session of the agent: this one keeps the link line and runs no turn
                     covered = self._cover(turn, name, list(exchange.get("modes") or ()))
@@ -1979,7 +1954,7 @@ class AssassinApp:
                         if outcome.get("session"):
                             chat.session, chat.session_connector = outcome["session"], turn.connector
                         role = "ai" if "error" not in outcome else "stopped" if turn.stopped else "error"
-                        media = [ref for step in turn.steps if step.get("kind") == "media" for ref in step.get("parts") or () if medialib.is_reference(ref)]
+                        media = reply_media(turn.steps)
                         chat.interrupted = role == "stopped" and getattr(turn, "restart", False)  # the restart's stop, never the user's
                         chat.log.append({"role": role, "text": outcome.get("error", outcome.get("reply")), **({"matched": name} if name else {}),
                                          **({"phase": outcome["phase"]} if role == "error" and "phase" in outcome else {}),
@@ -1991,8 +1966,8 @@ class AssassinApp:
                         if turn.rounds:  # the failure note reached the model: told once
                             for m in turn.told:
                                 m["failure"]["told"] = True
-                        if role == "ai" and not chat.agent:  # an off-context agent's turn is never pruned
-                            self._prune_turn(chat, turn, outcome)
+                        if role == "ai" and not chat.agent:  # an off-context agent's turn leaves no span to replay
+                            self._note_span(chat, turn)
                         turn.finish(outcome)  # ended with its reply logged: the two are told as one change of the chat
                         self._bump()
                 finally:
@@ -2071,7 +2046,7 @@ class AssassinApp:
         agent, _ = self.agent_of(name)
         text, uid = str(data.get("text") or ""), str(data.get("uid") or "")
         if synthetic.is_verdict(agent):
-            raise ApiError(400, f"the agent {name} is a verdict agent: the harness runs it, never a chat")
+            raise ApiError(400, f"only the harness can start the orchestrator agent '{name}'")
         if not text.strip():
             raise ApiError(400, f"the request for the agent {name} is its first message: the text is empty")
         if not data.get("session") and not self._known(uid):  # the refusal is the answer: the one item's file read, never the whole tree
@@ -2220,10 +2195,10 @@ class AssassinApp:
             return None
         def judge(text):
             try:
-                return self.run_verdict("scan", text)
-            except services.service_failure as err:  # every locator of the scan failed: no altering call goes through unscanned (ORCHESTRATOR-FAILURE-STRICT)
+                return self.run_verdict("scan", text, chat)
+            except Exception as err:  # the chat's model failed the scan: no altering call goes through unscanned (ORCHESTRATOR-FAILURE-STRICT)
                 raise synthetic.turn_failure(synthetic.SCAN, err) from None
-        findings = security.scan(texts, judge if self.role_locators("scan") else None, security.load_accepted(self.findings_home), self.scan_verdicts,
+        findings = security.scan(texts, judge if self.verdict_agent("scan") else None, security.load_accepted(self.findings_home), self.scan_verdicts,
                                  fatal=(synthetic.turn_failure,))
         chat.scan.scanned()
         line = security.scan_line(findings)
@@ -2363,6 +2338,7 @@ class AssassinApp:
                 if message.get("report_from"):
                     text += "\n\n" + message["text"]
                     turn.add_step({"kind": "context", "text": message["text"], "at": turn.elapsed()})
+                    turn.add_report_media(message.get("report_media"))
                     continue
                 users.append(message["text"])
                 wirelog.record("message", "user", "orchestrator", {"text": message["text"], "queued": True})
@@ -2395,7 +2371,13 @@ class AssassinApp:
             if step.get("kind") == "answer":  # no step of its own: a `calls` step a connection announces is one it ran itself
                 batch_step((), [call for call in step.get("calls") or () if isinstance(call, dict)], final=False)
             else:
-                turn.add_step(self._kept_media(step) if step.get("kind") == "media" else step, shift)  # a reply's parts go to the media store
+                if step.get("kind") == "media":
+                    nonlocal has_media
+                    step = self._kept_media(step)
+                    if not step["parts"]:
+                        return
+                    has_media = True
+                turn.add_step(step, shift)
 
         def stopped(lines=(), batch=(), shown=(), inputs=()):
             batch_step(lines, batch or (turn.batch or {}).get("pending", ()) if turn else batch, inputs)  # calls announced and never run stay as skipped
@@ -2411,6 +2393,7 @@ class AssassinApp:
             if closing:  # the turn is not failed at once: it is asked for its report
                 closed, text, why = True, text + synthetic.TURN_CLOSING, synthetic.CLOSED_STALL if stalled else synthetic.CLOSED_FUSE
                 wirelog.record("decision", "orchestrator", "orchestrator", {"closing": "stall" if stalled else "fuse", "rounds": bound()})
+            has_media = False  # only parts announced by this dispatch can stand in for its text
             on_step = (lambda step, shift=turn.elapsed(): heard(step, shift)) if turn else None
             phase(synthetic.MEASURING)
             context, text = self._session_context(connector, uid, message, text, session, keep, turn, data.get("retry"), done == 0 or restarted, agent)
@@ -2451,14 +2434,17 @@ class AssassinApp:
                 raise stopped()
             phase(synthetic.FORMAT)
             try:
-                offered = library if agent is None else synthetic.agent_library(agent, library)
-                schemas = synthetic.call_schemas(offered)
+                delivery = getattr(self.connectors.get(connector), "library_delivery", "text")
+                offered = library if agent is None else synthetic.agent_library(agent, library, delivery)
+                schemas = synthetic.call_schemas(offered, delivery)
                 # Recognize unavailable project tools for a refusal, without advertising them or widening an agent's tool set.
                 absent = {tool: reason for tool, reason in (("git", GIT_ABSENT), ("grep", GREP_ABSENT))
                           if agent is None and tool not in schemas}
                 if absent:
                     schemas.update({tool: shape for tool, shape in synthetic.call_schemas(synthetic.load_prompts()).items() if tool in absent})
-                kind, payload = synthetic.parse_reply(reply, schemas=schemas)
+                kind, payload = synthetic.parse_reply(reply, schemas=schemas, has_media=has_media)
+                if data.get('requested_output') and kind == 'calls' and any(c['tool'] in ('setup', 'agent') for c in payload):
+                    raise synthetic.protocol_error('media generation must stay on the requested model; return native media or explain the limitation')
             except synthetic.protocol_error as err:
                 refusal = f"answer refused: {err}"  # the AI hears it as its next prompt and answers again, within the rounds of the turn
                 wirelog.failure("orchestrator parse", err, answers=dispatched, payload=reply)
@@ -2558,6 +2544,11 @@ class AssassinApp:
                     try:
                         if call["tool"] == "models":
                             results.append(self._models(connector, model))
+                        elif "media" in call:
+                            if len(payload) != 1:
+                                raise ApiError(400, recommend.SOLE_REFUSED)
+                            delegations.append(call)
+                            continue
                         else:
                             line, told_line, switch = self._settle_setup(call, turn, (connector, model, effort), agent, len(payload) == 1, changes)
                             wirelog.record("decision", "orchestrator", "orchestrator", {"setup": call, "answer": told_line, "switch": switch})
@@ -2619,7 +2610,8 @@ class AssassinApp:
                 renamed = named(call) if call["tool"] == "rename" else None
                 try:
                     results.append(self._rename(items, uid, call, turn) if renamed else _call(
-                        lambda: synthetic.apply_call(items, uid, call, syngate_dir=self.syngate_dir, library=self.library,
+                        lambda: synthetic.apply_call(items, uid, call, syngate_dir=self.syngate_dir, library=offered,
+                                                     connection=self.sync_connections().get(connector) if call["tool"] == "context" else None,
                                                      measure=lambda target, purpose: self._measure(items, target, purpose or message).heavy)))
                     if call["tool"] in tiering.TREE_EDITS:
                         synthetic.absorb(keep, items, [named(call), call.get("new_uid")])  # the session's own edits are no news to it
@@ -2645,7 +2637,8 @@ class AssassinApp:
             if delegations and refusal is None:
                 batch_step(results, payload, inputs, final=False)
                 reported = len(results)
-                delegated = self._delegate(items, uid, data, delegations, turn, results, change, inputs)
+                delegated = self._delegate(items, uid, data, delegations, turn, results, change, inputs,
+                                           current=(connector, model, effort), message=message)
                 shown += results[reported:]
                 if delegated:
                     err, line, refused = delegated
@@ -2667,18 +2660,15 @@ class AssassinApp:
             if handover:
                 text, handover = delivered(handover(applied)), None
 
-    def agent_of(self, name, override=None, by=None):
-        """(agent, locator) of the agent `name` of the library and the model locator -- connection, model, effort -- it runs on: a listed
-        override if supplied, otherwise the first the ranking gives its role that resolves now, the ranking made on `by` -- the setup of the
-        chat needing it -- where none is kept; a role with no model is an `ApiError`."""
+    def agent_of(self, name, override=None):
+        """The agent and its explicit override or first resolvable compatible inventory locator."""
         agent = synthetic.load_agents(self.library).get(name)
         if agent is None:
             raise ApiError(404, f"unknown agent '{name}'")
         if override is not None:
             self._recommend({**override, "reason": "subagent setup"}, None, None)
             return agent, override
-        ranking = self.ranked(by)
-        listed, tried = list(ranking["roles"].get(name) or ()), []
+        listed, tried = self.role_locators(name), []
         for locator in listed:
             try:
                 active = self.resolve(locator)
@@ -2686,14 +2676,13 @@ class AssassinApp:
                 tried.append((locator, str(err)))
                 continue
             return agent, {"connection": active["connection"], "model": active["model"], "effort": active.get("effort")}
-        why = services.failure_line(name, tried) if tried else ranking["unserved"].get(name) or services.NO_RANKING
+        why = services.failure_line(name, tried) if tried else services.UNSERVED.format(kind=services.CHAT)
         raise ApiError(503, f"no model for the agent {name}: {why}")
 
-    def _match(self, uid, message, history):
-        """The off-context agent a user's `message` to the chat of `uid` is handed to -- the gate over the embedding the ranking serves at the
-        `match_threshold` of the `orchestrator` settings, the match agent judging over the conversation's `history` on the locators the ranking
-        gives it -- None when it stays with the DAG; an unserved embedding matches nothing, and a model service whose every locator fails ends
-        the turn at the agent match phase (ORCHESTRATOR-FAILURE-STRICT)."""
+    def _match(self, uid, message, history, chat):
+        """The off-context agent selected by the embedding gate at `match_threshold` or confirmed by the match agent over `history`, the
+        match agent running on the `chat`'s own model. An unserved embedding leaves the message with the DAG; a failing embedding or match
+        agent ends the turn at the agent match phase (ORCHESTRATOR-FAILURE-STRICT)."""
         section = self.settings("orchestrator")
         embed = self.rankers()[0] if message.strip() else None
         if embed is None:  # checked before the prompt files are read: a server with no embedding pays nothing for the match
@@ -2703,23 +2692,17 @@ class AssassinApp:
             return None
         threshold = section.get("match_threshold")
         threshold = float(threshold) if isinstance(threshold, (int, float)) and not isinstance(threshold, bool) else matching.MATCH_THRESHOLD
-        listed = self.role_locators("match")
-
         def judge(agent, data):
-            ask = lambda locator: synthetic.verdict(self.sync_connections(), agent, data, locator["connection"], locator["model"], locator.get("effort"),
-                                                    library=self.library)
-            return services.serve("match", listed, ask, self.resolve, errors=VERDICT_FAULTS)
+            return self.run_verdict("match", data, chat)
         try:
             return matching.match(agents["match"], self._load(), agents, message, history, embed, judge, threshold=threshold)
-        except (services.service_failure, services.service_error, ValueError, synthetic.connection_error, synthetic.query_error) as err:
+        except (ApiError, services.service_failure, services.service_error, ValueError, synthetic.connection_error, synthetic.query_error) as err:
             raise synthetic.turn_failure(synthetic.MATCH, err) from None
 
     def _cover(self, turn, name, modes, chat=None, resolved=None):
-        """The `modes` of the starting chat -- that of `turn`, or the `chat` named where the turn at hand is the agent's own -- once it covers the
-        lists of the off-context agent `name`: every tool and skill its lists name offered by the
-        library at hand, and every permission its tools need (`AGENT_TOOL_MODES`) on and available to the agent's route -- a permission the chat has
-        off asked in the chat of the starting `turn` as the recommendation to switch it on, a granted one on for the chat from then on. An agent that
-        names a verdict schema needs nothing. A tool, skill or permission the chat lacks, or one denied, is an `ApiError` forbidding the whole run."""
+        """Check the off-context agent's tools, skills and required permissions against the source chat and route.
+        Request missing permissions in the source chat and return its resulting modes. Denied or unavailable
+        requirements raise `ApiError` before the agent starts."""
         agent, route = resolved or self.agent_of(name)
         missing = [entry for entry in (*agent.tools, *agent.skills) if entry not in synthetic.agent_library(agent, self.library)]
         if missing:
@@ -2746,116 +2729,85 @@ class AssassinApp:
         return self.chat({**data, "agent_name": name}, turn)
 
     def _replay(self, chat):
-        """Bring a change of the pruning of the chat's session -- a verdict on a turn ahead of the tail, a switch set by hand -- into it before
-        its next message, under the chats lock: the turns from the earliest changed one on, each with its span, are handed to the connection,
-        which rewrites its stored messages, replays its transcript into a new one or rolls it back forked, where the pruning worth has it -- a
-        switch set by hand asking no worth -- the pruning then settled. -> (how, the earliest changed turn, the replayed history block), None
-        where the change waits or there is none; a replay that fails joins `replay_failures` as (stage, message)."""
+        """Bring the switches the user set into the chat's session before its next message, under the chats lock: a connection that owns its
+        transcript replays it from the earliest changed turn, one the harness writes having the turn that last ended rewritten in place, a
+        switch on an older turn of such a session waiting for the conversation's next session. -> (how, the earliest changed turn, the
+        replayed history block), None where nothing changed or the connection can carry none of it; a replay that fails joins
+        `replay_failures` as (stage, message)."""
         connection = self.sync_connections().get(chat.setup.get("connector"))
         number = pruning.changed_turn(chat.prune) if chat.session else None
-        spans = chat.prune.get("spans") or {}
-        if number is None or str(number) not in spans or not callable(getattr(connection, "replay_session", None)):
+        if number is None:
             return None
-        settled, was, turns = pruning.pruned_next(chat.prune), chat.prune["applied"], []
-        for found in sorted((int(key) for key in spans if int(key) >= number)):
+        settled, was, spans = pruning.pruned_next(chat.prune), chat.prune["applied"], chat.prune.get("spans") or {}
+        turns = []
+        for found in sorted({int(found.split(":", 1)[0]) for found in {**settled, **was}}):
             record = chat.turn_record(found)
             if record is not None:
-                turns.append({**record, "span": spans[str(found)],
+                turns.append({**record, **({"span": spans[str(found)]} if str(found) in spans else {}),
                               "verdicts": {key: verdict for key, verdict in settled.items() if key.startswith(f"{found}:")},
                               "was": {key: verdict for key, verdict in was.items() if key.startswith(f"{found}:")}})
-        if not turns:
+        changed = [record for record in turns if record["turn"] >= number]
+        if not changed:
             return None
-        block = cc_transcript.history_block(turns)
-        try:
-            outcome = connection.replay_session(chat.session, turns, block, **({"force": True} if chat.prune["switches"] else {}))
-        except (synthetic.connection_error, OSError, ValueError) as err:
-            print(f"assassin: session {chat.session} not replayed: {err}", file=sys.stderr)
-            getattr(self, "replay_failures", []).append(("orchestrator prune", f"session {chat.session} not replayed: {err}"))
-            return None
-        if not outcome:
-            return None
-        if outcome[0] in ("replayed", "rewritten"):
-            chat.session = outcome[1]
-        pruning.settle(chat.prune)
-        return outcome[0], number, block
-
-    def _prune_turn(self, chat, turn, outcome):
-        """Prune the ended `turn` of `chat`, its message logged, under the chats lock: its steps by rule at once and its AI texts by the prune
-        agent on a thread of its own where the settings route one. A session its connection lets the harness rewrite has the verdicts cut out
-        of it in place; any other is owned, its verdicts waiting for its connection's replay under the pruning worth."""
-        number, steps, session, state = int(turn.id.rpartition(":")[2]), list(turn.steps), chat.session, chat.prune
-        connection = self.sync_connections().get(turn.connector)
-        owned = session is None or not callable(getattr(connection, "rewrite_session", None))
-        keep = chat.keep or {}
-        held = [rel for rel in keep.get("hashes") or {} if rel not in (keep.get("heavy") or {})]  # the files the system prompt holds whole
-        before = set(state["applied"])
-        pruning.end_turn(state, number, steps, held, owned)
-        pruning.note_size(state, steps)
-        if session and callable(getattr(connection, "turn_span", None)):  # a transcript the connection keeps: the span the replay starts from
+        if callable(getattr(connection, "replay_session", None)):
+            if any("span" not in record for record in changed):
+                return None  # a turn its transcript does not show: the change waits for the conversation's next session
+            block = cc_transcript.history_block(changed)
             try:
-                pruning.note_span(state, number, connection.turn_span(session, turn.rounds))
+                outcome = connection.replay_session(chat.session, changed, block, force=True)
             except (synthetic.connection_error, OSError, ValueError) as err:
-                print(f"assassin: no span of turn {turn.id} in session {session}: {err}", file=sys.stderr)
-                wirelog.failure("orchestrator prune", f"no span of turn {turn.id} in session {session}: {err}")
-        self._cut(connection, session, number, steps, {found: v for found, v in state["applied"].items() if found not in before}, turn.rounds)
-        if self.role_locators(pruning.AGENT):
-            args = (chat, state, number, steps, str(outcome.get("reply") or ""), owned, session, connection, turn.rounds, turn)
-            turn.pruning = threading.Thread(target=wirelog.carry(self._judge_turn), args=args, daemon=True)
-            turn.pruning.start()
-
-    def _judge_turn(self, chat, state, number, steps, reply, owned, session, connection, rounds, turn=None):
-        """The prune agent's verdicts on the AI texts of the ended turn `number`, delivered to the conversation that ran it: cut out of its
-        session where they arrive before the next message, else waiting for the next session; a conversation ended meanwhile takes none. A
-        prune agent failing marks the turn's user messages with the pruning phase, the reply kept (ORCHESTRATOR-FAILURE-PRUNE)."""
-        def failed(err):
-            with self._chat_lock:
-                if chat.prune is state:
-                    self._failed(chat, turn, synthetic.PRUNING, err)
-                    self._bump()
-        verdicts = pruning.judge_texts(lambda data: self.run_verdict(pruning.AGENT, data), number, steps, reply, failed)
-        with self._chat_lock:
-            if chat.prune is not state or not verdicts:
-                return
-            before = set(state["applied"])
-            pruning.deliver(state, number, verdicts, owned or chat.session != session)
-            self._cut(connection, session, number, steps, {found: v for found, v in state["applied"].items() if found not in before}, rounds)
-            self._bump()
-
-    @staticmethod
-    def _cut(connection, session, number, steps, verdicts, rounds):
-        """Cut the `verdicts` on turn `number` out of the stored `session` of a connection the harness may rewrite; one it cannot keeps all."""
-        if not (verdicts and session and callable(getattr(connection, "rewrite_session", None))):
-            return
+                print(f"assassin: session {chat.session} not replayed: {err}", file=sys.stderr)
+                getattr(self, "replay_failures", []).append(("orchestrator prune", f"session {chat.session} not replayed: {err}"))
+                return None
+            if not outcome:
+                return None
+            if outcome[0] in ("replayed", "rewritten"):
+                chat.session = outcome[1]
+            pruning.settle(chat.prune)
+            return outcome[0], number, block
+        tail = max(record["turn"] for record in turns)
+        if number != tail or not callable(getattr(connection, "rewrite_session", None)):
+            return None  # an older turn of a session the harness writes: its switch takes effect with the conversation's next session
+        last = next(record for record in turns if record["turn"] == tail)
         try:
-            connection.rewrite_session(session, lambda messages: pruning.rewrite(messages, number, steps, verdicts, rounds))
+            connection.rewrite_session(chat.session, lambda messages: pruning.rewrite(messages, tail, last["steps"], last["verdicts"], was=last["was"]))
         except (synthetic.connection_error, OSError, ValueError) as err:
-            print(f"assassin: session {session} not pruned: {err}", file=sys.stderr)
-            wirelog.failure("orchestrator prune", f"session {session} not pruned: {err}")
+            print(f"assassin: session {chat.session} not pruned: {err}", file=sys.stderr)
+            getattr(self, "replay_failures", []).append(("orchestrator prune", f"session {chat.session} not pruned: {err}"))
+            return None
+        pruning.settle(chat.prune, tail)
+        return "rewritten", number, None
 
-    def run_verdict(self, name, data):
-        """The JSON answer of the verdict agent `name` judging `data`, on the first locator the ranking gives its role that answers, a call failing
-        on one made again on the next; with every locator failed raises `services.service_failure`, each locator's fault recorded where it met
-        it. A failure no layer below recorded -- the agent unknown or no verdict one, a fault of the harness -- is recorded here."""
+    def _note_span(self, chat, turn):
+        """Keep the span the ended `turn` left in its connection's transcript, where the connection keeps one: where a switch the user set
+        on that turn is replayed from."""
+        connection = self.sync_connections().get(turn.connector)
+        if chat.session and callable(getattr(connection, "turn_span", None)):
+            try:
+                pruning.note_span(chat.prune, int(turn.id.rpartition(":")[2]), connection.turn_span(chat.session, turn.rounds))
+            except (synthetic.connection_error, OSError, ValueError) as err:
+                print(f"assassin: no span of turn {turn.id} in session {chat.session}: {err}", file=sys.stderr)
+                wirelog.failure("orchestrator prune", f"no span of turn {turn.id} in session {chat.session}: {err}")
+
+    def verdict_agent(self, name):
+        """Look up a private orchestrator agent in the current library."""
+        agent = synthetic.load_agents(self.library).get(name)
+        return agent if agent is not None and synthetic.is_verdict(agent) else None
+
+    def run_verdict(self, name, data, chat):
+        """Ask an orchestrator agent on the originating chat's setup and return its JSON to the harness."""
         try:
-            return self._run_verdict(name, data)
-        except services.service_failure:
-            raise
+            agent = self.verdict_agent(name)
+            if agent is None:
+                raise ApiError(404, f"unknown orchestrator agent '{name}'")
+            return synthetic.verdict(self.sync_connections(), agent, data, chat.setup.get("connector"), chat.setup.get("model"),
+                                     chat.setup.get("effort"), library=self.library)
         except ApiError as err:
             wirelog.failure(f"agent {name}", err)
             raise
         except Exception as err:
             wirelog.failure(f"agent {name}", f"{type(err).__name__}: {err}")
             raise
-
-    def _run_verdict(self, name, data):
-        agent = synthetic.load_agents(self.library).get(name)
-        if agent is None:
-            raise ApiError(404, f"unknown agent '{name}'")
-        if not synthetic.is_verdict(agent):
-            raise ApiError(400, f"the agent {name} declares no answer schema")
-        ask = lambda locator: synthetic.verdict(self.sync_connections(), agent, data, locator["connection"], locator["model"], locator.get("effort"),
-                                                library=self.library)
-        return services.serve(name, self.role_locators(name), ask, self.resolve, errors=VERDICT_FAULTS)
 
     def _patch(self, call):
         """Apply the unified diff of a patch call to the project's files through the patch tool's guard, all of it or none, or the exact
@@ -2924,17 +2876,29 @@ class AssassinApp:
             raise ApiError(400, recommend.SAME_REFUSED)
         line = self._recommend(call, connector, model)
         rec = recommend.model_recommendation(call["connection"], call["model"], call["reason"], call.get("effort"))
+        listing = synthetic.models_listing(self.offered(), (connector, model))
+        if denied := self._model_denial(turn, listing, (connector, model), rec):
+            return line + denied, line + denied, None
+        switch = (rec["connection"], rec["model"], rec["effort"])
+        with self._chat_lock:
+            if turn and (chat := self.chats.get(turn.id.rpartition(":")[0])) is not None:
+                chat.setup.update(connector=switch[0], model=switch[1], effort=switch[2])
+                chat.session = chat.session_connector = None
+                self._bump()
+        return line, recommend.applied_line(rec), switch
+
+    def _model_denial(self, turn, listing, current, rec):
+        """The denial of a model recommendation, None on approval; only an ordinary setup applies it to the chat."""
         with self._chat_lock:
             chat = self.chats.get(turn.id.rpartition(":")[0]) if turn else None
             if chat is not None and recommend.is_denied(chat.denied, rec):
-                return line + recommend.DENIED_BEFORE, line + recommend.DENIED_BEFORE, None
+                return recommend.DENIED_BEFORE
             chosen = chat.setup.get(recommend.BEHAVIOUR_KEY) if chat else None
         behaviour = recommend.behaviour_of(chosen, self.settings("orchestrator").get(recommend.BEHAVIOUR_KEY))
-        listing = synthetic.models_listing(self.offered(), (connector, model))
-        accepted = recommend.decide(behaviour, recommend.direction(listing, (connector, model), rec)) == recommend.APPLIED
+        accepted = recommend.decide(behaviour, recommend.direction(listing, current, rec)) == recommend.APPLIED
         if not accepted:
             if chat is None:
-                return line + recommend.UNHELD, line + recommend.UNHELD, None
+                return recommend.UNHELD
             accepted, chosen = recommend.answer_of(self.hold(turn, recommend.asked_text(rec), {**rec, "behaviour": behaviour}))
             with self._chat_lock:
                 if chosen:
@@ -2943,14 +2907,8 @@ class AssassinApp:
                     chat.denied = recommend.deny(chat.denied, rec)
                 self._bump()
             if not accepted:
-                return line + recommend.DENIED, line + recommend.DENIED, None
-        switch = (rec["connection"], rec["model"], rec["effort"])
-        if chat is not None:
-            with self._chat_lock:
-                chat.setup.update(connector=switch[0], model=switch[1], effort=switch[2])
-                chat.session = chat.session_connector = None
-                self._bump()
-        return line, recommend.applied_line(rec), switch
+                return recommend.DENIED
+        return None
 
     def _permit(self, turn, agent, mode, call, modes, shown, reason=None, chat=None):
         """Settle the permission `mode` that alone refuses the `call` of `turn`: the call held, the external text the session took scanned first,
@@ -3089,7 +3047,31 @@ class AssassinApp:
             if turn:
                 turn.add_step(step)
 
-    def _delegate(self, items, anchor, data, calls, turn, results, change=None, inputs=None):
+    def _media_child(self, items, own, anchor, call, prompt, data, turn, withheld, current):
+        """Start a same-item child only after checking its exact output capability and settling any model change."""
+        if data.get("agent_name"):
+            raise ApiError(403, recommend.OFF_CONTEXT_REFUSED)
+        if "session" in call or "name" in call or call.get("uid", "@") not in ("@", anchor):
+            raise ApiError(400, "media generation starts a fresh session of the anchored item — use uid @")
+        mime = call["media"].strip().lower()
+        if not synthetic.MEDIA_TYPE_RE.fullmatch(mime) or not synthetic.media_kind(mime):
+            raise ApiError(400, "media must name an exact image, audio, video or PDF output MIME type")
+        listing = synthetic.models_listing(self.offered(), current[:2])
+        source = dict(zip(("connection", "model", "effort"), current))
+        try:
+            rec = recommend.media_recommendation(listing, source, call, mime)
+            synthetic.recommend_setup(listing, {"reason": "media generation", **call})
+        except (recommend.recommend_error, synthetic.setup_error) as err:
+            raise ApiError(400, str(err)) from None
+        if rec and (denied := self._model_denial(turn, listing, current[:2], rec)):
+            raise ApiError(403, recommend.applied_line(rec) + denied)
+        if turn and turn.stopped:
+            raise ApiError(409, "turn stopped")
+        child = {**call, "uid": anchor, "effort": call.get("effort") or None}
+        brief = f"Return {mime} as native reply media on this model, without delegating or switching models.\n{prompt}"
+        return self._delegated(items, own, anchor, child, brief, data, turn, withheld)
+
+    def _delegate(self, items, anchor, data, calls, turn, results, change=None, inputs=None, *, current=None, message=None):
         """Every agent call of a batch (SYNTHETIC-TOOL-AGENT), each on a session of its own: one naming an item begins a new session of it
         (`_delegated`), one naming an agent of the library an off-context session of that agent (`_named`), and one naming by `session` a
         session the calling session began tells its status or sends it the prompt as its next message (`_addressed`). The sessions run in
@@ -3109,11 +3091,14 @@ class AssassinApp:
 
         for call in calls:
             prompt = call["prompt"] if isinstance(call.get("prompt"), str) and call["prompt"].strip() else None
-            label = f"agent {call['session'] if call.get('session') else call['name'] if call.get('name') else synthetic.call_target(anchor, call)}"
+            label = (f"setup {call['model']}" if call["tool"] == "setup" else
+                     f"agent {call['session'] if call.get('session') else call['name'] if call.get('name') else synthetic.call_target(anchor, call)}")
             try:
                 if turn and turn.stopped:
                     raise ApiError(409, "turn stopped")
-                if call.get("session"):
+                if "media" in call:
+                    chat, taker, text, status = self._media_child(items, own, anchor, call, prompt or message, data, turn, withheld, current)
+                elif call.get("session"):
                     chat, taker, text, status = self._addressed(own, call, prompt, turn)
                 elif call.get("name"):
                     chat, taker, text, status = self._named(own, anchor, call, prompt, data, turn)
@@ -3165,6 +3150,7 @@ class AssassinApp:
             step["report"] = outcome.get("reply", outcome.get("error"))
             if turn:
                 turn.add_step(step, shift)
+                turn.add_report_media(delegation_media(outcome))
             if change is not None:
                 change.merge(outcome.get("changed"))
             answer(f"- agent {chat.uid or chat.agent} (session {chat.address}): {delegation_report(outcome)}", call)
@@ -3175,21 +3161,23 @@ class AssassinApp:
         of the session `own`, and start its first turn with the call's `prompt` -- the standing instruction to carry out the item's
         statement without one, a prompt past `DELEGATION_PROMPT_LIMIT` refused -- in the setup of `data` the call may override, a harness mode
         -- `tree`, `websurf` -- on only when the parent has it; the item's live session and its others are untouched, and only the calling
-        session's own item is refused. -> (session, its first turn, its first message, None)."""
+        session's own item is refused except for approved media generation. -> (session, its first turn, its first message, None)."""
         child = synthetic.call_target(anchor, call)
         setup = {**{key: data[key] for key in SETUP_KEYS if key in data}, **{key: call[key] for key in ("model", "effort", "modes") if key in call},
                  **({"connector": call["connection"]} if isinstance(call.get("connection"), str) else {})}
         modes = setup.get("modes") or ()
         if "tree" in withheld or set(modes) & set(withheld):
             setup["modes"] = [mode for mode in modes if mode not in withheld]
-        if prompt is not None and len(prompt) > DELEGATION_PROMPT_LIMIT:
+        if "media" not in call and prompt is not None and len(prompt) > DELEGATION_PROMPT_LIMIT:
             raise ApiError(400, DELEGATION_RESTATED)
-        if child == (own.uid if own is not None else anchor):
+        if "media" not in call and child == (own.uid if own is not None else anchor):
             raise ApiError(409, "the anchored item runs this turn — delegate to another item or do the work in this turn")
         if child not in items:
             raise ApiError(404, f"unknown UID '{child}'")
         if "connection" in call:  # the subagent's setup is a pair of the models listing
             self._recommend({"connection": setup["connector"], "model": str(setup.get("model") or ""), "effort": call.get("effort"), "reason": "subagent setup"}, None, None)
+        if 'media' in call:
+            setup['requested_output'] = call['media']
         text = prompt or synthetic.DELEGATION_TEXT.format(uid=child)
         with self._chat_lock:
             chat = self._begun(child, turn.id if turn else "user")
@@ -3212,7 +3200,7 @@ class AssassinApp:
         override = {key: call.get(key) for key in ("connection", "model", "effort")} if "connection" in call or "model" in call else None
         agent, route = self.agent_of(name, override)
         if synthetic.is_verdict(agent):
-            raise ApiError(400, f"the agent {name} is a verdict agent: the harness runs it, never an agent call")
+            raise ApiError(400, f"only the harness can start the orchestrator agent '{name}'")
         covered = self._cover(turn, name, list(data.get("modes") or ()), resolved=(agent, route))  # before any turn of the agent starts: a denial forbids the whole run
         with self._chat_lock:
             chat = self._off(name, turn.id if turn else "user", own or self._chat(anchor))
@@ -3299,6 +3287,7 @@ class AssassinApp:
             except ApiError as err:
                 child, outcome = None, {"error": str(err)}
             who = f"@{chat.uid}" if chat.uid else chat.agent
+            media = delegation_media(outcome)
             with self._chat_lock:
                 if child in parent.background:
                     parent.background.remove(child)
@@ -3307,7 +3296,7 @@ class AssassinApp:
                 if foreground:
                     text = (f"Report from delegation {chat.address}; follow the latest user instructions.\n"
                             f"- agent {chat.uid or chat.agent} (session {chat.address}): {delegation_report(outcome)}")
-                    entry = {"text": text, "report_from": chat.address, "agent": chat.address}
+                    entry = {"text": text, "report_from": chat.address, "agent": chat.address, **({"report_media": media} if media else {})}
                     parent.queue.append(entry)
                     self._bump()
                     if not parent.running and parent.asked is None:
@@ -3316,7 +3305,8 @@ class AssassinApp:
                 if getattr(child, "foreground_wait", False):  # the explicit wait owns delivery of this turn's report
                     self._bump()
                     return
-                parent.log.append({"role": "ai", "agent_report": chat.uid or chat.agent, "session": chat.address, "text": outcome.get("reply", outcome.get("error"))})
+                parent.log.append({"role": "ai", "agent_report": chat.uid or chat.agent, "session": chat.address,
+                                   "text": outcome.get("reply", outcome.get("error")), **({"media": media} if media else {})})
                 parent.reports.append(f"Report of the background subagent {who} (session {chat.address}):\n{delegation_report(outcome)}\n\n")
                 self._bump()
 
@@ -3618,15 +3608,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     # -- plumbing ---------------------------------------------------------
 
     def _send(self, status, content_type, body, extra=()):
+        self._headers(status, content_type, len(body), extra)
+        self.wfile.write(body)
+
+    def _headers(self, status, content_type, length, extra):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(length))
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         for key, value in extra:
             self.send_header(key, value)
         self.end_headers()
-        self.wfile.write(body)
 
     def _json(self, status, obj):
         self._send(status, "application/json; charset=utf-8", json.dumps(obj).encode())
@@ -3667,6 +3660,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, "text/html; charset=utf-8", _page_bytes(nonce.encode()), extra=[("Content-Security-Policy", _csp(nonce))])
             elif match := re.fullmatch(MEDIA_ROUTE, path):
                 self._media(match.group(1))
+            elif path == "/api/syngate/file-media":
+                self._file_media(parse_qs(urlsplit(self.path).query))
             elif (match := re.fullmatch(API_ROUTE, path)) and match.group(1) in self.app.hub.components:
                 self._json(200, self.app.hub.get(match.group(1), match.group(2), parse_qs(urlsplit(self.path).query)))
             else:
@@ -3703,6 +3698,34 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
         self._send(200, found[1], found[0], extra=[("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox"),
                                                    ("Cache-Control", "private, max-age=31536000, immutable")])
+
+    def _file_media(self, query):
+        """Stream an item-scoped image or audio file, with a single byte range for native playback and seeking."""
+        path, media_type = self.app.syngate.file_media(query)
+        with path.open("rb") as stream:
+            size = os.fstat(stream.fileno()).st_size
+            headers = [("Content-Security-Policy", "default-src 'none'; sandbox"), ("Cache-Control", "no-store"), ("Accept-Ranges", "bytes")]
+            status, start, end = 200, 0, size - 1
+            if match := re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", self.headers.get("Range", "")):
+                first, last = match.groups()
+                if first or last:
+                    start = int(first) if first else max(0, size - int(last))
+                    end = min(end, int(last)) if first and last else end
+                    if start > end:
+                        self._send(416, "text/plain", b"", extra=[("Content-Range", f"bytes */{size}")])
+                        return
+                    status = 206
+                    headers.append(("Content-Range", f"bytes {start}-{end}/{size}"))
+            stream.seek(start)
+            remaining = end - start + 1
+            self._headers(status, media_type, remaining, headers)
+            while remaining:
+                chunk = stream.read(min(remaining, 65536))
+                if not chunk:
+                    self.close_connection = True  # the file was truncated during delivery
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
 
     def _markdown_frame(self):
         """The diagram frame on a loopback host, served without the token: it holds nothing of the session and runs sandboxed, an opaque origin."""

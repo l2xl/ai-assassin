@@ -41,13 +41,13 @@ variables the entries name.
 | `api_key_env` | the environment variable holding the token | no variable |
 | `models` | the models offered, each an id, or `{id, name, efforts, family, tier, strengths, api_key}` — `family` and `tier` as *Model family* below states, `strengths` one line telling what the model is the right choice for, all reported with the model; or `"query"` for the server's own listing | nothing offered |
 | `efforts` | the efforts of a model listed as a bare id | `low`, `medium`, `high` |
-| `reasoning_budgets` | the token budget of each effort, `{"low": 1024, "medium": 2048, "high": 4096}`, sent as `reasoning_budget_tokens` with a turn at that effort, and the efforts a queried model offers | for a queried llama.cpp model 1024, 2048 and 4096 for `low`, `medium` and `high`, for any other model no budget |
+| `reasoning_budgets` | token counts sent as `reasoning_budget_tokens` at the chosen effort. The table also supplies the choices for queried models with no effort declaration | for a queried llama.cpp model with no effort declaration, 1024, 2048 and 4096 for `low`, `medium` and `high`. Otherwise no budget |
 | `default_model` | the model a chat without a setup of its own starts with | the first model |
 | `default_effort` | its effort, kept only when that model lists it | `medium` where the model lists it, else none |
 | `structured` | whether the answer schema goes as `response_format` | `true` |
 | `tools` | whether the library's calls go as the `tools` of a request, the carrier tried first; `false` starts every request in the schema forms | `true` |
 | `timeout` | seconds a request may wait for the next bytes of the answer, a model load included | 600 |
-| `max_tokens` | the output budget of a turn, reasoning included; an answer cut at it fails the turn instead of showing half its calls | 32000 |
+| `max_tokens` | a positive whole output budget for each turn, reasoning included. An answer cut at it fails the turn | the selected queried model's positive whole `max_output_tokens`, or 32,000 |
 | `ca` | PEM file, or list of them, trusted besides the system's certificates; relative to the project root | the system's certificates only |
 | `load_retries` | times a turn refused because its model did not load is sent again | 2 |
 

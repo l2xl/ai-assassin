@@ -440,6 +440,7 @@ class Turn:
 
 
 SETUP_KEYS = ("connector", "model", "effort", "modes", recommend.BEHAVIOUR_KEY)
+INDEPENDENT_AGENT = "chat"  # user-only prompt; the conversation's own setup selects the model
 # The state of a chat is exactly one of these, the first that holds. The server tells every one but `unread` -- a reply this tab has not shown --
 # which is the tab's own and takes the place of `waiting` alone.
 CHAT_STATES = ("blocked", "working", "agents", "failed", "stopped", "unread", "waiting")
@@ -1698,7 +1699,9 @@ class AssassinApp:
         with self._chat_lock:
             if self.engine["restarting"]:
                 raise ApiError(503, RESTARTING)
-            if chat is None:
+            if chat is None and data.get("independent") is True:
+                chat = self._off(INDEPENDENT_AGENT, "user", None)
+            elif chat is None:
                 chat = self._session(str(data["session"])) if data.get("session") else self._chat(uid)
             uid = chat.uid or self._address(chat)
             plain = not (data.get("statement") or data.get("retry") or data.get("fresh") or data.get("agent"))
@@ -1852,11 +1855,14 @@ class AssassinApp:
         is routed to; -> what runs it."""
         uid = chat.uid
         table, defaults = self.mode_table(), self.chat_defaults()  # read outside the lock: a connector may answer slowly
-        item = self._load().get(uid)
+        item = self._load().get(uid) if uid is not None else None
         current = item.description.strip() if item else None
-        route = self.agent_of(chat.agent, chat.setup.get("agent_route"))[1] if chat.agent else None
+        route = self.agent_of(chat.agent, chat.setup.get("agent_route"))[1] if chat.agent and chat.agent != INDEPENDENT_AGENT else None
         parts = self._parts(data.get("media"))  # the parts of this turn's messages, which go with its first round
         with self._chat_lock:
+            if new and chat.agent == INDEPENDENT_AGENT:
+                for key, value in defaults.items():
+                    chat.setup.setdefault(key, value)
             if data.get("fresh"):
                 self._advanced_off(chat, table)
             chat.setup.update({key: data[key] for key in SETUP_KEYS if key in data})
@@ -2301,7 +2307,9 @@ class AssassinApp:
         message, keep = text, data["keep"] if isinstance(data.get("keep"), dict) else {}  # the message the files are measured for, the session's kept start
         history = [message for message in (data.get("history") or ()) if isinstance(message, dict)]
         agent, connector, model, effort = None, data.get("connector"), data.get("model"), data.get("effort")
-        if data.get("agent_name"):
+        if data.get("agent_name") == INDEPENDENT_AGENT:
+            agent = self.library[INDEPENDENT_AGENT]
+        elif data.get("agent_name"):
             agent, route = self.agent_of(str(data["agent_name"]), data.get("agent_route"))
             connector, model, effort = route["connection"], route["model"], route["effort"]
             if agent.prefill == "git-status" and data.get("agent_start", not session and not history):
@@ -2411,7 +2419,7 @@ class AssassinApp:
                     turn.taking = True
                 try:
                     library = synthetic.read_library(self.library)
-                    reply, session = synthetic.query(self.sync_connections(), self._load(), uid, text, connector, model,
+                    reply, session = synthetic.query(self.sync_connections(), {} if agent else self._load(), uid, text, connector, model,
                                                      effort, agent=agent, modes=[mode for mode in modes if mode not in HARNESS_MODES], session=session,
                                                      history=history, root=self.root, on_step=on_step, stopped=halted if turn else None, library=library,
                                                      images=images, context=context, on_open=(lambda: self._feed(turn)) if turn else None)
@@ -2439,7 +2447,7 @@ class AssassinApp:
                 schemas = synthetic.call_schemas(offered, delivery)
                 # Recognize unavailable project tools for a refusal, without advertising them or widening an agent's tool set.
                 absent = {tool: reason for tool, reason in (("git", GIT_ABSENT), ("grep", GREP_ABSENT))
-                          if agent is None and tool not in schemas}
+                          if synthetic.is_user_chat(agent) and tool not in schemas}
                 if absent:
                     schemas.update({tool: shape for tool, shape in synthetic.call_schemas(synthetic.load_prompts()).items() if tool in absent})
                 kind, payload = synthetic.parse_reply(reply, schemas=schemas, has_media=has_media)
@@ -2467,6 +2475,10 @@ class AssassinApp:
             delegations = [call for call in payload if synthetic.is_delegation(call)]
             for call in payload:
                 batch_step(results, payload, inputs, final=False)  # the calls answered so far, then those waiting
+                if uid is None and (any(call.get(key) == "@" for key in ("uid", "parent", "from", "to", "before"))
+                                    or call["tool"] == "add" and not call.get("parent")):
+                    refusal, refused = denied(call["tool"], "this chat has no anchored item; give explicit item UIDs"), call
+                    break
                 if synthetic.is_run(call) or synthetic.is_delegation(call):
                     continue
                 if halted():
@@ -2620,7 +2632,7 @@ class AssassinApp:
                 except ApiError as err:
                     refusal, refused = denied(f"{call['tool']} {named(call)}", err), call
                     break
-                if renamed == uid:
+                if renamed is not None and renamed == uid:
                     uid = call["new_uid"]
                 if not synthetic.is_query(call):
                     shown.append(results[-1])
@@ -2862,10 +2874,10 @@ class AssassinApp:
 
     def _settle_setup(self, call, turn, current, agent, sole, made):
         """Settle the setup call of a turn running on `current` (connector, model, effort) -- the sole call of its answer, the first of its message,
-        naming another model of the listing and never an off-context `agent`'s -- through the behaviour of the turn's chat: applied at once, or asked
+        naming another model of the listing in a user chat -- through the behaviour of the turn's chat: applied at once, or asked
         by holding the turn until `release` answers it, a denied one kept against asking it again in the conversation.
         -> (the line the model reads, the line the log shows, the (connector, model, effort) the turn goes on on or None); a refusal is an `ApiError`."""
-        if agent is not None:
+        if not synthetic.is_user_chat(agent):
             raise ApiError(403, recommend.OFF_CONTEXT_REFUSED)
         if not sole:
             raise ApiError(400, recommend.SOLE_REFUSED)
@@ -2914,8 +2926,8 @@ class AssassinApp:
         """Settle the permission `mode` that alone refuses the `call` of `turn`: the call held, the external text the session took scanned first,
         then the recommendation to switch `mode` on applied at once or asked through the chat's behaviour -- a denied one kept against asking it
         again in the conversation. Granted, the mode joins the turn's `modes` and the chat's setup, an applied one leaving its line in `shown`.
-        -> True for the call to be applied, the scan's refusal, or None for the call's own refusal: no turn to hold, an off-context agent, a denial."""
-        chat = chat or (self.chats.get(turn.id.rpartition(":")[0]) if turn is not None and agent is None else None)  # a `chat` given is the one asked and granted
+        -> True for the call to be applied, the scan's refusal, or None for the call's own refusal: no turn to hold, a named agent, a denial."""
+        chat = chat or (self.chats.get(turn.id.rpartition(":")[0]) if turn is not None and synthetic.is_user_chat(agent) else None)
         rec = recommend.permission_recommendation(mode, reason or f"the {call['tool']} call of this turn needs it")
         if chat is None or recommend.is_denied(chat.denied, rec):
             wirelog.record("decision", "orchestrator", "orchestrator", {"permission": mode, "granted": False, "denied before": chat is not None})

@@ -96,15 +96,20 @@ An off-context session is addressed the same way (`"session": "commit/7"`).
 
 ## Off-context sessions
 
-Every run of a non-verdict agent of the prompt library is a session `<agent>/<s>`, whoever started
-it: an agent call by `name`, a message the orchestrator matched to an agent, `⎇ Commit with AI`.
-Its seed context is the agent's prompt alone; its log, turns and wire log are its own. It records
-the session it was started from (`from`), whose permissions cover it and where its recommendations
+Every run of a non-verdict agent of the prompt library is a session `<agent>/<s>`. Its seed context
+is the agent's prompt alone; its log, turns and wire log are its own. A run started from another
+session records that session (`from`), whose permissions cover it and where its recommendations
 are asked.
 
+- **Started independently.** The main panel's `＋` opens a local draft. Its first message starts
+  `chat/<s>` with origin `user`, using the draft's setup and the next project-wide off-context
+  number. It has no item, anchor or source session (`from: null`), and leaves no link in any chat.
+  The chat has the project's offered tools, skills and callable agents under its own permissions.
+  No item view enters the starting prompt. Calls can read or delegate to an item by explicit UID;
+  `@` has no referent, and adding an item requires an explicit parent.
 - **Started by a call.** The calling session's log holds the agent step as a link, as for a
   delegated session, and the call is answered with the report.
-- **Started by a matched message or by the page.** The message becomes the first message of the
+- **Started by a matched message or `⎇ Commit with AI`.** The message becomes the first message of the
   off-context session; the session it was typed in keeps one link line naming the agent and the
   session's address, outside its exchange — no turn of it runs and nothing of the run enters its
   connector session.
@@ -125,7 +130,9 @@ command naming a session by `session`, its address, or by `uid`, the item whose 
   `origin`, `state`) until a page asks for it whole with `GET /api/synthetic/chat/<address>`. Every
   change after the snapshot reaches the page as a `chat` event of its subscription, never by a poll.
 - `send` starts a turn: `uid` addresses the item's live session, `session` any session by its
-  address; `fresh` begins a new session of the item first; while a turn of the session runs the
+  address; `fresh` begins a new session of the item first. `independent: true` starts a new
+  off-context chat with a nonblank message and no `uid`, `session` or `name`. Further sends use
+  the returned `session` address. While a turn of the session runs the
   message is queued. → `{session, turn: "<session>:<n>"}`. `stop` stops a turn by its `turn`.
 - `setup`, `cuts`, `remove`, `reset`, `erase`, `withdraw` and `prune` change the session named;
   `begin` files the item's live session behind a new empty one and `resume` — the address of a

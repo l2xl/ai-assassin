@@ -1,0 +1,7 @@
+---
+parents: [OPEN-AI-API-QUERY]
+order: 10
+test: ~
+---
+Queried model output budget
+uses the connection's positive whole `max_tokens` override, otherwise the selected model's positive whole `max_output_tokens` from the listing, and 32,000 when neither is valid.

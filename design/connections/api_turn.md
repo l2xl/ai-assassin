@@ -9,8 +9,11 @@ A turn is one streamed `POST <base_url>/chat/completions` request per round of t
   screenshot — that message's content is the text part followed by one content part each, of the
   part's kind as the media design names it (`image_url`, `file`, `input_audio`), its data a `data:`
   URL or the base64 bytes; a part the model's declared `media` does not take never reaches the request.
-- **Effort.** The chosen effort goes as `reasoning_effort` only when the model lists it, so a model
-  without efforts is never sent one.
+- **Effort.** The chosen effort goes as `reasoning_effort` when the model lists it, including the
+  literal string `"none"`. If the chosen effort has a token budget, the request also sends
+  `reasoning_budget_tokens`.
+- **Output budget.** The request sends the resolved output limit as `max_tokens`. A completion cut
+  at that limit fails the turn.
 - **Library.** With `text` delivery, the default prompt heads a context-bound chat's seed context.
   It lists skills on request and includes the offered tool definitions. A `skill` call returns
   the skill's text as the next prompt. Off-context chats use their named prompt's selection

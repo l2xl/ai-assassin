@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI]
+order: 200
+test: ~
+---
+Page width
+contains the outline, main and bottom panels in both side-by-side and stacked layouts, even when a panel holds content wider than the viewport.

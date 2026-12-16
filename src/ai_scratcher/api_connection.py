@@ -39,8 +39,7 @@ LISTING_TIMEOUT = 8  # a gateway under load answers its listing in 1.5 to 3 s id
 RUNNING_STATES = ("loaded", "loading", "sleeping")
 # The owner a llama.cpp server names for its models in its listing.
 LOCAL_OWNER = "llamacpp"
-# The efforts, with their budgets in tokens, a queried model of a llama.cpp server is offered -- its listing reports neither -- until the
-# connection declares a `reasoning_budgets` table of its own, which replaces them.
+# The efforts and token budgets of a queried llama.cpp model when neither the model nor the connection declares its efforts.
 DEFAULT_BUDGETS = {"low": 1024, "medium": 2048, "high": 4096}
 # The refusals of a llama.cpp router for a model whose load fell over or that is not loaded: the request goes again after a load request.
 LOAD_REFUSED_RE = re.compile(r"failed to load|not loaded|not running", re.IGNORECASE)
@@ -500,8 +499,18 @@ def strengths_line(value):
 
 
 def valid_budget(budget):
-    """Whether a budget of a `reasoning_budgets` table is a positive whole number of tokens."""
+    """Whether a token budget is a positive integer, excluding booleans."""
     return type(budget) is int and budget > 0
+
+
+def advertised_efforts(declaration):
+    """The listed choices in order, () when effort is ignored, or None without a usable declaration."""
+    if not isinstance(declaration, dict):
+        return None
+    if declaration.get("mode") == "ignored":
+        return ()
+    values = declaration.get("values")
+    return tuple(value for value in values if isinstance(value, str) and value.strip()) if isinstance(values, list) else None
 
 
 class api_connection:
@@ -561,32 +570,33 @@ class api_connection:
         return config, models
 
     def queried(self, config):
-        """{model id: spec} of the server's `GET <base_url>/models`, each with the load state it reports and the efforts, with their budgets,
-        `queried_budgets` offers it, derived from the settings at every call; a listing that fails offers the last one read, else no model."""
-        states, local = self.listed(config)
-        budgets = self.queried_budgets(config, local)
-        return {model: {"name": model, "efforts": tuple(budgets), "budgets": dict(budgets), "key": None, "state": state} for model, state in states.items()}
-
-    @staticmethod
-    def queried_budgets(config, local):
-        """{effort: tokens} a queried model is offered, in order: the table the connection declares, else `DEFAULT_BUDGETS` for the models of
-        a llama.cpp server (`local`), else none; an entry that is no positive whole number is left out."""
+        """{model id: spec} from the cached listing, with efforts and budgets resolved against the current settings."""
+        listed, local = self.listed(config)
         table = config.get("reasoning_budgets")
-        if not isinstance(table, dict):
-            table = DEFAULT_BUDGETS if local else {}
-        return {effort: budget for effort, budget in table.items() if isinstance(effort, str) and valid_budget(budget)}
+        if isinstance(table, dict):
+            configured = {effort: budget for effort, budget in table.items() if isinstance(effort, str) and valid_budget(budget)}
+            fallback = configured
+        else:
+            configured = {}
+            fallback = DEFAULT_BUDGETS if local else configured
+        models = {}
+        for model, spec in listed.items():
+            efforts = spec["efforts"]
+            budgets = fallback if efforts is None else configured
+            models[model] = {**spec, "name": model, "key": None, "efforts": tuple(budgets) if efforts is None else efforts,
+                             "budgets": dict(budgets)}
+        return models
 
     def listed(self, config):
-        """({model id: load state or None}, whether the server is a llama.cpp one -- it reports a load state or names `llamacpp` the owner of a
-        model) of the server's `GET <base_url>/models`; kept `LISTING_TTL` seconds. A listing that fails keeps offering the last one
-        read for the same base URL, key and CA, unkept so that the next call asks again; with none it is an empty one, kept like any."""
+        """({model id: state, advertised efforts and output limit}, whether the server is llama.cpp) from `GET <base_url>/models`.
+        A failed refresh keeps the prior listing for the same base URL, key and CA without extending its lifetime."""
         key = self.api_key(config)
         stamp = (self.base_url(config), key, json.dumps(config.get("ca")))
         with self._lock:
             kept, at, listing = self._listing
             if kept == stamp and time.monotonic() - at < LISTING_TTL:
                 return listing
-        states, local = {}, False
+        models, local = {}, False
         if stamp[0]:
             request = urllib.request.Request(stamp[0] + "/models", headers={"Accept": "application/json", **self.auth(key)})
             try:
@@ -596,21 +606,23 @@ class api_connection:
                     if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]:
                         status = entry.get("status")
                         state = status.get("value") if isinstance(status, dict) and isinstance(status.get("value"), str) else None
-                        states[entry["id"]] = state
+                        limit = entry.get("max_output_tokens")
+                        models[entry["id"]] = {"state": state, "efforts": advertised_efforts(entry.get("reasoning_effort")),
+                                               "max_output_tokens": limit if valid_budget(limit) else None}
                         local = local or state is not None or entry.get("owned_by") == LOCAL_OWNER
             except (OSError, ValueError, connection_error):
                 if kept == stamp and listing[0]:
                     return listing
-                states, local = {}, False
+                models, local = {}, False
         with self._lock:
-            self._listing = (stamp, time.monotonic(), (states, local))
-        return states, local
+            self._listing = (stamp, time.monotonic(), (models, local))
+        return models, local
 
     def loaded_model(self):
         """The first model the server's listing, read anew, reports `loaded`; None while it reports none or tells no load states."""
         self.forget_listing()
-        states, _ = self.listed(self.read_config())
-        return next((model for model, state in states.items() if state == "loaded"), None)
+        models, _ = self.listed(self.read_config())
+        return next((model for model, spec in models.items() if spec["state"] == "loaded"), None)
 
     def forget_listing(self):
         with self._lock:
@@ -954,8 +966,9 @@ class api_connection:
         the answer is in. A stop -- `stopped`, or `interrupt` of the dispatching thread -- fails the dispatch at once as a connection
         error, before the request is sent if it comes that early."""
         config, models = self.setup()
+        spec = models.get(model) or {}
         label, ident, started = self.label_of(config), threading.get_ident(), time.monotonic()
-        key = self.model_key(config, models.get(model))
+        key = self.model_key(config, spec)
         on_step = on_step or (lambda step: None)
         halted = lambda: stopped() or ident in self.halted
         self.halted.discard(ident)
@@ -966,7 +979,7 @@ class api_connection:
                 env = config.get("api_key_env")
                 raise connection_error(f"{label} has no API key: set `connections.{self.name}.api_key` in the server settings"
                                        + (f" or the environment variable {env}" if isinstance(env, str) and env else ""))
-            media = (models.get(model) or {}).get("media") or declared_media(config.get("media"))
+            media = spec.get("media") or declared_media(config.get("media"))
             if bad := media_problem(media):
                 raise connection_error(f"{label} declares {bad} for {model}, which no request carries: a settings problem -- mend the `media` of `connections.{self.name}`")
             if halted():
@@ -974,11 +987,13 @@ class api_connection:
             history = self.read_session(session) if session else []
             asked = {"role": "user", "content": openai_content(text, images)}
             limit = config.get("max_tokens")
+            if not valid_budget(limit):
+                limit = spec.get("max_output_tokens") or MAX_TOKENS
             body = {"model": model, "messages": [{"role": "system", "content": context}, *history, asked], "stream": True,
-                    "stream_options": {"include_usage": True}, "max_tokens": limit if isinstance(limit, int) and limit > 0 else MAX_TOKENS}
-            if effort and effort in (models.get(model) or {}).get("efforts", ()):
+                    "stream_options": {"include_usage": True}, "max_tokens": limit}
+            if effort and effort in spec.get("efforts", ()):
                 body["reasoning_effort"] = effort
-                budget = self.reasoning_budget(config, effort, models.get(model))
+                budget = self.reasoning_budget(config, effort, spec)
                 if budget:
                     body["reasoning_budget_tokens"] = budget
             if any(spec["state"] for spec in models.values()):

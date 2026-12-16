@@ -480,6 +480,24 @@ def test_an_off_context_agent_uses_its_native_prompt_and_restricts_cli_tools_on_
         assert json.loads(argv[argv.index("--json-schema") + 1]) == synthetic.agent_schema(agent, library, text=False)
 
 
+def test_independent_chat_has_the_native_user_tools_and_skill_plugin_without_an_item(tmp_path):
+    library = synthetic.read_library()
+    connector = _stub(tmp_path)
+    answer, _ = synthetic.query({"claude": connector}, {}, None, "Help.", "claude", "haiku", None,
+                                agent=library["chat"], library=library)
+    echoed = json.loads(answer)
+    argv, prompt = echoed["argv"], echoed["seed"]
+    assert library["chat"].text in prompt and library["call_tool_structured"].text in prompt
+    assert library["call_tool_text"].text not in prompt and library["test_setup"].text not in prompt
+    assert library["commit"].text not in prompt and "\n# Tree features\n" not in prompt
+    assert "--plugin-dir" in argv and "Skill" in argv[argv.index("--tools") + 1].split(",")
+    schema = json.loads(argv[argv.index("--json-schema") + 1])
+    shapes = {s["properties"]["tool"]["const"]: s["properties"] for s in schema["properties"]["calls"]["items"]["anyOf"]}
+    assert set(shapes) == set(synthetic.call_schemas(library, "native"))
+    assert f"{synthetic.PLUGIN_NAME}:test_setup" in shapes["skill"]["name"]["enum"]
+    assert set(shapes["agent"]["name"]["enum"]) == {"commit", "test"}
+
+
 @pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "agent")
 def test_off_context_skill_choices_match_validation_without_a_plugin(tmp_path):
     library = synthetic.read_library()

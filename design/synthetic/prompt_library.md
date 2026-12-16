@@ -13,7 +13,9 @@ Each prompt’s front matter gives its `description` and `kind`.
   and returns their results in the next prompt.
 - An **agent** prompt guides one conversation for one purpose. An **off-context agent** such
   as `commit` or `test` runs an ordinary chat from that prompt and a request, without a DAG
-  seed. Only the harness invokes **orchestrator agents** such as `match` and `scan` and uses
+  seed. The `chat` prompt is `user_only: true`: independent chats use their own selected model,
+  and the prompt is unavailable for routing, matching or delegation.
+  Only the harness invokes **orchestrator agents** such as `match` and `scan` and uses
   their results to guide a chat. These private exchanges stay out of chat history.
 
 ## Prompt delivery
@@ -24,7 +26,11 @@ request, then every offered tool definition. `{"tool": "skill", "name": "test_se
 the requested skill as the next prompt. For `native` delivery the seed contains the applicable
 default skills and the connector supplies tool definitions and on-request skills.
 
-An off-context agent lists every skill it needs, even those marked `default: true`.
+An independent user chat receives the same offer as an item chat, without the item seed.
+Its `chat` instructions precede the default prompt for the connection. Callable agents are
+listed by name and description; their instructions stay in their own sessions.
+
+A named subagent lists every skill it needs, even those marked `default: true`.
 Available default tools such as read-only grep reach both context-bound and off-context
 chats even when unlisted. Orchestrator agents receive no tools or skills.
 

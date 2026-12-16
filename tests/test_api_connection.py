@@ -272,7 +272,7 @@ def test_the_budget_the_table_gives_the_chosen_effort_goes_as_reasoning_budget_t
 
 
 @pytest.mark.syngate("OPEN-AI-API-BUDGET-QUERY")
-def test_a_queried_model_of_a_llama_cpp_server_is_offered_low_medium_and_high_with_their_default_budgets_and_one_of_any_other_server_only_the_efforts_the_table_names(connection):
+def test_queried_models_offer_advertised_efforts_in_order_and_use_fallbacks_only_without_a_declaration(connection, syngate_tree):
     fake, connector, entry = connection
     router = [{"id": "Qwen-A", "object": "model", "owned_by": "llamacpp", "status": {"value": "loaded"}},
               {"id": "Qwen-B", "object": "model", "status": {"value": "unloaded"}}]
@@ -326,6 +326,36 @@ def test_a_queried_model_of_a_llama_cpp_server_is_offered_low_medium_and_high_wi
     body = sent("gpt-5.5", "medium")
     assert "reasoning_effort" not in body and "reasoning_budget_tokens" not in body
 
+    plusvibe = [{"id": "native", "reasoning_effort": {"mode": "native", "values": ["high", "low", "medium", "xhigh"]}},
+                {"id": "binary", "reasoning_effort": {"mode": "binary", "values": ["none", "high"]}},
+                {"id": "ignored", "reasoning_effort": {"mode": "ignored", "values": ["high"]}},
+                {"id": "empty", "reasoning_effort": {"mode": "native", "values": []}}, {"id": "undeclared"}]
+    expected = {"native": ["high", "low", "medium", "xhigh"], "binary": ["none", "high"], "ignored": [], "empty": []}
+    serve(plusvibe)
+    assert offered() == {**expected, "undeclared": []}
+    syngate_dir, make_item = syngate_tree
+    make_item(syngate_dir, "ROOT", "Root.\n", parents=())
+    items, _ = syngatelib.load_tree(syngate_dir)
+    synthetic.query({"gpt": connector}, items, "ROOT", "Hi.", "gpt", "binary", "none")
+    body = fake.chats()[-1]["body"]
+    assert body["reasoning_effort"] == "none" and "reasoning_budget_tokens" not in body
+    body = sent("binary", None)
+    assert "reasoning_effort" not in body and "reasoning_budget_tokens" not in body
+    assert sent("native", "xhigh")["reasoning_effort"] == "xhigh"
+
+    entry["reasoning_budgets"] = {"high": 8192, "max": 16384}
+    assert offered() == {**expected, "undeclared": ["high", "max"]}
+    body = sent("native", "high")
+    assert body["reasoning_effort"] == "high" and body["reasoning_budget_tokens"] == 8192
+    for model, effort in (("ignored", "high"), ("empty", "high"), ("binary", "max")):
+        body = sent(model, effort)
+        assert "reasoning_effort" not in body and "reasoning_budget_tokens" not in body
+
+    serve([{**plusvibe[0], "owned_by": "llamacpp"}, plusvibe[2], plusvibe[-1]])
+    assert offered() == {"native": expected["native"], "ignored": [], "undeclared": default}
+    assert "reasoning_budget_tokens" not in sent("native", "high")
+    assert sent("undeclared", "high")["reasoning_budget_tokens"] == 4096
+
 
 @pytest.mark.syngate("OPEN-AI-API-QUERY")
 def test_the_query_setting_offers_the_servers_model_listing_with_its_load_states_and_a_routers_models_their_default_efforts(connection):
@@ -347,6 +377,43 @@ def test_the_query_setting_offers_the_servers_model_listing_with_its_load_states
     fake.listing = {"data": [{"id": "gpt-5.5", "object": "model", "owned_by": "openai"}]}
     plain = api_connection.api_connection("plain", config=lambda: {"base_url": fake.url, "models": "query"})
     assert plain.settings()["models"] == [{"id": "gpt-5.5", "name": "gpt-5.5", "efforts": [], "media": IMAGE_MEDIA}]
+
+
+@pytest.mark.syngate("OPEN-AI-API-QUERY-OUTPUT")
+def test_queried_output_budget_uses_the_connection_override_then_the_selected_models_limit_then_the_default(connection, monkeypatch):
+    fake, connector, entry = connection
+    entry["models"] = "query"
+    invalid = (None, 0, -1, True, 4096.0, "4096")
+    fake.listing = {"data": [{"id": "binary", "max_output_tokens": 4096, "reasoning_effort": {"mode": "binary", "values": ["none", "high"]}},
+                             {"id": "larger", "max_output_tokens": 8192}, {"id": "missing"},
+                             *({"id": f"invalid-{index}", "max_output_tokens": limit} for index, limit in enumerate(invalid))]}
+    monkeypatch.setattr(api_connection, "LISTING_TTL", float("inf"))
+
+    def sent(model, effort=None):
+        connector.dispatch("seed", "Hi.", model=model, effort=effort)
+        return fake.chats()[-1]["body"]
+
+    settings = connector.settings()
+    assert settings["default"]["model"] == "binary"
+    assert sent("binary")["max_tokens"] == 4096
+    assert sent("larger")["max_tokens"] == 8192
+    assert sent("missing")["max_tokens"] == 32000
+    for index, limit in enumerate(invalid):
+        entry["max_tokens"] = limit
+        assert sent("binary")["max_tokens"] == 4096
+        assert sent(f"invalid-{index}")["max_tokens"] == 32000
+    entry["max_tokens"] = 16384
+    assert sent("binary")["max_tokens"] == sent("missing")["max_tokens"] == 16384
+    del entry["max_tokens"]
+    assert sum(request["path"] == "/v1/models" for request in fake.requests) == 1
+
+    fake.listing = None
+    monkeypatch.setattr(api_connection, "LISTING_TTL", 0.0)
+    body = sent("binary", "none")
+    assert body["max_tokens"] == 4096 and body["reasoning_effort"] == "none"
+    fake.listing = {"data": [{"id": "binary", "max_output_tokens": 2048, "reasoning_effort": {"mode": "ignored", "values": ["none"]}}]}
+    body = sent("binary", "none")
+    assert body["max_tokens"] == 2048 and "reasoning_effort" not in body
 
 
 @pytest.mark.syngate("OPEN-AI-API-QUERY-KEPT")

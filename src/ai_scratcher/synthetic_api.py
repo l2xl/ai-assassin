@@ -154,8 +154,14 @@ def _send(context, message):
     answered with where it went."""
     if not isinstance(message.get("text"), str):
         raise ApiError(400, "'text' is the message")
-    _named(message)
-    data = {key: message[key] for key in ("session", "uid", "text", "interrupt", "retry", "statement", "fresh", "name", *_setup_keys()) if key in message}
+    if message.get("independent") is True:
+        if any(key in message for key in ("uid", "session", "name")) or any(message.get(key) for key in ("retry", "statement", "fresh", "interrupt")):
+            raise ApiError(400, "an independent chat starts with a new message and no source")
+        if not message["text"].strip():
+            raise ApiError(400, "the first message of an independent chat is empty")
+    else:
+        _named(message)
+    data = {key: message[key] for key in ("session", "uid", "text", "interrupt", "retry", "statement", "fresh", "name", "independent", *_setup_keys()) if key in message}
     media = _media(context, message)
     started = context.app.start_turn({**data, **({"media": media} if media else {}), "queue": True})
     chat = started.get("chat") or {}

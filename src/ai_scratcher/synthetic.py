@@ -55,6 +55,7 @@ class prompt(NamedTuple):
     feature: str | None = None
     rank: int | None = None
     prefill: str | None = None
+    user_only: bool = False
 
 
 def names_of(value):
@@ -80,7 +81,8 @@ def read_prompt(path):
                   meta.get("schema") if isinstance(meta.get("schema"), dict) else None, names_of(meta.get("examples")),
                   meta["delivery"] if meta.get("delivery") in DELIVERIES else None, requirements_of(meta.get("requires")),
                   str(meta["feature"]) if meta.get("feature") else None, rank_of(meta.get("rank")),
-                  meta.get("prefill") if meta.get("kind") == "agent" and meta.get("prefill") == "git-status" else None)
+                  meta.get("prefill") if meta.get("kind") == "agent" and meta.get("prefill") == "git-status" else None,
+                  meta.get("user_only") is True)
 
 
 def load_prompts(prompts_dir=None):
@@ -167,8 +169,8 @@ def library_calls(library):
 
 
 def load_agents(library=None):
-    """The agents by name: the prompts of `kind: agent` of the library -- the shipped one by default -- and no others."""
-    return {name: entry for name, entry in read_library(library).items() if entry.kind == "agent"}
+    """The agents available to the harness by name. A user-only prompt has no service route and cannot be matched or delegated."""
+    return {name: entry for name, entry in read_library(library).items() if entry.kind == "agent" and not entry.user_only}
 
 
 def is_verdict(agent):
@@ -176,12 +178,19 @@ def is_verdict(agent):
     return agent.schema is not None
 
 
+def is_user_chat(agent):
+    """An item chat or an independent user chat has the project's offer and manages its own setup."""
+    return agent is None or (agent.user_only and not is_verdict(agent))
+
+
 def agent_library(agent, library=None, delivery=None):
-    """An off-context agent gets its listed skills and tools in order, then any missing default tools.
+    """An independent chat uses the project offer. A named agent gets its lists and any missing default tools.
     A specified `delivery` filters out incompatible skills. Orchestrator agents get neither skills nor tools."""
     library = read_library(library)
     if is_verdict(agent):
         return {}
+    if agent.user_only:
+        return library
     listed = {**{name: library[name] for name in agent.skills if name in library and library[name].kind == "skill"
                  and (delivery is None or delivers(library[name], delivery))},
               **{name: library[name] for name in agent.tools if name in library and library[name].kind == "tool"}}
@@ -189,22 +198,28 @@ def agent_library(agent, library=None, delivery=None):
 
 
 def agent_prompt(agent, library=None, delivery="text"):
-    """The whole system prompt of an agent's turn on a connection of the library `delivery`: its own text, then the skills and tools
-    its lists name, a skill naming another delivery left out."""
-    return "\n".join([agent.text, *(entry.text for entry in agent_library(agent, library, delivery).values())])
+    """Compose instructions without a DAG seed. A user chat gets the normal library head, never other agents' bodies."""
+    offered = agent_library(agent, library, delivery)
+    if is_user_chat(agent):
+        compose = native_prompt if delivery == "native" else default_prompt
+        # Plain text connections have no function declarations naming the available agents.
+        names = [f"- `{name}`: {entry.description}" for name, entry in load_agents(offered).items() if not is_verdict(entry)]
+        listing = "\n# Callable agents\n" + "\n".join(names) if names and "agent" in library_calls(offered) else ""
+        return agent.text + "\n" + compose(offered) + listing
+    return "\n".join([agent.text, *(entry.text for entry in offered.values())])
 
 
 def agent_calls(agent, library=None):
-    """The calls an agent's answer may carry: those of the tools its `tools` list names, with their required fields."""
+    """The calls an agent's answer may carry, with their required fields."""
     return library_calls(agent_library(agent, library))
 
 
 def agent_schema(agent, library=None, text=True):
-    """A private agent supplies its own schema. An off-context agent uses its own library without a CLI skill plugin."""
+    """A private agent supplies its own schema. Only user chats receive the CLI skill plugin."""
     if is_verdict(agent):
         return agent.schema
     offered = agent_library(agent, library, "text" if text else "native")
-    return answer_schema(offered, text, plugin=False)
+    return answer_schema(offered, text, plugin=agent.user_only)
 
 
 # The shipped library and what derives from it, each re-read from the prompt files whenever it is read: an edit of a prompt reaches the
@@ -307,7 +322,7 @@ def function_tools(library):
     as the parameters, each with the text of the call's `describe` map, and its required ones listed. The `skill` function enumerates the
     skills on request and the `agent` function names the agents of the library it may run, so a model reads both where it calls them."""
     skills = [entry for entry in library.values() if entry.kind == "skill" and not entry.default]
-    agents = [entry for entry in library.values() if entry.kind == "agent" and not is_verdict(entry)]
+    agents = [entry for entry in load_agents(library).values() if not is_verdict(entry)]
     functions, named = [], set()  # the alternatives of one feature -- three grep tools -- share a call name: the first declares it
     for entry in (entry for entry in library.values() if entry.kind == "tool"):
         for name, spec in (entry.calls or {}).items():
@@ -337,7 +352,7 @@ def claude_skills(library):
 def claude_call_shapes(library, *, plugin=True):
     """Claude's answer variants, with the same call and parameter descriptions as the function declarations."""
     skills = claude_skills(library)
-    agents = [entry.name for entry in library.values() if entry.kind == "agent" and not is_verdict(entry)]
+    agents = [entry.name for entry in load_agents(library).values() if not is_verdict(entry)]
     shapes = []
     for declaration in function_tools(library):
         function = declaration["function"]

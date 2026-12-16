@@ -13,7 +13,8 @@ never depends on the behaviour, and the behaviour never looks at how it was made
   held, not refused, and the harness itself recommends switching that permission on. The model
   takes no part: it sees its call applied or refused.
 
-**Off-context agents** such as `commit` and `test` cannot change their setup. Their prompts
+**Independent user chats** handle model and permission recommendations in their own session.
+**Named agents** such as `commit` and `test` cannot change their setup. Their prompts
 list the tools and skills they need. The harness checks permissions in the source chat and
 uses the requested connection and model or the first resolvable chat model on the agent's route.
 

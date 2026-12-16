@@ -65,6 +65,8 @@ code, .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monos
 #save-state.unsaved { color: var(--yellow-text); }
 #save-state.failed { color: var(--red); cursor: pointer; }
 .conflict { display: flex; gap: 0.6rem; align-items: center; padding: 0.35rem 1rem; font-size: 0.85rem; color: var(--yellow-text); background: color-mix(in oklab, var(--yellow) 12%, transparent); border-bottom: 1px solid var(--line); }
+.conflict-message { min-width: 0; overflow-wrap: anywhere; }
+.conflict button { flex: none; }
 .spacer { flex: 1; }
 
 main { flex: 1; display: flex; min-height: 0; }
@@ -97,14 +99,13 @@ body.tree-folded #tree-pane { display: none; }
 .tab .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab .run-mark { flex: none; }
 .tab[aria-selected=true] { background: var(--panel); border-color: var(--line); color: var(--text); }
-#help { flex: none; margin-bottom: 0.25rem; }
+.tabstrip > button { flex: none; margin-bottom: 0.25rem; padding: 0.05em 0.6em; }
 /* The hide marks stand over the splitters they fold: the outline's at the top of its splitter, the bottom panel's near the right end of its own,
    each centred on the line, above the panes beside it. */
 .edge { position: relative; flex: none; display: flex; }
 .edge-mark { position: absolute; z-index: 4; }
 #tree-edge > .edge-mark { top: 0.45rem; left: 50%; transform: translateX(-50%); }
 body.tree-folded #tree-edge { display: none; }
-#help { padding: 0.05em 0.6em; }
 
 .chip { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.72rem; padding: 0.12em 0.55em 0.12em 0.4em; border-radius: 3px; white-space: nowrap; border: 1px solid transparent; cursor: pointer; background: none; }
 .chip .ball { display: inline-block; width: 0.62em; height: 0.62em; border-radius: 50%; margin-right: 0.35em; }
@@ -131,10 +132,10 @@ body.tree-folded #tree-edge { display: none; }
 .row[data-drop=after]::after { bottom: -1px; }
 @keyframes flash { from { background: var(--accent); } }
 .row.flash { animation: flash 0.7s ease-out; }
-.cell-node { display: inline-flex; align-items: center; gap: 0.3rem; flex: none; }
+.cell-node { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; }
 .cell-title { flex: 1; min-width: 6rem; display: flex; }
 .twist { width: 1.4em; padding: 0.3em 0; margin: -0.3em 0; text-align: center; color: var(--dim); flex: none; font-size: 0.75rem; }
-.handle { display: inline-flex; align-items: center; gap: 0.35rem; }
+.handle { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; }
 .handle[draggable=true] { cursor: grab; }
 /* The composite status icon: a circle filled by the test status, the review eyes shifted to its right edge; a violated stamp lays the ❗ glyph, as tall as the circle, over the eyes outside of it.
    It is the button of the status popup, so with the test feature off it stays as an outline. */
@@ -145,7 +146,7 @@ body.tree-folded #tree-edge { display: none; }
 .status .eyes { position: relative; left: 0.3em; font-size: 1em; line-height: 1; }
 .status .seal { position: absolute; left: calc(100% - 0.4em); top: 50%; transform: translateY(-50%); font-size: var(--size); line-height: 1; filter: drop-shadow(0 0 1px var(--panel)); }
 .status.review_violated { margin-right: 0.9em; }
-.node-uid { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.82rem; }
+.node-uid { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.82rem; overflow: hidden; text-overflow: ellipsis; }
 /* The first line of the body, cut with an ellipsis exactly where the row runs out of room for it. */
 .title { flex: 1; min-width: 0; font-size: 0.82rem; color: var(--dim); padding: 0.05em 0.35em; overflow: hidden; text-overflow: ellipsis; }
 .dupmark { color: var(--dim); font-size: 0.72rem; font-style: italic; }
@@ -177,9 +178,10 @@ body.tree-folded #tree-edge { display: none; }
 .block:hover, .block:focus-within { border-color: var(--line); }
 .block-foot { visibility: hidden; }
 .block:hover .block-foot, .block:focus-within .block-foot, .block.chatting .block-foot, .block.editing .block-foot, .block.selected .block-foot { visibility: visible; }
-.block-frame > legend { margin-left: calc(0.5rem - var(--block-pad)); padding: 0 0.4rem; font: 600 0.72rem/1.3 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.03em; color: var(--dim); white-space: nowrap; transition: color 0.15s; }
-.block .tag { display: inline-flex; align-items: center; gap: 0.45em; }
+.block-frame > legend { max-width: 100%; margin-left: calc(0.5rem - var(--block-pad)); padding: 0 0.4rem; font: 600 0.72rem/1.3 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.03em; color: var(--dim); white-space: nowrap; transition: color 0.15s; }
+.block .tag { display: inline-flex; align-items: center; gap: 0.45em; max-width: 100%; }
 .block .tag .status { font-size: 0.9rem; }
+.block .tag > span { overflow: hidden; text-overflow: ellipsis; }
 .block.in-sel legend { color: var(--sel-text); }
 .block.selected { background: var(--sel-fill); }
 .block.editing { background: color-mix(in oklab, var(--sel) 7%, transparent); box-shadow: 0 0 0 3px var(--sel-fill); }
@@ -369,7 +371,8 @@ textarea.block-text:focus { outline: none; }
 /* In flow, pulled down by the bottom padding plus half a pill: the last pill line straddles the bottom border, earlier lines wrap inside. */
 .block-foot { position: relative; display: flex; justify-content: space-between; align-items: flex-end; gap: 0.6rem; margin: 0.4rem 0 -1.4rem; }
 .block-foot:hover { z-index: 20; }
-.block-ai { display: flex; flex-wrap: wrap-reverse; gap: 0.3rem 0.4rem; }
+.block-ai { display: flex; flex-wrap: wrap-reverse; gap: 0.3rem 0.4rem; min-width: 0; }
+.block-ai .pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .block-ai .pill:not(.chat-mode, .chat-advanced) { --tint: transparent; color: var(--dim); }
 .pill.chat-mode, .pill.chat-advanced { color: var(--dim); --tint: transparent; }
 .pill.chat-mode.on, .pill.chat-advanced.on { color: var(--accent); --tint: var(--accent-soft); border-color: currentColor; }
@@ -552,8 +555,8 @@ body.bottom-folded #bottom-body { display: none; }
   .block-ai .pill { padding-block: 0.45rem; }
   .block-foot { margin-bottom: -1.9rem; }
   :root { --mark: 2rem; }
-  .tools button, #help { min-height: 2.5rem; }
-  .tools button:only-child, #help { min-width: 2.5rem; }
+  .tools button, .tabstrip > button { min-height: 2.5rem; }
+  .tools button:only-child, .tabstrip > button { min-width: 2.5rem; }
   .msg-tools { opacity: 1; pointer-events: auto; }
   .msg-tools button { min-width: 0; min-height: 0; }
   .chat-msg:has(> .msg-tools.right) { min-height: calc(var(--mark) + 1.55em + 1rem); }
@@ -606,7 +609,9 @@ body.bottom-folded #bottom-body { display: none; }
     <button id="tree-collapse" class="round-mark edge-mark" title="hide the outline" aria-label="hide the outline" aria-controls="tree-pane" aria-expanded="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="fill" d="M10.75 3.5v9L5.25 8z"/></svg></button>
   </div>
   <section id="main-panel" aria-label="main panel">
-    <div class="tabstrip"><div class="tablist" role="tablist" aria-label="main tabs"><button id="tab-doc" class="tab" role="tab" aria-selected="true" aria-controls="doc-pane"><span class="tab-label">document</span></button></div><span class="spacer"></span><button id="help" title="keys (?)">?</button></div>
+    <div class="tabstrip"><div class="tablist" role="tablist" aria-label="main tabs"><button id="tab-doc" class="tab" role="tab" aria-selected="true" aria-controls="doc-pane"><span class="tab-label">document</span></button></div><span class="spacer"></span>
+      <button type="button" id="new-agent" title="New off-context agent" aria-label="New off-context agent">＋</button><button id="help" title="keys (?)">?</button>
+    </div>
     <div id="conflicts"></div>
     <div id="doc-pane" role="tabpanel" tabindex="-1" aria-labelledby="tab-doc"><div id="doc" aria-label="Item document"></div></div>
   </section>
@@ -937,7 +942,7 @@ function renderSaveState() {
   el.title = lead?.error || "";
   el.textContent = lead ? saveText(lead) : state.savedAt ? "✓ saved " + state.savedAt.toLocaleTimeString() : "";
   setHtml($("conflicts"), all.filter((d) => "conflict" in d).map((d) =>
-    `<div class="conflict">⚠ <span class="mono">${esc(d.uid)}</span> ${esc(d.field)} changed on disk while you were editing it`
+    `<div class="conflict"><span class="conflict-message">⚠ <span class="mono">${esc(d.uid)}</span> ${esc(d.field)} changed on disk while you were editing it</span>`
     + `<button data-keep="${esc(d.key)}">keep mine</button><button data-take="${esc(d.key)}">take theirs</button></div>`).join(""));
   $("doc").querySelectorAll(".save-mark").forEach(decorateSaveMark);
 }
@@ -1082,11 +1087,13 @@ function sessionMarkHtml(address) {
   return `<span class="state-mark ${name}" title="${esc(stateTitle(name, chat))}">${STATE_MARKS[name][0]}</span>`;
 }
 function decorateChatMark(el, row) {
-  const mark = el.querySelector(".chat-state"), name = row && !row.adding && chatState(row.uid);
+  const mark = el.querySelector(".chat-state");
   if (!mark) return;
+  const [name, chat] = row && !row.adding ? itemState(row.uid) : [null, null];
   mark.className = "chat-state" + (name ? " " + name : "");
   mark.hidden = !name;
-  mark.title = name ? stateTitle(name, itemState(row.uid)[1]) : "";
+  mark.title = name ? stateTitle(name, chat) : "";
+  mark.dataset.session = chat?.address ?? "";
   setHtml(mark, name ? STATE_MARKS[name][0] : "");
 }
 function renderChatMarks() { $("tree").querySelectorAll(".row").forEach((el, i) => decorateChatMark(el, state.rows[i])); }
@@ -1388,7 +1395,7 @@ function blockHtml(row) {
   const uid = esc(row.uid);
   // Focus the article, not the fieldset: Firefox otherwise tabs from the legend button back to its own group.
   return `<article class="block" tabindex="-1" aria-label="${uid}" data-uid="${uid}" data-path="${esc(row.path)}"><fieldset class="block-frame chat-host">`
-    + `<legend><span class="tag"><button type="button" class="status"></button><span>${uid}</span></span></legend>`
+    + `<legend><span class="tag"><button type="button" class="status"></button><span title="${uid}">${uid}</span></span></legend>`
     + `<div class="block-body"></div><div class="block-files"></div><div class="block-chat"></div>`
     + `<div class="block-foot"><div class="block-ai"></div></div></fieldset></article>`;
 }
@@ -1526,7 +1533,7 @@ function chatOf(uid) {
 }
 // A session by its address, whole, as a chat tab shows it: null while the server holds none or a filed one is still being read.
 function sessionChat(address) {
-  const kept = wholeOf(address);
+  const kept = wholeOf(address) || chatTab(address)?.draft;
   if (!kept) return null;
   const chat = { log: [], session: null, turn: null, ...chatSetup(newChatConnector()), ...kept, ref: address };
   return state.model.connectors[chat.connector] ? chat : { ...chat, ...chatSetup(newChatConnector()), modes: chat.modes || [] };
@@ -2179,6 +2186,8 @@ function clearReply(row) {
 // session, or a session's address. -> the command's result, nothing where it was refused.
 async function updateChat(ref, patch) {
   const byUid = !ref.includes("/"), local = byUid ? chatOf(ref) : sessionChat(ref), { message, erase, reset, begin, resume, unqueue, prune, ...setup } = patch;
+  const draft = chatTab(ref)?.draft;
+  if (draft) { Object.assign(draft, setup); renderDoc(); return; }
   if (!local) return reloadChats().then(renderDoc);
   if (message) {
     const { index, remove, ...marks } = message;
@@ -2308,17 +2317,21 @@ async function sendChat(row, statement = null, retry = false, composed = null, h
   if (busy(chat) && how && typed) return queueChat(chat, input, text, how, key, parts);
   if (busy(chat) || (!typed && sendingTo(hostKey(row)))) { toast(`a turn of ${chat.uid ?? chat.address} is running — wait for it or stop it`, "info"); return; }
   if (!text) { toast("type a message first", "info"); return; }
+  const draft = chatTab(key)?.draft;
+  if (draft && sendingTo(key)) { toast("waiting for the new chat to start", "info"); return; }
   // a fresh view's first send files the live conversation: the view stays fresh until it is answered, a send meanwhile joining the new one
   const view = row.tab ? {} : state.views.get(row.path), fresh = Boolean(view.fresh) && !view.filing, entry = typed && input ? { ref: hostKey(row), text } : null;
   Object.assign(view, { byEdit: false, ...(fresh ? { filing: true } : {}) });
   persistViews();
-  const { uid, connector, model, effort, modes } = chat, to = row.tab ? { session: row.session } : { uid };
-  const links = !retry && statement === null ? new Set(linksOf(chat)) : null;  // a matched message leaves a link line in its place
+  const { uid, connector, model, effort, modes } = chat;
+  const to = draft ? { independent: true, recommendations: chat.recommendations } : row.tab ? { session: row.session } : { uid };
+  const links = uid && !retry && statement === null ? new Set(linksOf(chat)) : null;  // a matched message leaves a link line in its place
   const sent = entry ? parts : [];
   if (entry) { input.value = ""; takeParts(key, sent); sending.push(entry); renderDoc(); }
   try {
     const media = sent.length ? await uploadParts(sent) : null;
     const started = await synthetic.command("send", { ...to, connector, model, effort, modes, text, statement: statement !== null, fresh, retry, ...(media ? { media } : {}) });
+    if (draft) bindDraft(key, started.session);
     if (fresh) view.fresh = false;
     if (started.turn) ownTurn(started.session, started.turn);
     if (links && started.turn) linkWatch.set(started.session, links);
@@ -2474,7 +2487,7 @@ function draftSetup(chat, connector, model = null) {
 
 function chatMenuHtml(chat, draft) {
   const connector = state.model.connectors[draft.connector], efforts = effortsOf(draft.connector, draft.model);
-  const mark = (on) => (on ? "● " : "○ "), off = busy(chat) ? "disabled" : "", inTab = chat.ref.includes("/");
+  const mark = (on) => (on ? "● " : "○ "), inTab = chat.ref.includes("/"), off = busy(chat) || (inTab && chat.number == null) ? "disabled" : "";
   return '<div class="menu-label">connector</div>'
     + Object.entries(state.model.connectors).map(([id, c]) => `<button role="menuitem" data-chat-connector="${esc(id)}">${mark(id === draft.connector)}${esc(c.label)}</button>`).join("")
     + '<div class="menu-label">model</div>'
@@ -2535,28 +2548,54 @@ function decorateBlock(el, row) {
 // The tabs open and the selected one are kept for the browser session; a session the server no longer holds leaves no tab at a reload.
 const CHAT_TABS_KEY = "assassin-chat-tabs";
 const chatTab = (address) => state.tabs.find((tab) => tab.address === address);
-function persistChatTabs() { sessionStorage.setItem(CHAT_TABS_KEY, JSON.stringify({ open: state.tabs.filter((tab) => !tab.gone).map((tab) => tab.address), selected: state.tab })); }
+function persistChatTabs() { sessionStorage.setItem(CHAT_TABS_KEY, JSON.stringify({ open: state.tabs.filter((tab) => !tab.gone && !tab.draft).map((tab) => tab.address), selected: state.tab })); }
+
+// A draft's local key names its host and reply line only. It never enters the server's session map or a command.
+let nextDraft = 0;
+function newAgentTab() {
+  openChatTab(`~draft/${++nextDraft}`, { draft: { uid: null, number: null, log: [], ...chatSetup(newChatConnector()) } });
+}
+
+function addressTab(tab, address) {
+  const handle = tab.wrap.querySelector(".tab"), close = tab.wrap.querySelector(".tab-close"), host = tab.pane.querySelector(".chat-host");
+  const caption = tab.draft ? "New chat" : address;
+  tab.address = handle.dataset.chatTab = close.dataset.chatClose = tab.pane.dataset.session = host.dataset.session = address;
+  host.dataset.path = tabHost(address).path;
+  handle.title = handle.querySelector(".tab-label").textContent = caption;
+  close.title = tab.draft ? "discard this draft" : "close this tab — the session stays";
+  close.setAttribute("aria-label", tab.draft ? close.title : `close the tab of ${address}`);
+}
+
+// Keep the same pane, including anything typed or attached while the first send was out, even if another tab is selected now.
+function bindDraft(key, address) {
+  const tab = chatTab(key);
+  if (!tab) return;  // closed while sending
+  tab.draft = null;
+  addressTab(tab, address);
+  if (state.attachments.has(key)) { state.attachments.set(address, state.attachments.get(key)); state.attachments.delete(key); }
+  if (state.tab === key) state.tab = address;
+  persistChatTabs();
+}
 
 // Open the session `address` in its chat tab, or select the tab it has; one tab per session.
-function openChatTab(address, { select = true } = {}) {
+function openChatTab(address, { select = true, draft = null } = {}) {
   if (!address) return null;
   let tab = chatTab(address);
   if (!tab) {
     const wrap = document.createElement("span"), pane = document.createElement("div"), key = `chat-tab-${state.tabs.length}-${Date.now()}`;
     wrap.className = "tab-wrap";
-    wrap.innerHTML = `<button type="button" class="tab" role="tab" id="${key}" aria-controls="${key}-pane" aria-selected="false" tabindex="-1" data-chat-tab="${esc(address)}" title="${esc(address)}">`
-      + `<span class="tab-mark"></span><span class="tab-label">${esc(address)}</span></button>`
-      + `<button type="button" class="tab-close" data-chat-close="${esc(address)}" title="close this tab — the session stays" aria-label="close the tab of ${esc(address)}">✕</button>`;
+    wrap.innerHTML = `<button type="button" class="tab" role="tab" id="${key}" aria-controls="${key}-pane" aria-selected="false" tabindex="-1">`
+      + '<span class="tab-mark"></span><span class="tab-label"></span></button><button type="button" class="tab-close">✕</button>';
     Object.assign(pane, { className: "chat-pane", id: `${key}-pane`, hidden: true });
     pane.setAttribute("role", "tabpanel");
     pane.setAttribute("aria-labelledby", key);
-    pane.dataset.session = address;
     pane.innerHTML = '<div class="chat-tab-head"></div>'
-      + `<fieldset class="block chat-host chat-tab-block chatting" tabindex="-1" data-session="${esc(address)}" data-path="${esc("tab:" + address)}">`
+      + '<fieldset class="block chat-host chat-tab-block chatting" tabindex="-1">'
       + '<div class="block-chat"></div><div class="block-foot"><div class="block-ai"></div></div></fieldset>';
+    tab = { wrap, pane, draft, gone: false };
+    addressTab(tab, address);
     $("main-panel").querySelector(".tablist").append(wrap);
     $("main-panel").append(pane);
-    tab = { address, wrap, pane, gone: false };
     state.tabs.push(tab);
   }
   if (select) selectMainTab(address); else { persistChatTabs(); renderChatTabs(); }
@@ -2589,7 +2628,8 @@ function closeChatTab(address) {
   const at = state.tabs.findIndex((tab) => tab.address === address);
   if (at < 0) return;
   const [tab] = state.tabs.splice(at, 1), input = tab.pane.querySelector(".chat-input");
-  if (input?.value.trim() && !tab.gone) state.replies.set(address, input.value);
+  if (tab.draft) state.attachments.delete(address);
+  else if (input?.value.trim() && !tab.gone) state.replies.set(address, input.value);
   tab.wrap.remove();
   tab.pane.remove();
   if (state.tab === address) selectMainTab(state.tabs[Math.min(at, state.tabs.length - 1)]?.address ?? null);
@@ -2600,7 +2640,7 @@ function closeChatTab(address) {
 // the server no longer holds keeps what it shows under the head `session removed` and sends nothing.
 function renderChatTabs() {
   for (const tab of state.tabs) {
-    const chat = state.chats.get(tab.address), handle = tab.wrap.querySelector(".tab"), host = tab.pane.querySelector(".chat-host");
+    const chat = tab.draft || state.chats.get(tab.address), handle = tab.wrap.querySelector(".tab"), host = tab.pane.querySelector(".chat-host");
     if (!chat) {
       if (tab.gone) continue;
       tab.gone = true;
@@ -2614,7 +2654,7 @@ function renderChatTabs() {
     if (tab.gone) { tab.gone = false; host.querySelector(".chat-input")?.removeAttribute("disabled"); persistChatTabs(); }
     setHtml(handle.querySelector(".tab-mark"), sessionState(chat, tab.address, state.tab === tab.address) ? sessionMarkHtml(tab.address) : "");
     const origin = String(chat.origin || "user"), began = origin === "user" ? "by user" : `by ${sessionLink(origin.split(":")[0], origin)}`;
-    setHtml(tab.pane.querySelector(".chat-tab-head"), `<span class="chat-tab-address">${esc(tab.address)}</span><span class="chat-tab-origin">${began}</span>`
+    setHtml(tab.pane.querySelector(".chat-tab-head"), tab.draft ? "New off-context chat" : `<span class="chat-tab-address">${esc(tab.address)}</span><span class="chat-tab-origin">${began}</span>`
       + (chat.uid ? `<span class="chat-tab-item">${uidLink(chat.uid)}</span>` : chat.from ? `<span class="chat-tab-from">from ${sessionLink(chat.from)}</span>` : ""));
     if (chat.uid) host.dataset.uid = chat.uid;
     if (state.tab !== tab.address) continue;
@@ -3849,16 +3889,21 @@ tree.addEventListener("click", (event) => {
   const el = event.target.closest(".row[data-path]");
   if (!el) return;
   const row = rowOf(el), act = event.target.closest("[data-act]"), icon = event.target.closest(".status");
+  const mark = event.target.closest(".chat-state");
   if (event.target.closest(".twist")) { if (row.kids) toggle(row.uid); return; }
   if (icon) { select(row.uid, row.path, { panel: false }); openStatusPopup(row, icon); }
-  else if (event.target.closest(".chat-state")) openChat(row);
-  else if (act && act.dataset.act === "menu") openRowMenu(row, act);
+  else if (mark) {
+    const address = mark.dataset.session;
+    if (!state.chats.has(address)) return;
+    if (address === state.live.get(row.uid)) openChat(row, true);
+    else openChatTab(address);
+  } else if (act && act.dataset.act === "menu") openRowMenu(row, act);
   else if (!act) select(row.uid, row.path, { panel: false });
 });
 // A single click selects the row and leaves the content pane alone: the double click activates the row's panel.
 tree.addEventListener("dblclick", (event) => {
   const el = event.target.closest(".row[data-path]");
-  if (!el || event.target.closest("[data-act], .twist")) return;
+  if (!el || event.target.closest("[data-act], .twist, .chat-state")) return;
   const row = rowOf(el);
   select(row.uid, row.path, { smooth: true });
 });
@@ -3999,6 +4044,7 @@ mainPanel.addEventListener("drop", (event) => {
   attachFiles(hostOf(box), files);
 });
 // The strip of the main panel: the document's tab, then the chat tabs, each with its close mark.
+$("new-agent").addEventListener("click", newAgentTab);
 mainPanel.querySelector(".tablist").addEventListener("click", (event) => {
   const close = event.target.closest("[data-chat-close]"), tab = event.target.closest("[data-chat-tab]");
   if (close) closeChatTab(close.dataset.chatClose);

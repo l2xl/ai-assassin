@@ -2,16 +2,19 @@
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
-"""ASSASSIN-UI-CHAT-TAB, ASSASSIN-UI-CHAT-COMPONENT, ASSASSIN-UI-CHAT-TAB-OFF-CONTEXT, ASSASSIN-UI-CHAT-TAB-OPEN, ASSASSIN-UI-CHAT-TAB-KEEP:
+"""ASSASSIN-UI-NEW-AGENT, ASSASSIN-UI-CHAT-TAB, ASSASSIN-UI-CHAT-COMPONENT, ASSASSIN-UI-CHAT-TAB-OFF-CONTEXT, ASSASSIN-UI-CHAT-TAB-OPEN, ASSASSIN-UI-CHAT-TAB-KEEP:
 the chat tabs of the main panel -- one session alone, the one chat component an item's block and a tab both mount, the off-context
 sessions shown in a tab only, the context-bound ones opened on demand and the tabs kept across a reload of the page."""
 
 import pytest
 
 import assassin_ui
+import synthetic
 from test_agents import Heard, _library_agent
+from test_api_connection import chunk, connection, fake  # noqa: F401 -- loopback API fixtures
 from test_assassin_ui import (EchoConnector, GatedConnector, LEAF_BLOCK, RunningAgentConnector, app, call, chrome, enter_reply,  # noqa: F401 -- fixtures
                               item_page, open_chat, reload, send, server)
+from test_function_tools import tool_chunk
 from test_matching import MatchingConnection, embed
 from conftest import ranked
 
@@ -38,6 +41,105 @@ def open_in_tab(page):
     """The `⧉ Open in tab` entry of the setup menu of the chat shown in the block of LEAF-001."""
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-setup').click()")
     page.eval("document.querySelector('#status-menu [data-chat-tab=\"open\"]').click()")
+
+
+@pytest.mark.syngate("ASSASSIN-UI-NEW-AGENT", "draft")
+def test_new_agent_opens_independent_drafts_numbered_on_first_send_without_an_item_or_dag_seed(server, chrome):
+    base, app = server
+    heard = Heard()
+    page = open_chat(server, chrome, echo=heard)
+    converse(page, "Existing conversation", 1)
+    before = call(base, app, "/api/chats")[1]
+    heard.heard.clear()
+    new = page.tab.locator("#main-panel .tabstrip > #new-agent")
+    assert new.count() == 1 and new.is_visible() and new.is_enabled()
+    assert page.eval("document.querySelector('#main-panel .tabstrip > #new-agent + #help:last-child')?.textContent") == "?"
+    visible = page.tab.locator("#main-panel .chat-pane:not([hidden])")
+    line = visible.locator(".chat-input")
+    for n, text in enumerate(("Earlier draft", "Send this first"), 1):
+        new.click()
+        assert len(set(page.eval(TABS))) == n and page.eval(f"{SELECTED}.dataset.chatTab === {TABS}.at(-1)")
+        assert visible.count() == 1 and line.input_value() == "" and line.evaluate("el => el === document.activeElement")
+        assert visible.locator(".chat-msg, .chat-tab-item, .chat-tab-from, .chat-tab-gone").count() == 0
+        line.fill(text)
+    visible.locator(".chat-setup").click()
+    page.tab.locator('#status-menu [data-chat-model="model-b"]').click()
+    page.tab.locator('#status-menu [data-chat-effort="low"]').click()
+    drafts = page.eval(TABS)
+    assert not heard.heard and app.off_count == 0
+    assert call(base, app, "/api/chats")[1]["chats"] == before["chats"]
+
+    visible.locator(".chat-send").click()
+    page.wait(f"{VISIBLE}.querySelector('.chat-msg.ai')")
+    first = page.eval(f"{VISIBLE}.dataset.session")
+    agent = heard.heard[0]["agent"]
+    assert agent and first == f"{agent}/1" and page.eval(TABS) == [drafts[0], first]
+    assert heard.heard[0]["text"].endswith("Send this first") and "session" not in heard.heard[0]
+    line.fill("Follow up")
+    line.press("Control+Enter")
+    page.wait(f"{VISIBLE}.querySelectorAll('.chat-msg.ai').length === 2")
+    assert heard.heard[1]["session"] == "session-h" and heard.heard[1]["text"].endswith("Follow up")
+    page.tab.locator('#main-panel [data-chat-tab]').first.click()
+    assert line.input_value() == "Earlier draft" and visible.locator(".chat-msg").count() == 0
+    line.press("Control+Enter")
+    page.wait(f"{VISIBLE}.querySelector('.chat-msg.ai')")
+    second = f"{agent}/2"
+    assert page.eval(TABS) == [second, first] and page.eval(f"{SELECTED}.dataset.chatTab") == second
+    assert len(heard.heard) == 3 and "session" not in heard.heard[2]
+    assert [request["model"] for request in heard.heard] == ["model-b", "model-b", "model-a"]
+    for request in heard.heard:
+        assert request["agent"] == agent
+        assert request["context"] == synthetic.agent_prompt(app.library[agent], app.library)
+        assert not any(seed in request["context"] + request["text"] for seed in ("Root branch", "It shall leaf.", "Existing conversation", "LEAF-001"))
+    after = call(base, app, "/api/chats")[1]
+    assert after["live"] == before["live"] and after["chats"]["LEAF-001/1"] == before["chats"]["LEAF-001/1"]
+    assert set(after["chats"]) == {"LEAF-001/1", first, second}
+    for address, messages in ((first, ["Send this first", "Follow up"]), (second, ["Earlier draft"])):
+        chat = after["chats"][address]
+        assert chat["origin"] == "user" and chat["uid"] is chat["from"] is chat.get("anchor") is None
+        assert app.chats[address].anchor is None
+        assert [m["text"] for m in chat["log"] if m["role"] == "user"] == messages
+        assert app.chats[address].turns == len(messages)
+    reload(page)
+    page.wait(f"{pane(second)}?.querySelector('.chat-msg.ai')")
+    assert page.eval(TABS) == [second, first] and page.eval(f"{SELECTED}.dataset.chatTab") == second
+
+
+@pytest.mark.syngate("ASSASSIN-UI-NEW-AGENT", "tools")
+def test_independent_chat_offers_and_runs_the_projects_tools_skills_and_agents_without_a_seed(server, chrome, connection):
+    _, app = server
+    gateway, api, _ = connection
+    api.builtin = True
+    (app.root / "sample.txt").write_text("File marker 712.")
+    _library_agent(app, "reader", "tools: [files]\n", "# Reader\nCheck the file.\n")
+    ranked(app, {"reader": {"connection": "gpt", "model": "gpt-5.5"}})
+    gateway.answers = [[tool_chunk(0, "c1", "read", '{"path":"sample.txt"}'),
+                        tool_chunk(1, "c2", "skill", '{"name":"test_setup"}'),
+                        tool_chunk(2, "c3", "query", '{"uid":"LEAF-001"}'),
+                        tool_chunk(3, "c4", "agent", '{"name":"reader","prompt":"Check sample.txt"}')],
+                       [chunk(content="Reader finished.")], [chunk(content="All checked.")]]
+    page = item_page(server, chrome, gpt=api)
+    page.tab.locator("#new-agent").click()
+    line = page.tab.locator(".chat-pane:not([hidden]) .chat-input")
+    line.fill("Check the sample.")
+    line.press("Control+Enter")
+    page.wait(f"{VISIBLE}.querySelector('.chat-msg.ai, .chat-msg.error')")
+
+    first = gateway.chats()[0]["body"]
+    tools = {tool["function"]["name"]: tool["function"]["parameters"]["properties"] for tool in first["tools"]}
+    assert {"agent", "skill", "read", "query", "patch", "models", "log", "websurf"} <= tools.keys()
+    assert first["tools"] == synthetic.function_tools(app.library)
+    assert "reader: " in tools["agent"]["name"]["description"] and "test_setup" in tools["skill"]["name"]["enum"]
+    system, user = first["messages"]
+    assert user["content"].endswith("Check the sample.")
+    assert not any(text in system["content"] for text in ("Root branch", "It shall leaf.", "File marker 712.", "# Reader\n"))
+    _, child, continued = [request["body"] for request in gateway.chats()]
+    assert {tool["function"]["name"] for tool in child["tools"]} == set(synthetic.agent_calls(app.library["reader"], app.library))
+    assert continued["tools"] == first["tools"]
+    result = continued["messages"][-1]["content"]
+    assert all(text in result for text in ("File marker 712.", "- skill test_setup:", "It shall leaf.", "reader/2", "Reader finished."))
+    assert app.chats["reader/2"].source == "chat/1" and not app.live
+    assert page.eval(TABS) == ["chat/1"] and "All checked." in page.eval(f"{VISIBLE}.querySelector('.chat-msg.ai').textContent")
 
 
 @pytest.mark.syngate("ASSASSIN-UI-CHAT-TAB")

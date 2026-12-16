@@ -99,7 +99,8 @@ counted apart, in the hundreds. The API is laid out so the page never waits on t
   A command names its session by `session`, its address, or by `uid`, the item whose live session it is (`begin` and
   `resume` by `uid` alone, `resume` naming the filed one as `session`), a turn by `turn`, a message of the log or the
   queue by `index`; `send` carries `text` and the setup keys, `stop` `send`, `release` `answer`, `cuts` `cuts`, `prune`
-  `turn`, `step` and `pruned`. A
+  `turn`, `step` and `pruned`. The first `send` from an independent draft carries `independent: true` in place of
+  a session or item and returns the new session's address. A
   subscription takes no argument — the `chat` events of every session — or a `session` — its `chat`, `step` and `wire`
   events —, `services` reaching both. A `chat` event carries the session's state but its log, and of the log only the
   messages from the first one changed on (`log_from`), so a step or a state change never resends a long log; a

@@ -28,8 +28,9 @@ requires:
   kept in the server's memory, keyed by its command and its output, for every later turn. The
   library stays live — a prompt file added or edited shapes the next turn — only a requirement
   already probed is not run again; installing a program while the server runs takes a restart.
-- **Chat prompts.** The offered library supplies the default prompt for a context-bound agent’s
-  seed, native skills and tools, the answer schema and skill calls. An off-context agent’s
+- **Chat prompts.** Item chats and independent user chats use the same offered library for
+  the default instructions, native skills and tools, answer schema and call validation.
+  Only item chats receive a DAG seed. A named agent’s
   `skills` and `tools` must also come from this selection. A missing entry prevents launch.
   Readers outside chats retain the full `synthetic.LIBRARY`.
 - **Agent names.** The `agent` tool offers only callable off-context agents such as `commit`

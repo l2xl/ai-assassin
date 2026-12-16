@@ -26,6 +26,10 @@ staying with the server. The tab's body heads with one line — the address, who
 (`by user`, or the link to the turn's session that began it) and, for a context-bound one, the
 jump link to its item — over the chat component filling the rest, the reply line at its foot.
 
+- **New off-context chat.** Each click on `＋` immediately left of `?` selects a new blank tab
+  and focuses its reply line. The tab keeps its own draft and setup. Closing it before sending
+  discards the draft. Only the first send creates a session: the tab takes its address in place,
+  keeping the order and current selection. This chat has no source block or link line.
 - **Off-context sessions open in a tab.** An off-context session is never shown inside an item's
   block. One the user starts from this page — a message matched to an agent, `⎇ Commit with AI` —
   opens its tab at once, selected; the block it was started in shows the link line, which selects

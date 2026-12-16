@@ -2505,6 +2505,62 @@ LAYOUT = "(() => { const tree = document.getElementById('tree-pane'), width = (e
          " Math.round(parseFloat(getComputedStyle(tree).maxHeight)) || null, width(document.getElementById('doc-pane')), pad('#tree .kids'), pad('#doc .kids'), width(document.getElementById('filter'))]; })()"
 
 
+@pytest.mark.syngate("ASSASSIN-UI-LAYOUT-WIDTH")
+def test_wide_host_content_stays_inside_the_panels_in_both_layouts(server, chrome, syngate_tree):
+    _, app = server
+    syngate_dir, make_item = syngate_tree
+    uid, line = "WIDE-" + "X" * 175, "0123456789" * 100
+    model = "ConnectorModel" * 20
+    make_item(syngate_dir, "ROOT", "Project" * 100 + "\n")
+    make_item(syngate_dir, "LEAF-001", f"Code\n\n```\n{line}\n```\n", parents=("ROOT",), tests=None)
+    make_item(syngate_dir, uid, "Original.\n", parents=("ROOT",), tests=None)
+    app.cli_prefix = [sys.executable, "-c", f"print({line!r})"]
+    connector = EchoConnector()
+    connector.models = (f"model-{model}",)
+    page = item_page(server, chrome, echo=connector)
+    page.wait(f"document.querySelector('#doc .block[data-uid=\"{uid}\"]')")
+    ran(page)
+    page.wait(f"document.querySelector('.job-out').textContent.includes({json.dumps(line)})")
+    for n in range(1, 7):
+        page.eval(f"openChatTab({json.dumps(f'{uid}/{n}')}, {{ select: false }}); null")
+
+    path = json.dumps(f"ROOT/{uid}")
+    page.eval(f"select({json.dumps(uid)}, {path}); startEditing({path})")
+    page.tab.locator('#doc .block.editing textarea[data-field="description"]').fill("My edit.")
+    make_item(syngate_dir, uid, "Edited on disk.\n", parents=("ROOT",), tests=None)
+    page.eval("flushAll()")
+    page.wait(f"document.querySelector('#conflicts .mono')?.textContent === {json.dumps(uid)}")
+    page.wait(f"document.querySelector('#doc .block.editing .chat-setup')?.textContent.includes({json.dumps(model)})")
+
+    measured = {}
+    for width, height in ((1280, 900), (390, 800)):
+        page.tab.set_viewport_size({"width": width, "height": height})
+        page.wait(f"innerWidth === {width} && innerHeight === {height}")
+        if width == 1280:
+            page.tab.locator("#splitter").press("ArrowLeft")  # the remembered width must stop applying when stacked
+        measured[width] = page.eval("""(() => {
+            const get = (sel) => document.querySelector(sel), width = (sel) => Math.round(get(sel).getBoundingClientRect().width);
+            const panes = ['body', 'main', '#tree-pane', '#main-panel', '#conflicts', '#doc-pane', '#bottom-panel'];
+            const overflow = (el) => el.scrollWidth - el.clientWidth;
+            const outside = Object.fromEntries(panes.map((sel) => [sel, overflow(get(sel))]).filter(([, px]) => px > 1));
+            if (overflow(document.scrollingElement) > 1) outside.viewport = overflow(document.scrollingElement);
+            const local = (sel) => {
+                const el = get(sel);
+                el.scrollLeft = el.scrollWidth;
+                const scrolls = el.scrollLeft > 0 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowX);
+                el.scrollLeft = 0;
+                return scrolls;
+            };
+            return {outside, direction: getComputedStyle(get('main')).flexDirection,
+                widths: ['#tree-pane', '#splitter', '#main-panel', '#bottom-panel'].map(width),
+                local: ['#doc .md pre', '.job-out', '#main-panel .tablist'].map(local)};
+        })()""")
+    assert {width: layout["outside"] for width, layout in measured.items()} == {1280: {}, 390: {}}
+    assert (measured[1280]["direction"], measured[1280]["widths"]) == ("row", [368, 5, 907, 1280])
+    assert (measured[390]["direction"], measured[390]["widths"]) == ("column", [390, 0, 390, 390])
+    assert all(layout["local"] == [True, True, True] for layout in measured.values()), measured
+
+
 @pytest.mark.syngate("ASSASSIN-UI-NARROW")
 def test_the_panes_stack_under_60rem_and_everything_stays_shown_without_hover(violated_page, syngate_tree, ui_browser, request):
     page, (syngate_dir, _) = violated_page, syngate_tree
@@ -2603,7 +2659,7 @@ def test_an_item_reference_in_a_statement_message_or_file_is_a_jump_link_to_its_
 CHAT_MARK = "(() => { const el = document.querySelector('#tree [data-uid=\"LEAF-001\"] .chat-state'); return [el.hidden, el.className, el.title, el.textContent, Boolean(el.querySelector('.spinner')), getComputedStyle(el).color]; })()"
 
 
-@pytest.mark.syngate("ASSASSIN-UI-TREE-CHAT-MARK")
+@pytest.mark.syngate("ASSASSIN-UI-TREE-CHAT-MARK", "live")
 def test_the_tree_row_marks_the_state_of_the_item_chat_and_a_click_on_it_shows_the_chat(server, chrome):
     base, app = server
     gated = GatedConnector()
@@ -2619,9 +2675,18 @@ def test_the_tree_row_marks_the_state_of_the_item_chat_and_a_click_on_it_shows_t
     assert page.eval(CHAT_MARK)[1:4] == ["chat-state waiting", "waiting — for your message", "○"] and page.eval(f"{LEAF_BLOCK}.getAttribute('aria-busy')") is None  # shown here: waiting, not unread
     other.wait("document.querySelector('#tree [data-uid=\"LEAF-001\"] .chat-state.unread')")
     assert other.eval(CHAT_MARK)[1:4] == ["chat-state unread", "unread — a reply this tab has not shown", "●"] and other.eval(CHAT_MARK)[5] == css_color(other, "--accent")
-    other.eval("document.querySelector('#tree [data-uid=\"LEAF-001\"] .chat-state').click()")
+    mark = other.tab.locator('#tree [data-uid="LEAF-001"] .chat-state')
+    transcript = f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg .msg-part')].map((el) => el.textContent.trim())"
+    mark.click()
     shown = "[state.selected, state.panel, document.querySelector('#doc .block[data-uid=\"LEAF-001\"]').classList.contains('chatting'), document.activeElement.classList.contains('chat-input')]"
     assert other.eval(shown) == ["LEAF-001", True, True, True] and other.eval(CHAT_MARK)[1:4] == ["chat-state waiting", "waiting — for your message", "○"]  # the click activates the block and shows the chat: the mark reads waiting
+    assert other.eval(transcript) == ["Slow one", "late reply to Slow one"]
+    other.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")
+    enter_reply(other, "LEAF-001")
+    assert other.eval(shown) == ["LEAF-001", True, True, True] and other.eval(transcript) == []  # the reply line still opens a fresh view
+    mark.click()
+    assert other.eval(transcript) == ["Slow one", "late reply to Slow one"]
+    other.tab.mouse.move(0, 0)  # read the mark's resting color below
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")
     assert page.eval(CHAT_MARK)[1:4] == ["chat-state waiting", "waiting — for your message", "○"] and page.eval(CHAT_MARK)[5] == css_color(page, "--dim")
     app.connectors = {"echo": FlakyConnector("claude exited with 1")}
@@ -2632,6 +2697,41 @@ def test_the_tree_row_marks_the_state_of_the_item_chat_and_a_click_on_it_shows_t
     page.wait("document.querySelector('#tree [data-uid=\"LEAF-001\"] .chat-state.failed')")  # the other tab too, its chat hidden
     other.eval("document.querySelector('#doc .block[data-uid=\"LEAF-001\"] .chat-msg.error .msg-drop').click()")
     other.wait("document.querySelector('#tree [data-uid=\"LEAF-001\"] .chat-state.waiting')")  # the failure dropped, the chat shown: waiting
+    assert live_chat(base, app, "LEAF-001")["address"] == "LEAF-001/1" and not filed_chats(base, app, "LEAF-001")
+
+
+@pytest.mark.syngate("ASSASSIN-UI-TREE-CHAT-MARK", "filed")
+def test_the_outline_mark_opens_or_selects_its_delegated_session_without_changing_the_live_one(server, chrome):
+    base, app = server
+    page = open_chat(server, chrome)
+    root = "document.querySelector('#doc .block[data-uid=\"ROOT\"]')"
+    live_prompt = f"{root}.querySelector('.chat-msg.user .msg-part')"
+    enter_reply(page, "ROOT")
+    send(page, "ROOT", "Earlier ROOT conversation")
+    page.wait(f"{root}.querySelector('.chat-msg.ai')")
+    page.eval(f"{root}.querySelector('.chat-hide').click()")
+    enter_reply(page, "ROOT")
+    send(page, "ROOT", "Live ROOT conversation")
+    page.wait(f"{root}.querySelector('.chat-msg.ai') && {live_prompt}?.textContent.trim() === 'Live ROOT conversation'")
+
+    gated = RunningAgentConnector()
+    app.connectors = {"echo": gated}
+    mark = '#tree [data-uid="ROOT"] .chat-state.working'
+    tabs = "[...document.querySelectorAll('#main-panel [data-chat-tab]')].map((el) => [el.dataset.chatTab, el.getAttribute('aria-selected')])"
+    visible = "document.querySelector('#main-panel .chat-pane:not([hidden])')"
+    try:
+        send(page, "LEAF-001", "Delegate to ROOT")
+        page.wait(f"document.querySelector('{mark} .spinner')")
+        page.tab.locator(mark).click()
+        assert page.eval(tabs) == [["ROOT/3", "true"]]
+        assert page.eval(f"[{visible}?.dataset.session, {visible}?.querySelector('.chat-msg.user .msg-part')?.textContent.trim()]") == ["ROOT/3", "Check ROOT"]
+        page.tab.locator("#tab-doc").click()
+        page.tab.locator(mark).dblclick()
+        assert page.eval(tabs) == [["ROOT/3", "true"]] and page.eval(f"{visible}?.dataset.session") == "ROOT/3"
+        assert live_chat(base, app, "ROOT")["address"] == "ROOT/2" and page.eval(f"{live_prompt}.textContent.trim()") == "Live ROOT conversation"
+    finally:
+        gated.release.set()
+    page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
 
 
 HELD = [sys.executable, "-c", "import sys, time; print('held', *sys.argv[1:]); sys.stdout.flush(); time.sleep(30)"]
@@ -2995,7 +3095,7 @@ def test_the_keys_walk_the_focused_pane_tab_reaches_the_selected_row_its_tools_a
     page = item_page(server, chrome, echo=gated)
     page.eval("select('LEAF-002', 'ROOT/LEAF-002')")
     page.eval("document.getElementById('filter').focus()")
-    assert [tab(page) for _ in range(10)] == ["LEAF-002 row", "status", "menu", "splitter", "tree-collapse", "tab-doc", "help", "LEAF-002 block", "status", "body"]  # the selected row, its tools, the main tab strip, the selected block: nothing else in the way
+    assert [tab(page) for _ in range(11)] == ["LEAF-002 row", "status", "menu", "splitter", "tree-collapse", "tab-doc", "new-agent", "help", "LEAF-002 block", "status", "body"]  # the selected row, its tools, the main tab strip, the selected block: nothing else in the way
     assert page.eval("[...document.querySelectorAll('#tree .row:not(.selected) button, #doc .block:not(.selected) legend .status')].every((el) => el.tabIndex === -1)")
     page.eval("document.getElementById('filter').focus()")
     tab(page)
@@ -3003,7 +3103,7 @@ def test_the_keys_walk_the_focused_pane_tab_reaches_the_selected_row_its_tools_a
     assert page.eval(f"[state.selected, {FOCUS}, getComputedStyle(document.activeElement).outlineStyle]") == ["LEAF-001", "LEAF-001 row", "solid"]  # the tree walks its rows, the focus ring with it
     press(page, "Home", "Home", 36)
     assert page.eval(f"[state.selected, {FOCUS}]") == ["ROOT", "ROOT row"]
-    for _ in range(7):
+    for _ in range(8):
         tab(page)
     press(page, "ArrowDown", "ArrowDown", 40)
     assert page.eval(f"[state.selected, {FOCUS}, getComputedStyle(document.activeElement).outlineStyle]") == ["LEAF-001", "LEAF-001 block", "solid"]  # the document walks its blocks

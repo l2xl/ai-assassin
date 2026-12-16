@@ -224,6 +224,17 @@ def test_send_starts_a_turn_queues_behind_a_running_one_interrupts_it_and_retrie
     loaded.set()
     assert ended(app, named["turn"])["reply"] == "done"
 
+    assert refusal(sock, "send", uid="LEAF-001", name="chat", text="Start a linked chat")[0] == 404
+    for invalid in ({"uid": "ROOT"}, {"session": "reader/1"}, {"name": "reader"}, {"retry": True}, {"statement": True}, {"fresh": True}, {"interrupt": True}):
+        assert refusal(sock, "send", independent=True, text="Ambiguous", **invalid)[0] == 400
+    assert refusal(sock, "send", independent=True, text="   ")[0] == 400
+    monkeypatch.setattr(app, "_load", lambda: pytest.fail("an independent message read the DAG"))
+    fresh = done(sock, "send", independent=True, text="Hello", connector="routed", model="model-a")
+    assert fresh == {"session": "chat/2", "turn": "chat/2:1"}
+    assert ended(app, fresh["turn"])["reply"] == "done"
+    assert roles(app, "chat/2") == [("user", "Hello"), ("ai", "done")]
+    assert set(app.live) == {"LEAF-001"}
+
 
 @pytest.mark.syngate("SYNTHETIC-API-STOP")
 def test_stop_ends_the_named_turn_its_queue_withdrawn_or_with_send_sent_as_the_next_turn(server):

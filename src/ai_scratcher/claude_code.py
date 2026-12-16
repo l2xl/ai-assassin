@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import cc_transcript, wirelog
 from .synthetic import (PLUGIN_NAME, REFERENCE_RE, RUN_TAIL, agent_schema, answer_schema, claude_skill_calls, claude_skills, connection_error,
-                        is_verdict, part_kind, read_json, read_jsonl, read_library)
+                        is_user_chat, is_verdict, part_kind, read_json, read_jsonl, read_library)
 
 CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CLAUDE_MODEL_EFFORTS = {"fable": CLAUDE_EFFORTS, "opus": CLAUDE_EFFORTS, "sonnet": CLAUDE_EFFORTS, "haiku": CLAUDE_EFFORTS}
@@ -446,7 +446,7 @@ class claude_code_connector:
         Its events stream into `on_step` as steps while it runs; once it exits, the subagents' own turns are read from the
         session's transcript and the wall time, cost and token counts the result event reports close it as a usage step.
         The effort, which is what asks the model for its reasoning, goes only with a model that has effort levels.
-        The turn of an off-context `agent` is a fresh call of the CLI -- no session resumed but the agent's own -- whose system prompt is
+        The turn of a named subagent is a fresh call of the CLI -- no session resumed but the agent's own -- whose system prompt is
         the `context`, the agent's prompt, in place of the CLI's own, every tool of the CLI's own denied, no plugin handed and the
         `agent_schema` as the answer schema.
         Every call names the CLI its whole built-in tool set and is started without the machine's Claude Code configuration.
@@ -468,13 +468,14 @@ class claude_code_connector:
                 on_step(kept)
 
         library = read_library(library)
-        aliases = {f"{PLUGIN_NAME}:{name}": name for name in claude_skills(library)} if agent is None else {}
+        user_chat = is_user_chat(agent)
+        aliases = {f"{PLUGIN_NAME}:{name}": name for name in claude_skills(library)} if user_chat else {}
         steps = turn_steps(hear if on_step else None,
                            (lambda calls: hear({"kind": "answer", "calls": claude_skill_calls(calls, aliases)})) if on_step else None)
         permission = next((self.modes[mode][4] for mode in modes if self.modes[mode][4]), None)
         tools = list(dict.fromkeys(tool for mode in modes for tool in self.modes[mode][5]))
         effort = effort if effort in self.model_efforts.get(model, self.efforts) else None
-        if agent is not None:
+        if not user_chat:
             permission, tools = None, []
         with (tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8") as seed, tempfile.TemporaryFile("w+", encoding="utf-8") as errors,
               tempfile.TemporaryDirectory() as plugin):
@@ -482,12 +483,12 @@ class claude_code_connector:
             seed.flush()
             argv = [*self.cli, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--forward-subagent-text",
                     "--json-schema", json.dumps(answer_schema(library, text=False) if agent is None else agent_schema(agent, library, text=False)),
-                    "--append-system-prompt-file" if agent is None else "--system-prompt-file", seed.name,
+                    "--append-system-prompt-file" if user_chat else "--system-prompt-file", seed.name,
                     "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--replay-user-messages", *self.isolation]
-            if agent is None and write_skill_plugin(plugin, library):
+            if user_chat and write_skill_plugin(plugin, library):
                 argv += ["--plugin-dir", plugin]
                 tools.append("Skill")
-            argv += ["--tools", ",".join((*self.own, *tools) if agent is None else ())]
+            argv += ["--tools", ",".join((*self.own, *tools) if user_chat else ())]
             for flag, value in (("--model", cli_model), ("--effort", effort), ("--resume", session), ("--permission-mode", permission),
                                 ("--allowedTools", ",".join(tools)), ("--disallowedTools", ",".join(self.denied))):
                 if value:

@@ -2,7 +2,8 @@
 parents: [SYNTHETIC-IMAGE]
 order: 40
 sources: [src/ai_scratcher/recommend.py, src/ai_scratcher/prompts/agent.md, src/ai_scratcher/prompts/assess.md]
-test: {policy: ~, delivery: ~}
+test: {policy: e692c82e977b8986ee71532ee3eca7f908201e0216838a0c755fba69d5b40c05, delivery: 0ff1dfb7f38a07b3eadc63639ffd8b7e065c8f33e11ff0ca65a184d3f221da4c}
+review: d1e32a0265cf8d6da0c12f7edb2083f4784658fb0c9178511b08b2d278cd2ac9
 ---
 Media escalation
 honours approval, denial and automatic policy for an explicit agent or setup request naming an output MIME type, connection and model, launching only the requested model in a separate session on approval.

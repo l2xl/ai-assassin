@@ -2,8 +2,8 @@
 parents: [AI-CHAT]
 order: 180
 sources: [src/ai_scratcher/synthetic.py]
-test: 1c0482da9cb2aa10203d2e1b48021c70cfa4a93ad17009c10a7c6906457e9cec
-review: 3e049d1f740c48badd7b817b41b75ca2302d9ad0df36d2b5cdfeae5138a57dcb
+test: 0b532d258a1fc50b278807526e4e902dd3d120f336256f0dc23564d317a1abf6
+review: 8955d3e987b02f2bfef69ca1e636466cb72a3c318ed06bab3d31563cb64eb0a2
 ---
 Malformed AI answer
 is refused to the AI as its next prompt, naming what is wrong, without interrupting the turn while recording the refusal.

@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-SESSION]
 order: 40
-test: 4fd258570b8250e7dbe8ae48938aef12fa81a3fe42d9a989626e789c36b78633
-review: fb860b1369fbb8fa0ebe8721ce6b6a9e381e04ad9e6fab55450cd2e70f6c915f
+test: 7534eb54d1eaa0cdbafa4fb9012db52deb886c6ed9294f28b621d1601bcf1211
+review: 7fc0ee630c24ae609af4a80b2b4efff3003f6d6bbdfd0e334183694f5605af7d
 ---
 Orchestrator agent run
 stays out of the chat list and conversation history. It has no chat address and cannot be started as a chat. Its exchange belongs to the served turn’s diagnostic wire log.

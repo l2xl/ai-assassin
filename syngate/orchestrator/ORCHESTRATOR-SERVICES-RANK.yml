@@ -1,8 +1,8 @@
 ---
 parents: [ORCHESTRATOR-SERVICES]
 order: 100
-test: c140264798599c27ecc8d0e69121a26427941cdf204b77e437846e85845fe0b3
-review: 4504b78448091299f4022700c3012a8086a7501443a673612f0c9cb637b53130
+test: ef01b32b5f61e08f9b7419e7f2ad82e504cae56e1f9b97337dbd622509665c49
+review: b0410863b3328a1867598e5f258bd32daa54d317f9fa1c36ff4dbf38d80f008f
 ---
 Model service routing
 uses the configured model inventory to resolve each role when needed, without asking a Rank agent or making a model judgement before a turn.

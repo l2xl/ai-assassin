@@ -2,7 +2,7 @@
 parents: [AI_CONNECTION]
 order: 15
 sources: [src/ai_scratcher/api_connection.py]
-review: 5d87c28ad9d5ba18117c8717557ac9a20f4ed58ea220da22a259758fbc6ccc92
+review: 2b70d2bc6fc63f1403f4ab6920a69af1a9a9027f07faa42b19e74385d8acd86e
 ---
 OpenAI-compatible API connections
 are the AI connections answering through any server speaking the OpenAI chat completions API, as many side by side as the server settings configure.

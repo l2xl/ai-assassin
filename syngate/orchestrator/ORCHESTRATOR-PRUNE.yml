@@ -2,7 +2,7 @@
 parents: [ORCHESTRATOR]
 order: 160
 sources: [src/ai_scratcher/pruning.py]
-review: 3e023d9688818e0b4636083a3b84c8e61c51d954abfa1ef2de26ee311ec743a9
+review: fe70ece91ea0fa85eb22590ab34623cca9d7b58400a866998b2a218d7b918f9f
 ---
 Turn pruning
 cuts out of the session the steps and AI texts the user marks, and nothing else: no turn is judged when it ends, and what is cut leaves one stub line in its place.

@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-OFF-CONTEXT-AGENT, ORCHESTRATOR-SERVICES]
 order: -2
-test: bc12cec11da78cfd27418d6990f33403dc1b134d0a8d3297a15af2c5043a49cd
-review: 3033a8fee03207365a67bafe9accfb1f3f7c90732139f9f21e4930f4d592fa77
+test: cdc18ceecaaf16bf97fd55d0cc949415a62664e11d84ee6a93feebf66ab4bb7e
+review: 4950b1aec663f45185c92062a9e4ca998430d93fa0160d459363a2bcba6174c6
 ---
 Agent model locator
 runs an off-context agent whose launch has no explicit setup on the first resolvable chat locator of its role in the current inventory, refusing the launch while none resolves.

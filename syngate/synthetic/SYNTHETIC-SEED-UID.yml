@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-SEED-CONTEXT]
 order: 60
-test: 149af8ed802665245e524e0f8b6fa30b5c54bf93e3bbfd96c4049e4b65cb9cdf
-review: ed3bf9db16aa774899594b51fa18510880b71401e740af1922d66b2354858f21
+test: 66e6df4e6084fcbc96c316f555d67792484be49ca912851f89fec39f93c28057
+review: f472dce25e126e982a167cfa36ff4bd45ef2dc8c0fb88802784fcef4451424b0
 ---
 Seed context item addressing
 heads the statement of every item in the seed context with its own `@UID` line, so each contained item is addressable by its UID.

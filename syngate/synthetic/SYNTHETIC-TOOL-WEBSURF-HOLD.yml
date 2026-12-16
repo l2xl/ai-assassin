@@ -3,7 +3,7 @@ parents: [SYNTHETIC-TOOL-WEBSURF]
 order: 30
 test: {other: 14a6a06a321703507a2780000b62e6376e4b92c917254f272051aecfa4ff74bf, child: 7a6766fb36dc1c797bbc4a76217d4789f16260865801a6ab5df0c6f8e7434e59,
   lapse: c575cde324ed6b60869f185331250d24256d8196d4f41f2651c533c8b2472a7c}
-review: 7e6d58996ab92732ec23e7a452c23828b4ea409fe9272135ac00c7ec985e034b
+review: 28a0aeea8e1d47fe42b96c635d8b65d6a377236d974c3e17df47fa7721a9ffe6
 ---
 Surf tab hold
 belongs to the last turn whose `open` or `close` passes the harness guard, until that turn ends. Other turns cannot open or close the tab unless they descend from its holder; a refusal names the holder. Page actions remain available under the usual guards, and a call outside a turn takes no hold.

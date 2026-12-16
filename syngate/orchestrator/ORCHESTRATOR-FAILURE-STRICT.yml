@@ -2,7 +2,7 @@
 parents: [ORCHESTRATOR-FAILURE]
 order: 20
 test: 649341a19f2f94e2016aa524191bdcbfa8b9626c87c523d5b89b96d6a0a8b886
-review: 5bcdc70e30a26860e607f85990db0140bc4db7a498ddae29bfcbb13f382a19e9
+review: 134278cb414742f61c60a3ae111a5a7d1387aa5099d66d7cf3ef0491078b7661
 ---
 Failing model service
 of the measuring ends the turn at its phase, with every locator tried and its fault: no turn goes on without it. The match agent and the scan agent run on the chat own model, their fault ending the turn as a failed query does.

@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-SKILLS]
 order: 40
-test: bce83d934514e2c678efa528c8d6f78ac2bebf58ddfeb3461a6e41596413d9b0
-review: 80e7a82243a40ced6a6bdc8241455c084692499b37dc68444c8249bed1e0c34b
+test: 7b180a0577fd7b823db14e4392c9dc7ab3bce2e23e3c2b2ae7259d0b31935633
+review: 1e3811c271bcd84350f2f8007c8a40eed997b1a06327594570e667e4532c887c
 ---
 Seed context skill
 is a default skill stating the format of the seed context, the mark of its active item and that what the context includes is not read again.

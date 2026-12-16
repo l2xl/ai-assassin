@@ -3,7 +3,7 @@ parents: [SYNTHETIC-EXECUTION, SYNTHETIC-TOOLS]
 order: 380
 sources: [src/ai_scratcher/prompts/agent.md]
 test: b9b88d6aed4ea7bc8ac29ca2d14201d545ac1a3dcb016ec6fd6f629142e2d132
-review: 3c885be2e1bd3248e05bdad857a692405d9d709101a1982bb1f50261af0d6949
+review: e81607c43495403c188179db05fc577f1b440bbdb0d522bbae1e7fb47b266662
 ---
 Agent tool
 starts an independent child session and identifies it to the parent; a foreground delegation awaits the outcome for the task, not for the conversation: the parent can answer new user input before the child finishes, then automatically takes its report once, in the current conversation.

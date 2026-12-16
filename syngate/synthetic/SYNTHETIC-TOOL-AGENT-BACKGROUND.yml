@@ -2,7 +2,7 @@
 parents: [SYNTHETIC-TOOL-AGENT]
 order: 30
 test: c628d200a300d8422a496c2e362069f6032f2509ce963521fc55e7f3035a4035
-review: 69f050b59376bdb25852e35c36bb4cb481543b8e2e6102271007726834b87cf6
+review: cd3f7936952d3a74ff51c0b35c3d0526f10e8357d1bf94d8820933e47c32f3de
 ---
 Background agent call
 starts a child turn without waiting and returns its session address immediately. The report joins the parent's log on completion. A report still awaiting delivery survives a server restart and is included with the next parent message, without starting a turn on its own.

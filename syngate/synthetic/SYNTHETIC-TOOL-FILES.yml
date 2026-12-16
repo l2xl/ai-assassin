@@ -3,7 +3,7 @@ parents: [SYNTHETIC-EXECUTION, SYNTHETIC-TOOLS, ORCHESTRATOR-TIER-PATH]
 order: 460
 sources: [src/ai_scratcher/prompts/files.md, src/ai_scratcher/filelib.py]
 test: 254667a6a048be88613bd3211b18ddc1f21e0d93b83dd9064c11126093dd7a47
-review: d7d1fe366714dd6a5cefefa66fc0b94f4d23b4b32ff48364c16829f251c0a5a3
+review: 9b187b62348af7014a5bab4ed17baf4f650ca64b69716c3d0f489bd86af648d7
 ---
 Files tool
 lists a folder of the project and reads a file by line range in every mode, changing nothing, the result coming back as the next prompt.

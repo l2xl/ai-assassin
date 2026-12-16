@@ -1,7 +1,7 @@
 ---
 parents: [AI-CHAT]
 order: 27
-review: d5ac340309ca8bf802dcc380b357ec55a4e24943f9f6cd57fe6116d33d8b0326
+review: ecf344960c8502a5ba576bcab45ca73cf313b2c82d3550ddd207f6e60caf5bf2
 ---
 AI chat session
 is one agent’s conversation from its first message, held by the server under a chat address. It can be context-bound to a project item or off-context.

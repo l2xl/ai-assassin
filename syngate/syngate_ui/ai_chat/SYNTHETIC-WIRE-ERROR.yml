@@ -3,8 +3,8 @@ parents: [SYNTHETIC-WIRE]
 order: 50
 test: {parse: d392ed46e456599a0506957b1fed4e14219941ceaf37719e0f44c11fcfd054db, interrupted: db75106adf2fa26bc7e1b596874b2e704cf7ad0fe4bb8e50c67716c048e98cc8,
   stop: 171ac1f35cd2bfbed62d9cdb0f898f5434071cd7275a757ae262ffeffe1708e7, service: e0300e0346809211a0d400328d328173762c631d80c2032f257c1dff501188b1,
-  verdict: 783e0eaf43305c98e9e5ec8e5102594741de57da8c4fabefa42cdf3d229a09ff, late: c497f8e1919e8b33c18d80b8ea19d796b04ee0875575297fe8fcb87091e2ae47}
-review: 29516aa1df940a7e19c321f9577972a703769b43f47396d9adfd85c5f8379be9
+  verdict: 617e6bcece4b1a748bbbba55a60399e5a5dcd180d2cea4ee3df933d916a45e52, late: cdd5bcde7f49666211c6326e2b868537cca4408d01d05d73f468d6eaa7d781d3}
+review: da46672026bd5fcfbefb6d45141cd5d17d26d4bf179d9c0b9d44d27de9dea243
 ---
 Failure entry
 records the stage and message of every failed exchange, including refused or unreachable calls, invalid answers, failed service locators, unreadable orchestrator agent responses and interrupted or failed turns. A late failure keeps its original turn address.

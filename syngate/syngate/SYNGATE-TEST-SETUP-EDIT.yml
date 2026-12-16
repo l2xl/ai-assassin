@@ -2,8 +2,8 @@
 parents: [SYNGATE-TEST-SETUP]
 order: 30
 sources: [src/ai_scratcher/synthetic.py, src/ai_scratcher/prompts/syngate_api.md]
-test: d695dd38cc8a09c333e9b87492fcd09e949fefd79e4cb0c8a0172b297b54909a
-review: 8f304f0a2e70e25d5922adab533dffd88312520234d217370366071439d95313
+test: 592a3720a833d9a58daaa0f9874071d912172d9b79f0501b31637b5ab0dc244f
+review: de78b1483685683fac51e73f7d128dd21e6c10c4641f4e57cf1e13c9e0dbfbd2
 ---
 Setup edit
 is `syngate edit` with `--run`, `--files`, `--report` and `--env K=V`, `--no-setup` removing it, and the `setup` field of the tree call `edit`, whose `env` is a JSON object of NAME=value pairs written as a string and stored as a mapping: both write the item's setup, its bindings moving under `stamp`.

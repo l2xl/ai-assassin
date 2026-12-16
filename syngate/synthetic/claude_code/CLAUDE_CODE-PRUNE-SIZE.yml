@@ -1,8 +1,8 @@
 ---
 parents: [CLAUDE_CODE-ORCHESTRATOR-PRUNE]
 order: 15
-test: 74eabf010df9cb9c9027f974b450f061860a23935603084bf5b0ce5f4ebc6a25
-review: 9f21dff6f70dfa5293a70ed5f989d6f1200ec9c005789552a49327ea555dd51d
+test: c2eef70d75666780c64620fae425ee08c2bc4a16cef529acd791d5a7093ac22d
+review: fc888bf49559317f77e5257fabf2bc1088bad939d07c81f6ef3fccf22b8f85f2
 ---
 Claude Code session size
 is the input tokens of the transcript's last request, cache reads and writes included, never the sum the CLI reports over the requests of a whole call, which counts a session once for every request it made.

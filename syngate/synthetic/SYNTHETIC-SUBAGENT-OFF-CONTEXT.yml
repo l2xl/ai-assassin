@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-SUBAGENT]
 order: 20
-test: 808ac546c0fbeba511b6d574aa93c062b4a953e721a8164e9faaa9301dcd4c25
-review: e5d4bc9fdba18113b205ebe2786b8d6093c5487bc6bc21ba0453b89820ec6c9a
+test: 1b9a5ba79f25d2234e77f4183583469bc0a3cb4e3dbcdd446786ec0c5e75a349
+review: e724094adbe5f89d55c7cc79b3bd4ef4515a4ddca6174395a367c517947ee21e
 ---
 Off-context subagent
 is a session above an agent of the prompt library alone, without seed context, run only with the whole of the agent's lists covered by the session it is started from, never cut to what that session has.

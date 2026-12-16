@@ -2,7 +2,7 @@
 parents: [OPEN-AI-API]
 order: 40
 test: 4e16dae287136c411cb4c5fa36324303ccadda83590831bf2d796048952420ab
-review: 4a4d264a682fbc158fd1a198ba6633808f7e103b02725f06300fe545c7855957
+review: 09fd5fba0ab6110e83efe041d4fa82051e8b3a36cfe354da1181f16a86f56d4e
 ---
 Chat request
 starts with the system prompt, followed by the chat’s prior messages and the user’s text and attachments. A context-bound chat uses the anchor’s seed context. An off-context chat uses its named agent’s prompt.

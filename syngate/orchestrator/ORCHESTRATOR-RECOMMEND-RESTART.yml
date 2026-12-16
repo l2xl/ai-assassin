@@ -1,8 +1,8 @@
 ---
 parents: [ORCHESTRATOR-RECOMMEND]
 order: 245
-test: c3ae7b6fc4dd4d2c222caa056490922b205c073ec343c3db3ee1e641fa67a325
-review: 1c5612fe71c139f7090b343d99ce3f78ea25acebfd97db6a2035cf189e421948
+test: d93bde5e4b286bf5df918309d31b3f76ceadcf606a7c6ad0a444de1f397e0292
+review: 218675362650703fb28e9cc5c8c160e72cba47cc0bbb20b14e0565ea0f887247
 ---
 Accepted chat model change
 takes the turn over in a new session holding the work so far; a recommendation for media generation leaves the chat’s session and setup intact.

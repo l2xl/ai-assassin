@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-IMAGE]
 sources: [src/ai_scratcher/api_connection.py]
-test: ~
+test: 3731b1fea2e0bfb17da6ccc96a8522865a6b59f55cd705a31425bedc01744cea
+review: 1cf33ac6c767c54a600e7c7b3a8dac156638ed6dbf539dc07dbc98169bcc029d
 ---
 Native API media output
 accepts declared image, PDF, audio and video parts from streamed and complete API replies, including replies without text, and refuses malformed or undeclared output.

@@ -1,7 +1,7 @@
 ---
 parents: [SYNTHETIC-PROMPTS]
 order: 40
-review: 9172b67c166c9e2e75af743bda81dea4e3b4f4804e107fce106c5572903e4152
+review: 3469ae4f92adcdf4e66ee8abd82aa7c13a942c6a14aa82635582e9b954b7debb
 ---
 Off-context agent
 runs a task in its own chat from a named library prompt and the request, without a project DAG seed or the caller’s transcript.

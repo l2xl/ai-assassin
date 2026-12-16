@@ -2,8 +2,8 @@
 parents: [SYNTHETIC-AGENT-VERDICT, ORCHESTRATOR-MATCH]
 order: 10
 sources: [src/ai_scratcher/prompts/match.md]
-test: a7b1676d3f5cbd69eba51cf5e130ca088f0deb3fd93378c5f973b83f6f0bc2b7
-review: a21f9416fc7f978db2ac0bae243de5606a50d9f446620cb84e3b17b2ac84dca3
+test: ed16a0c20a626a5d7afc8fe529df75b8275089a7402b1ba036b484ce407a9db3
+review: d2a961ace18b807880b49ed2bd2d966d37c710172c04f628fd56f47c9b9fe935
 ---
 Match agent
 helps the orchestrator route a message by selecting one shortlisted off-context agent or none, using the originating chat’s connection, model and effort.

@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-SESSION]
 order: 30
-test: 0c5187f0dd394d2919953413a1bde76fea90975dad15005ec3bcc0f58fc7fda7
-review: c2c8b99991a825b3d84b456d2dd51708874d6a67e6d61e6b1ca9d05e1ccd46c7
+test: d08712274dc2a5d24d0c26bcc06702c38b7f6d81b7a707f4edc5ee2c94b2037f
+review: a4bf98f7238fb34032d46d41a09b3d0a1988e74d536eb4994808e7c84b8f739f
 ---
 Off-context session
 opens a separate chat for a named delegation, a matched request or the page’s commit action. The source chat links to it without copying its messages or steps.

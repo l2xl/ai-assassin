@@ -2,7 +2,7 @@
 parents: [ORCHESTRATOR]
 order: 280
 test: 41cffc7181b5b8c2718ae562dc3970fbd603a9423cfc4a159137519695ce5fd0
-review: 002b53bb9d93d79300098f451554cb856045e319ede1ceb0040efb6dd1fc02a0
+review: 8a0f1fb02e4bf0a42690a7f62d593aace8ecf1501727b2e404fac8df23bf3673
 ---
 Conversation state
 of the Orchestrator — the stored system prompt, the scan mark, the prune switches, the recommendation behaviour and the denied recommendations — is kept with the chat log and ends with its reset.

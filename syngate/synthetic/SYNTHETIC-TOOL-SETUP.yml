@@ -2,8 +2,8 @@
 parents: [ORCHESTRATOR-RECOMMEND-MODEL, SYNTHETIC-EXECUTION, SYNTHETIC-TOOLS]
 order: 430
 sources: [src/ai_scratcher/prompts/setup.md]
-test: 36796a94eb7fd16e5b773adb902f706cc316d67bb3ab904294c2c979106f952e
-review: 78979c4e622f0304a3297353661270c972a2dfe472a938b1829e8354d3a31be7
+test: 33db89914fcc8a790185bb43ce4f884837d2a01a8ab6b13b8bf1871832ab4c3f
+review: 9a13bd86ff3675b02f30daf67a9692e3a11671caf32bc937e5dae792efa5c9e5
 ---
 Setup tool
 lets an answer read the models a chat may run on and recommend one of them with its reason; it names no permission.

@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-IMAGE]
 order: 30
-test: ~
+test: f35e0e9d4a7bc16e4711396f249768f375746455ff47b86efab15af64439c5b6
+review: dd74be7cd70e5f7fa2000e7993d499f49038242890ee64e53cdf2738011b96ee
 ---
 Subagent media delivery
 brings the child’s reply parts into the originating conversation alongside its report for foreground and background completion, without exposing its steps.

@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-AGENT-SKILLS]
 order: 30
-test: ~
+test: 81d2cad3f207feeb8cca72a6c4abdafc37448afdb882c661adc6f7cc6fa36f0a
+review: 156391cb9b1fcee7371412da5a52d9779265e0d9999818e5de70fe0b3020f083
 ---
 Off-context skill lookup
 returns a requested skill only when the agent lists it and its delivery matches the connection.

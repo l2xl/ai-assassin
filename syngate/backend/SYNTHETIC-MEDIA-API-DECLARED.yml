@@ -1,7 +1,7 @@
 ---
 parents: [SYNTHETIC-MEDIA-API]
-test: d23e7c14c10a348275025e675af2eeafa993b6342dc0d2eea17ef3290f4061c8
-review: d54f2dbf48107a3a7cca1952e4b2b5fc82f38cbac7283b88ec3509d873d852ea
+test: 2b8ef470e889d0af7a741e29b7073e735bdc6382b07167f0f1f9379f566bf43c
+review: 35f8a772ce34850bf0e6f5e5d0ee7069cc2ab4ac061e087ff1b5162e3a00afdc
 ---
 Declared API model media
 uses the model’s declaration before the connection’s, defaulting to four image inputs and no outputs, and rejects unsupported declarations such as video input before dispatch.

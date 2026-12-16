@@ -2,7 +2,7 @@
 parents: [ASSASSIN-UI-CONTENT]
 order: 150
 test: d55253be036bca58183244d8f078d07069e9449e944757c09e07b586e7e25ecc
-review: 05fc680af0c284d42b141902f6b7551cfb2caefb9d5928dd9acd190d1f470f72
+review: 1bb740a371bcbcfba47b6c0a9fe7affce0afd3b074936b449f1b6dcde9b87b8a
 ---
 AI chat
 is part of every item's block in the content panel, the item's statement being the first message of the exchange and shown once as the content itself.

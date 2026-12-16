@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 40
-test: 3d448476b22eef5cefee9b19840031f6f4eeb4bc27664126d77094fb1619989c
-review: 4dcafcea87f55cf023d270dff4ed3a18e98e5f043a31673712bac606f8491ffa
+test: 473f86f35ff426ccd0cb6ff285fbbcbf1d38c80e9de3722d256f0ccdf5c7b0bd
+review: 1d05c07ae29088d37559407c852e93e46728a7d8c8ca9468d54aed37be817092
 ---
 Synthetic subscription
 on the socket sends a `chat` event on every change of a session's state, a `step` event for every step a running turn appends, a `wire` event for entries of a subscribed session's wire log and a `services` event with the current routes and setup progress to every subscriber when the first setup's step changes.

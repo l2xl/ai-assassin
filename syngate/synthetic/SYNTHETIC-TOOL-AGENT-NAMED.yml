@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-TOOL-AGENT]
 order: 20
-test: e8859afc4a88fe708a51997c62193c259887b456897b0432c96453f1abe1dfd6
-review: 8db739a425cb5e8760bcfb242e12afedbdfe4304a3f293751855ca83352ead18
+test: 4b919e24f040ebd97227f6fdc026fab517371088e2c8cd903ff7e5784db170db
+review: 4318511034eeaf42f762d34cdc05fd4947d7592f81157f38ede30a4d0bef297f
 ---
 Named agent call
 starts a listed off-context agent in a new chat with the full request in `prompt` and returns its report. The harness refuses delegation to orchestrator agents.

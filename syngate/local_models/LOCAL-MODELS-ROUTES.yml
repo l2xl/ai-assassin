@@ -1,8 +1,8 @@
 ---
 parents: [LOCAL-MODELS-PRESET]
 order: 60
-test: 730debecd24b5001138ddbc18a7a1a001accd0ff5db1f419d8fd411d279ad9b7
-review: cae62418dffa411219d49458751c8bbb19cdfc65e9bf40d4b2a562cce3d15c75
+test: 1951cade091cf22e53b35389b9b7fe11e8e34b287176dfc794d2f944d7b7513a
+review: dbdbe4376769ba6c3c73814653ee9cdef859ad9e885ffb2234a6f97eaa14ebb9
 ---
 Routes command
 prints the settings that reach a preset: a connection for every model of a plain service, one serving no chat saying what it serves, and one connection for the models of a router.

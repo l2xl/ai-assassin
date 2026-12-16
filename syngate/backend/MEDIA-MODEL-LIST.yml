@@ -2,7 +2,8 @@
 parents: [SYNTHETIC-IMAGE]
 order: 20
 sources: [src/ai_scratcher/prompts/setup.md]
-test: ~
+test: 1c575ab4fcf6317ebef7d1b4336de391a730ec67a91caca445c3f0500b4d7aa1
+review: 6cab07f5b9ecb6d9369333a9dbee81dd9ab093b1efacd3968d9d2c1a8e974875
 ---
 Model inventory
 shows each connection and model’s accepted inputs and available output media types to the caller.

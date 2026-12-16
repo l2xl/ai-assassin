@@ -1,6 +1,7 @@
 ---
 parents: [SYNTHETIC-MEDIA, AI-CHAT]
 order: 420
+review: a6dbc18f76504b7c0b47ccb6a2eaee88f4901ff4e7b270b6670e97809a89cbe1
 ---
 Model-generated media
 can be returned in every chat as images, documents, audio or video, directly by the answering model or by a subagent on the exact connection and model the caller selects, without a separate generation tool or generator setup.

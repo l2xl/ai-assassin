@@ -1,7 +1,8 @@
 ---
 parents: [SYNTHETIC-IMAGE]
 order: 10
-test: ~
+test: e7f367d3d4a4981a4c2c91aa4791c1c24f29df454c47283e74fafecc3171e143
+review: 3b3ba267c0dd060e46329b05927610453c7178580c7578895772631eeff3c552
 ---
 Media-only replies
 finish the turn successfully with stored, visible parts even without text, while an answer with neither text nor media remains invalid.

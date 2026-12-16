@@ -1,8 +1,8 @@
 ---
 parents: [CLAUDE_CODE, SYNTHETIC-ANSWER]
 order: 490
-test: bdb197f2c99af0b0d7fab18e623111831e23e916d1cd47a276a7ec35a4d74af5
-review: e07824fe8e150c4329d4b00cd2159dfc39e91086f37b1af61a8cd2dc23e4ee65
+test: 6fd347a0de459c2043314c286fbc722753d01386494e11ac68d1786b8ecfe734
+review: 8f71faecbfa73123c0d70e2fe6fe52e2a844ef94186f5e5ba59e4423b1059523
 ---
 Answer schema
 of the Claude Code connector hands the calls of the tool library to the turn as the JSON schema of its structured answer, which carries the kind of the answer and its calls and has no field for text.

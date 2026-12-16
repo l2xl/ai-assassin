@@ -3,7 +3,7 @@ parents: [ORCHESTRATOR-PRUNE, SYNTHETIC-EXECUTION, SYNTHETIC-TOOLS]
 order: 440
 sources: [src/ai_scratcher/loglib.py, src/ai_scratcher/prompts/log.md]
 test: ae7c21d03c8059cfadbcee06179495a637d5f17df2a3dcfb2a8abbca84e4936f
-review: 069fb8422197535bb8f9084aaf3f017d4a760afb5558e84113024d8a55fa4562
+review: f292ccf633ebf9f4f22210340c8f9d7367a688c7262d9983f61ad41cfc7c494c
 ---
 Log tool
 reads back the record of every chat session: the turns of the sessions an address, a UID or a glob names one line each, and the parts of one turn — its user messages, steps and reply — one line each or one in full.

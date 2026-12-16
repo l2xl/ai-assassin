@@ -2,8 +2,8 @@
 parents: [SYNTHETIC-OFF-CONTEXT-AGENT]
 order: 80
 sources: [src/ai_scratcher/prompts/commit.md]
-test: 34537e8f29b04903c2c071d360f8bf8581bc22aeb39f79ce4e66ddf21b189bf2
-review: 41973f6691ef8e4c662c9cc04ad4915c6d98b8bdd9c8591f129d61cc815aff05
+test: 43d57224b9168c1db2904dda53fca67e7f141fd140be8cc341f761f4bc3db290
+review: bfefb125e5eeecd5d61ef1307ea5278283c93129df3bcb3598775178fbe3f98f
 ---
 Agent startup input
 adds the guarded working-tree status to the commit agent’s first request when it declares `git-status`, without granting another tool or changing the system prompt.

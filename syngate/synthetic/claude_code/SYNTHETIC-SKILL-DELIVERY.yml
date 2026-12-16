@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-SKILLS]
 order: -10
-test: b24a128f662fa2b3520d9db508fc723682ade4c37656e8933319c20faf27fc2a
-review: badb037a137507e56b5e57ec251a391ee80124ef45f46242e386b6f4ea9284d3
+test: 8147a0071582b42a138b52d83afb53c8b01b78e3bdaa88fdca16708f99488098
+review: 0abb74ad012733cdeb3537ae82c18065a22e2d6cf7ebfe7f9b91844eec553ee4
 ---
 Skill delivery
 named in a skill's front matter — `text` or `native` — lets the skill enter a system prompt, as a default skill or by an agent's list, only on a connection of that library delivery.

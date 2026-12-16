@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-SEED-CONTEXT]
 order: 10
-test: 1d260d4f04b9a338775c7ba94be729425105e1facadc2d9c5e7e05e46e7965b8
-review: 01260e8187051d74c3f7a92ed8743668d01aa085f387b5790eb397b4aec58330
+test: b6dfce2363ed64351023fcdcc2d8ae2c42d2da799bf299eb4772dbe29239c65f
+review: 269e6dde483b84736f79a351c2118d3fbe6abc6d2b2e132c1046a29936754d4e
 ---
 Context-bound agent
 starts with the project DAG projected onto one anchor item in its system prompt. The seed includes each ancestor, the anchor and its descendants once, with their full statements.

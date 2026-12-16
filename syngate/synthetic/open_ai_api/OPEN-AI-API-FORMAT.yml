@@ -1,8 +1,8 @@
 ---
 parents: [OPEN-AI-API]
 order: 65
-test: 80b51edf63954d347eae3cf1219df812869a8ae7fa1900f3c723158a774835e4
-review: c7186cf1cf541dbc686063b27be46fde8da565cd6df6104521aef681b49344aa
+test: 07915359bd569cc1484ae48b0addb63781c5e7b7a09414364fb37e046e8f21d2
+review: 9830ff058d11317c24140476b47db10baa715100c4ad752f7273b1f7c7e03044
 ---
 Response format fallback
 of a request whose response format the server refuses — naming the format, or calling the request invalid in an HTTP reply or a stream error event — sends it again with the answer schema in the strict form OpenAI requires, every object closed and its calls one object of every tool's fields, then without a schema, the model keeping the form that served.

@@ -3,8 +3,8 @@ parents: [ASSASSIN-UI-CONTENT, ASSASSIN-UI-MARKDOWN]
 order: 70
 sources: [src/ai_scratcher/assassin_ui.py, src/ai_scratcher/syngate_web_api.py]
 test: {read: fe27ffd7e9b0241f0f74d6a0e444ad268e8eb8575f912d0a86096e10f3bdac91, save: 82911a35de7eaf4c89caae553b765dcf28c26efda30443b0ac701d46f58d956b,
-  media_access: ~, media_view: ~}
-review: 66259345750d59afaf8169243fb95e2b36b631f933468be4af32217445e19273
+  media_access: d6ba050ecad2ab5931211616e9828a8795329833fb173f3735c0e75589a4b1f8, media_view: 4eb712c9305aa3b3ff2c743ccc793eeffe502add6551d5b881b7be2e67d3bff5}
+review: 09b2ebcd86d3cd74d63e0e08de9e0d58c4958c63a4bab5891ebbfcb83217cc57
 ---
 File view
 opens a linked project file inline as rendered markdown, verbatim text, an image preview or a native audio player. Only markdown is editable.

@@ -65,6 +65,20 @@ def test_unknown_field_is_rejected(syngate_tree):
     assert _matching(load_errors, "unknown field 'bogus'")
 
 
+@pytest.mark.syngate("SYNGATE-KIND-LEGACY")
+def test_legacy_kind_is_read_ignored_and_dropped_on_write(syngate_tree):
+    syngate_dir, make_item = syngate_tree
+    _seed_minimal(syngate_dir, make_item)
+    leaf = syngate_dir / "LEAF-1.yml"
+    leaf.write_text("---\nparents: [ROOT-1]\nkind: leaf\ntest: ~\n---\nLeaf\n\nthe leaf shall pass\n", encoding="utf-8")
+    items, load_errors, errors = _errors(syngate_dir)
+    assert load_errors == [] and errors == []
+    assert items["LEAF-1"].is_leaf and items["LEAF-1"].description == "Leaf\n\nthe leaf shall pass\n"
+    syngatelib.write_item(items["LEAF-1"])
+    assert "kind" not in syngatelib.parse_item(leaf.read_text(encoding="utf-8"))
+    assert syngatelib.load_tree(syngate_dir)[1] == []
+
+
 def test_unknown_parent_is_rejected(syngate_tree):
     syngate_dir, make_item = syngate_tree
     make_item(syngate_dir, "ROOT-1", "root shall exist", header="root")

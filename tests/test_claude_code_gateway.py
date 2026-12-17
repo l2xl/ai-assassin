@@ -33,7 +33,7 @@ print(json.dumps({"type": "result", "result": "done"}))
 '''
 
 
-@pytest.mark.syngate("CLAUDE_CODE-GATEWAY")
+@pytest.mark.syngate("CLAUDE_CODE-GATEWAY", "hot_reload")
 def test_gateway_hot_reloads_with_exclusive_auth_and_redacts_credentials(syngate_tree, monkeypatch):
     folder, make_item = syngate_tree
     root = folder.parent
@@ -93,3 +93,39 @@ def test_gateway_hot_reloads_with_exclusive_auth_and_redacts_credentials(syngate
     assert not observed.exists()
     app.settings_file.unlink()
     check("haiku", ambient)
+
+
+@pytest.mark.syngate("CLAUDE_CODE-GATEWAY", "literal_key")
+def test_gateway_literal_api_key_is_exclusive_redacted_and_validated(syngate_tree, monkeypatch):
+    folder, make_item = syngate_tree
+    root = folder.parent
+    make_item(folder, "ROOT", "Root")
+    app = assassin_ui.AssassinApp(root=root)
+    connector = app.connectors["claude_code"]
+    stub, observed = root / "claude_stub.py", root / "observed.json"
+    stub.write_text(STUB)
+    connector.cli = [sys.executable, str(stub)]
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "ambient-bearer")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "ambient-key")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "ambient-oauth")
+    monkeypatch.setenv("ENV_WINS_KEY", "env-wins")
+    literal = 'literal-"key"-kéy'
+    log = wirelog.store(root)
+    assert app.write_settings("claude_code", {"api_key": literal, "auth_type": "api_key"})
+    assert literal in app.wire_secrets()
+    with wirelog.bind(log, "ROOT/1", "ROOT/1:1"):
+        with pytest.raises(synthetic.connection_error, match="rejected redacted"):
+            connector.dispatch("seed", "reject", model="haiku")
+    assert json.loads(observed.read_text())["env"] == [None, None, literal, None]
+    payloads = [log.payload(entry) for entry in log.entries("ROOT/1")]
+    assert literal not in repr(payloads) and json.dumps(literal)[1:-1] not in repr(payloads)
+    assert app.write_settings("claude_code", {"api_key": literal, "api_key_env": "ENV_WINS_KEY", "auth_type": "api_key"})
+    assert connector.dispatch("seed", "check", model="haiku")[0] == "done"
+    assert json.loads(observed.read_text())["env"] == [None, None, "env-wins", None]
+    for bad in ("", "   ", 5, ["x"]):
+        observed.unlink(missing_ok=True)
+        assert app.write_settings("claude_code", {"api_key": bad})
+        with pytest.raises(synthetic.connection_error, match="api_key"):
+            connector.dispatch("seed", "check", model="haiku")
+        assert not observed.exists()

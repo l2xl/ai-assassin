@@ -561,7 +561,7 @@ def test_a_session_is_opened_resent_on_resume_written_only_once_answered_and_a_m
 def test_the_answer_schema_goes_as_response_format_and_a_json_object_answered_is_the_structured_answer(connection):
     fake, connector, entry = connection
     entry["tools"] = False  # the schema forms are under test
-    calls = {"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]}
+    calls = {"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]}
     fake.answer = [chunk(content=json.dumps(calls)[:20]), chunk(content=json.dumps(calls)[20:])]
     library = synthetic.load_prompts()
     assert connector.dispatch("seed", "Hi.", model="gpt-5.5", library=library)[0] == calls
@@ -584,7 +584,7 @@ def test_the_answer_schema_goes_as_response_format_and_a_json_object_answered_is
     assert synthetic.split_reply(connector.dispatch("seed", "Hi.", model="gpt-5.5")[0]) == (inside, None)  # a fenced example inside explicit text is not a second carrier
     fake.answer = [chunk(content="Just prose.")]
     assert connector.dispatch("seed", "Hi.", model="gpt-5.5")[0] == "Just prose."
-    block = '```syngate\n[{"tool": "query", "uid": "@"}]\n```'
+    block = '```syngate\n[{"tool": "query", "uid": "ROOT"}]\n```'
     for content, remark in (('\n<invoke name="query">\n</invoke>\n' + block, ""), ("Let me look first.\n" + block, "Let me look first.")):
         fake.answer = [chunk(content=content)]
         reply = connector.dispatch("seed", "Hi.", model="gpt-5.5")[0]
@@ -630,8 +630,8 @@ def test_a_refused_response_format_goes_again_strict_then_without_a_schema_and_t
     entry["models"] = ["gpt-5.5", "deepseek-flash"]
     library = synthetic.load_prompts()
     invalid = (400, json.dumps({"error": {"message": "Invalid schema for response_format 'answer': In context=('properties', 'tool'), schema must have a 'type' key."}}))
-    calls = {"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]}
-    fake.answers = [invalid, [chunk(content=json.dumps({"kind": "calls", "text": None, "calls": [{"tool": "query", "uid": "@", "name": None}]}))]]
+    calls = {"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]}
+    fake.answers = [invalid, [chunk(content=json.dumps({"kind": "calls", "text": None, "calls": [{"tool": "query", "uid": "ROOT", "name": None}]}))]]
     assert connector.dispatch("seed", "Hi.", model="gpt-5.5", library=library)[0] == calls  # the nulls the strict form asks for are dropped
     full, strict = (request["body"]["response_format"]["json_schema"]["schema"] for request in fake.chats())
     assert strict_objects(full) and strict_objects(strict) == []
@@ -643,7 +643,7 @@ def test_a_refused_response_format_goes_again_strict_then_without_a_schema_and_t
     connector.dispatch("seed", "Again.", model="gpt-5.5", library=library)
     assert len(fake.chats()) == 3 and strict_objects(fake.chats()[-1]["body"]["response_format"]["json_schema"]["schema"]) == []  # kept strict
     unavailable = (400, json.dumps({"error": {"message": "This response_format type is unavailable now"}}))
-    block = '```syngate\n[{"tool": "query", "uid": "@"}]\n```'
+    block = '```syngate\n[{"tool": "query", "uid": "ROOT"}]\n```'
     fake.answers = [unavailable, unavailable, [chunk(content=block)]]
     reply = connector.dispatch("seed", "Hi.", model="deepseek-flash", library=library)[0]
     assert synthetic.parse_reply(reply) == ("calls", calls["calls"])
@@ -662,7 +662,7 @@ def test_a_refused_response_format_goes_again_strict_then_without_a_schema_and_t
     # a channel's own validator calls the schema a generic invalid request: the format's refusal too, in an HTTP reply and in a stream error event
     entry["models"] = [*entry["models"], "gpt-6.2-sol", "gpt-6.3-astra"]
     generic = (400, json.dumps({"error": {"message": "invalid_request: Некорректный запрос: проверьте параметры и формат запроса"}}))
-    fake.answers = [generic, [chunk(content=json.dumps({"kind": "calls", "calls": [{"tool": "query", "uid": "@", "name": None}]}))]]
+    fake.answers = [generic, [chunk(content=json.dumps({"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT", "name": None}]}))]]
     assert connector.dispatch("seed", "Hi.", model="gpt-6.2-sol", library=library)[0] == calls
     assert len(fake.chats()) == 10 and "anyOf" not in fake.chats()[-1]["body"]["response_format"]["json_schema"]["schema"]["properties"]["calls"]["items"]
     event = json.dumps({"error": {"message": "invalid_request: Некорректный запрос", "type": "invalid_request_error", "code": "invalid_request", "status": 400}})
@@ -675,17 +675,36 @@ def test_a_refused_response_format_goes_again_strict_then_without_a_schema_and_t
 def test_the_reasoning_grows_as_a_step_and_the_usage_chunk_closes_the_turn(connection):
     fake, connector, _ = connection
     fake.answer = [chunk(reasoning="Thinking "), chunk(reasoning="it over."), chunk(content="Done."),
-                   chunk(usage={"prompt_tokens": 120, "completion_tokens": 7, "total_tokens": 127})]
+                   chunk(usage={"prompt_tokens": 120, "prompt_tokens_details": {"cached_tokens": 32}, "completion_tokens": 7, "total_tokens": 127})]
     steps = []
     assert connector.dispatch("seed", "Hi.", model="gpt-5.5", on_step=lambda step: steps.append(json.loads(json.dumps(step))))[0] == "Done."
     reasoning = [step for step in steps if step["kind"] == "reasoning"]
     assert reasoning[-1]["text"] == "Thinking it over."
-    assert steps[-1]["kind"] == "usage" and (steps[-1]["input_tokens"], steps[-1]["output_tokens"], steps[-1]["cost_usd"]) == (120, 7, None)
+    assert steps[-1]["kind"] == "usage" and (steps[-1]["input_tokens"], steps[-1]["cached_tokens"], steps[-1]["output_tokens"], steps[-1]["cost_usd"]) == (120, 32, 7, None)
     assert fake.requests[-1]["body"]["stream_options"] == {"include_usage": True}
     fake.answer = [chunk(content="Plain.")]
     steps.clear()
     connector.dispatch("seed", "Hi.", model="gpt-5.5", on_step=steps.append)
     assert [step["kind"] for step in steps] == ["usage"] and steps[0]["input_tokens"] is None
+
+
+def test_api_context_usage_requires_prompt_usage_and_a_configured_window(connection):
+    fake, connector, settings = connection
+    settings.update(max_tokens=1000, models=[{"id": "gpt-5.5", "context_window": 8000}])
+
+    def measure(prompt_tokens):
+        fake.answer = [chunk(content="Done."), chunk(usage={"prompt_tokens": prompt_tokens, "completion_tokens": 7,
+                                                            "prompt_tokens_details": {"cached_tokens": 500}})]
+        steps = []
+        connector.dispatch("seed", "Hi.", model="gpt-5.5", on_step=steps.append)
+        return {key: value for key, value in steps[-1].items() if key.startswith("context_")}
+
+    assert measure(2000) == {"context_tokens": 2000, "context_window": 8000}
+    assert measure(None) == measure(True) == {}
+    settings["models"][0]["context_window"] = True
+    assert measure(2000) == {}
+    settings["context_window"] = 16000
+    assert measure(2000) == {"context_tokens": 2000, "context_window": 16000}
 
 
 @pytest.mark.syngate("OPEN-AI-API-STOP")
@@ -826,7 +845,7 @@ def test_the_settings_report_the_family_and_tier_a_configured_model_declares_and
 @pytest.mark.syngate("OPEN-AI-API-PREAMBLE")
 def test_prose_a_gateway_joins_ahead_of_the_json_answer_is_its_text_and_the_object_ending_the_content_is_the_answer(connection, server, monkeypatch, tmp_path):
     fake, connector, entry = connection
-    calls = [{"tool": "query", "uid": "@"}]
+    calls = [{"tool": "query", "uid": "ROOT"}]
     notes = "I’ll check the item first.The token repository isn’t in the tree yet, so I’ll look."
     fake.answer = [chunk(content=notes), chunk(content=json.dumps({"calls": [{**calls[0], "diff": None}], "kind": "calls", "text": None}))]
     answer = connector.dispatch("seed", "Hi.", model="gpt-5.5")[0]
@@ -846,7 +865,7 @@ def test_prose_a_gateway_joins_ahead_of_the_json_answer_is_its_text_and_the_obje
     assert outcome["reply"] == "Corrected." and not {"FIRST", "SECOND"}.intersection(app._load())
     corrective = fake.chats()[-1]["body"]["messages"][-1]["content"]
     assert "No calls ran" in corrective and "competing" in corrective
-    block = '```syngate\n[{"tool":"query","uid":"@"}]\n```'
+    block = '```syngate\n[{"tool":"query","uid":"ROOT"}]\n```'
     for mixed in (block + "\n" + envelopes[0], envelopes[0] + "\n" + block):
         fake.answer = [chunk(content=mixed)]
         with pytest.raises(synthetic.protocol_error, match="competing"):
@@ -869,7 +888,7 @@ def test_consecutive_api_answers_share_one_validated_round(connection, server, m
     envelopes = [json.dumps(answer) for answer in (
         {"kind": "calls", "calls": [{**add, "diff": None}], "text": "First note."},
         {"kind": "calls", "calls": [read_back], "text": None},
-        {"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]},
+        {"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]},
         {"kind": "text", "text": "Last note."},
     )]
     done = chunk(content='{"kind":"text","text":"Finished after results."}')
@@ -885,7 +904,7 @@ def test_consecutive_api_answers_share_one_validated_round(connection, server, m
     answer = connector.dispatch("seed", "Check.", model="gpt-5.5")[0]
     commentary, calls = synthetic.split_reply(answer)
     assert commentary.split() == "First note. Last note.".split()
-    assert calls == [add, read_back, {"tool": "query", "uid": "@"}]
+    assert calls == [add, read_back, {"tool": "query", "uid": "ROOT"}]
     empty_calls = {"kind": "text", "text": "A", "calls": []}
     text_with_calls = {"kind": "text", "text": "B", "calls": [read_back]}
     assert synthetic.parse_reply(text_with_calls) == ("calls", [read_back])
@@ -905,7 +924,7 @@ def test_consecutive_api_answers_share_one_validated_round(connection, server, m
     refusal = fake.chats()[-1]["body"]["messages"][-1]["content"]
     assert "No calls ran" in refusal and "query.max_chars" in refusal
 
-    block = '```syngate\n[{"tool":"query","uid":"@"}]\n```'
+    block = '```syngate\n[{"tool":"query","uid":"ROOT"}]\n```'
     for tail in ('{"kind":', '{}', '[]', ' trailing prose', block,
                  '{"kind":"text","text":"Invalid calls","calls":{}}',
                  '{"kind":"calls","calls":[]}', '{"kind":"text","text":42}'):

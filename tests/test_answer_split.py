@@ -34,7 +34,7 @@ def test_text_beside_the_calls_of_an_answer_is_split_off_and_the_calls_apply():
     assert synthetic.parse_reply({"kind": "calls", "text": "Both.", "calls": calls}) == ("calls", calls)
     assert synthetic.parse_reply(f"Here you go:\n{block}\nDone.") == ("calls", calls)
     assert synthetic.split_reply(f"Here you go:\n{block}\nDone.") == ("Here you go:\n\nDone.", calls)
-    second = [{"tool": "query", "uid": "@"}]
+    second = [{"tool": "query", "uid": "LEAF-001"}]
     assert synthetic.split_reply(f"{block}\nthen\n```syngate\n{json.dumps(second)}\n```") == ("then", [*calls, *second])
     assert synthetic.split_reply("Plain prose.") == ("Plain prose.", None)
     assert synthetic.split_reply({"kind": "text", "text": "Talk."}) == ("Talk.", None)
@@ -50,7 +50,7 @@ def test_a_query_hands_the_text_of_a_mixed_answer_to_the_turn_as_a_message_and_r
     syngate_dir, make_item = syngate_tree
     make_item(syngate_dir, "ROOT", "Root branch\n", parents=())
     items, _ = syngatelib.load_tree(syngate_dir)
-    reply = {"kind": "calls", "text": "I will remove it.", "calls": [{"tool": "query", "uid": "@"}]}
+    reply = {"kind": "calls", "text": "I will remove it.", "calls": [{"tool": "query", "uid": "LEAF-001"}]}
     steps = []
     answer, session = synthetic.query({"mixed": Answering(reply)}, items, "ROOT", "Go.", "mixed", "model-a", "low", on_step=steps.append)
     assert answer == reply and session == "session-1"
@@ -68,7 +68,7 @@ def test_calls_written_as_native_tool_markup_without_a_call_block_are_refused_ba
     with pytest.raises(synthetic.protocol_error, match="tool-use markup"):
         synthetic.parse_reply(LEAKED)
     dsml = '<｜DSML｜function_calls>\n<｜DSML｜invoke name="query">\n</｜DSML｜invoke>\n</｜DSML｜function_calls>'
-    bare = {"tool": "query", "uid": "@"}
+    bare = {"tool": "query", "uid": "LEAF-001"}
     broken = '{"kind":"calls","calls":[{"tool":"query"} {"tool":"query"}]}'
     malformed = (LEAKED, dsml, bare, json.dumps(bare), json.dumps([bare]), json.dumps(bare) * 2, broken,
                  {"calls": [bare]}, {"kind": "typo", "calls": [bare]}, {"kind": "text", "text": [bare]},
@@ -83,7 +83,7 @@ def test_calls_written_as_native_tool_markup_without_a_call_block_are_refused_ba
     assert synthetic.parse_reply(example) == ('chat', example)
     for note in (LEAKED, dsml, broken, json.dumps(bare), example):
         assert synthetic.parse_reply({"kind": "text", "text": note}) == ("chat", note)
-    block = '```syngate\n[{"tool": "query", "uid": "@"}]\n```'
+    block = '```syngate\n[{"tool": "query", "uid": "LEAF-001"}]\n```'
     with pytest.raises(synthetic.protocol_error, match='bare tool calls'):
         synthetic.parse_reply(json.dumps(bare) + '\n' + block)
     assert synthetic.parse_reply('<invoke name="query">\n</invoke>\n' + block)[0] == "calls"  # beside a call block the markup is only stripped
@@ -104,7 +104,7 @@ def test_a_text_answer_carrying_no_text_is_refused_back_to_the_model_within_the_
         with pytest.raises(synthetic.protocol_error, match="carries no text"):
             synthetic.parse_reply(empty)
     assert synthetic.parse_reply({"kind": "text", "text": "Talk."}) == ("chat", "Talk.")
-    assert synthetic.parse_reply({"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]})[0] == "calls"  # calls need no text beside them
+    assert synthetic.parse_reply({"kind": "calls", "calls": [{"tool": "query", "uid": "LEAF-001"}]})[0] == "calls"  # calls need no text beside them
     app.connectors = {"echo": (scripted := Scripted({"kind": "text", "text": ""}, "", {"kind": "text", "text": "Read it."}))}
     outcome = turn(base, app, "ROOT", "Show the status.")
     assert len(outcome["applied"]) == 1 and outcome["applied"][0].startswith("- answer refused: ") and outcome["applied"][0].endswith("(×2)")
@@ -116,7 +116,7 @@ def test_a_text_answer_carrying_no_text_is_refused_back_to_the_model_within_the_
 @pytest.mark.syngate("SYNTHETIC-ANSWER-NO-CALLS")
 def test_an_empty_call_list_is_admitted_by_the_schema_ends_a_text_answer_and_refuses_a_calls_answer(server):
     base, app = server
-    query = {"tool": "query", "uid": "@"}
+    query = {"tool": "query", "uid": "LEAF-001"}
     assert synthetic.parse_reply({"kind": "text", "text": "Done.", "calls": []}) == ("chat", "Done.")  # an empty list is no call
     assert synthetic.parse_reply({"kind": "calls", "calls": [query]}) == ("calls", [query])
     for none in ({"kind": "calls", "calls": []}, {"kind": "calls", "text": "Reading the items first."}):  # a missing list is the empty one

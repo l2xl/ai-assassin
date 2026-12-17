@@ -96,7 +96,7 @@ SYNGATE_DIR = ROOT / "syngate"
 UID_RE = re.compile(r"^[A-Z](?:[A-Z0-9_-]*[A-Z0-9])?$")
 BINDING_NAME_RE = re.compile(r"^[a-z0-9_]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
-KNOWN_FIELDS = {"header", "description", "parents", "order", "sources", "test", "review", "tests", "reviewed"}
+KNOWN_FIELDS = {"header", "description", "parents", "order", "sources", "test", "review", "tests", "reviewed", "kind"}  # `kind`: legacy, read and ignored, never written back
 BODY_FIELDS = ("header", "description")  # the legacy spelling of the body; refused as attributes of a front matter
 FRONT_MATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*(?:\n|\Z)", re.DOTALL | re.MULTILINE)
 FEATURES = ("test", "review")
@@ -1153,9 +1153,9 @@ def item_fields(item):
             "setup": None if item.setup is None else dict(item.setup)}
 
 
-def add_item(items, uid, parents, description=None, kind="leaf", folder=None, order=0, sources=None, syngate_dir=None, clear=False):
-    """Scaffold a new item under `parents`; `kind` "leaf" carries a test binding
-    when the tree's test feature is on, "branch" never does. -> the written Item."""
+def add_item(items, uid, parents, description=None, tests=None, folder=None, order=0, sources=None, syngate_dir=None, clear=False):
+    """Scaffold a new item under `parents`, with the given test binding names, none for [], or the inherited default when omitted.
+    -> the written Item."""
     syngate_dir = Path(syngate_dir) if syngate_dir else SYNGATE_DIR
     if not UID_RE.match(uid or ""):
         raise tree_error(f"'{uid}' is not a valid UID")
@@ -1170,12 +1170,15 @@ def add_item(items, uid, parents, description=None, kind="leaf", folder=None, or
     if not directory.is_relative_to(syngate_dir.resolve()):
         raise tree_error(f"directory '{folder}' is outside the syngate tree")
     description = str(description or DEFAULT_DESCRIPTION)
-    directory.mkdir(parents=True, exist_ok=True)
     item = Item(uid=uid, path=directory / f"{uid}.yml",
                 description=description if description.endswith("\n") else description + "\n",
                 parents=parents, order=parse_order(order), sources=parse_sources(sources),
-                tests={None: None} if kind != "branch" and any(features(items, parent)["test"] for parent in parents) else None,
                 folder=str(directory.relative_to(syngate_dir.parent.resolve())))
+    if tests is None:
+        item.tests = {None: None} if any(features(items, parent)["test"] for parent in parents) else None
+    elif tests != []:
+        item.tests = parse_bindings({**items, uid: item}, item, tests)
+    directory.mkdir(parents=True, exist_ok=True)
     write_item(item)
     items[uid] = item
     _settle(items, parents, clear)  # the new child moves its parents' stamps

@@ -566,7 +566,7 @@ class api_connection:
                 models[entry["id"]] = {"name": str(entry.get("name") or entry["id"]), "key": entry.get("api_key"), "state": None, "strengths": strengths_line(entry.get("strengths")),
                                        "efforts": tuple(effort for effort in own if isinstance(effort, str)) if isinstance(own, list) else efforts,
                                        "media": declared_media(entry.get("media"), media), "serves": declared_kinds(entry.get("serves"), serves),
-                                       **declared_place(entry)}
+                                       "context_window": entry.get("context_window"), **declared_place(entry)}
         return config, models
 
     def queried(self, config):
@@ -1059,9 +1059,17 @@ class api_connection:
             on_step({"kind": "media", "parts": parts, "at": round(time.monotonic() - started, 2)})
         if not reply.strip():
             reply = "".join(heard.transcript)
-        on_step({"kind": "usage", "seconds": round(time.monotonic() - started, 2), "cost_usd": None,
-                 "input_tokens": (usage or {}).get("prompt_tokens"), "output_tokens": (usage or {}).get("completion_tokens"),
-                 "at": round(time.monotonic() - started, 2)})
+        usage = usage or {}
+        details, prompt_tokens = usage.get("prompt_tokens_details"), usage.get("prompt_tokens")
+        window = spec.get("context_window")
+        if not valid_budget(window):
+            window = config.get("context_window")
+        measurement = {"context_tokens": prompt_tokens, "context_window": window} if (
+            type(prompt_tokens) is int and prompt_tokens >= 0 and valid_budget(window)) else {}
+        elapsed = round(time.monotonic() - started, 2)
+        on_step({"kind": "usage", "seconds": elapsed, "cost_usd": None, "input_tokens": prompt_tokens,
+                 "cached_tokens": details.get("cached_tokens") if isinstance(details, dict) else None,
+                 "output_tokens": usage.get("completion_tokens"), "at": elapsed, **measurement})
         if finish == "length":
             raise connection_error(f"{label} cut the answer at its output limit of {body['max_tokens']} tokens: raise `max_tokens` of the connection {self.name}")
         used = heard.called()

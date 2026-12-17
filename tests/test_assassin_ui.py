@@ -452,7 +452,7 @@ def test_move_repoints_or_adds_the_parent_link_and_guards_the_dag(server, syngat
 def test_new_and_delete_manage_item_files(server, syngate_tree):
     base, app = server
     syngate_dir, _ = syngate_tree
-    status, _ = call(base, app, "/api/new", {"uid": "LEAF-003", "parents": ["ROOT"], "dir": "syngate/sub", "kind": "leaf"})
+    status, _ = call(base, app, "/api/new", {"uid": "LEAF-003", "parents": ["ROOT"], "dir": "syngate/sub"})
     assert status == 200
     created = syngatelib.parse_item((syngate_dir / "sub" / "LEAF-003.yml").read_text())
     assert created["parents"] == ["ROOT"] and created["test"] is None
@@ -1201,6 +1201,81 @@ def test_the_clear_mark_stands_on_the_right_border_level_with_a_reply_line_holdi
     assert page.eval(f"{line}.value") == ""  # nothing kept to come back
     after = live_chat(base, app, "LEAF-001")
     assert [after["log"], after["session"]] == [before["log"], before["session"]] and tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf."
+
+
+@pytest.mark.syngate("AI_CHAT-SESSION-COST")
+def test_session_cost_above_the_reply_editor_totals_only_the_displayed_sessions_reported_costs(server, chrome):
+    class UsageConnector(EchoConnector):
+        def dispatch(self, context, text, model=None, effort=None, modes=(), session=None, on_step=None, stopped=None):
+            costs = {"first": (0.0625, 0.0625), "second": (None, 0), "third": (0.375,)}[heard(text)]
+            for at, cost in enumerate(costs, 1):
+                on_step({"kind": "usage", "seconds": 1, "cost_usd": cost, "at": at})
+            return {"kind": "text", "text": "Replied."}, "session-1"
+
+    page = item_page(server, chrome, echo=UsageConnector())
+    summary = f"{LEAF_BLOCK}.querySelector('.session-summary')"
+    cost = f"{summary}.querySelector('.session-cost').textContent"
+    assert page.eval(f"{summary}.hidden") is True
+    enter_reply(page, "LEAF-001")
+    assert page.eval(cost) == "session cost unavailable"
+    assert page.eval(f"{summary}.getBoundingClientRect().bottom <= {LEAF_BLOCK}.querySelector('.chat-input').getBoundingClientRect().top")
+    for count, (message, expected) in enumerate([
+        ("first", "session cost $0.13"),
+        ("second", "session cost $0.13 reported · some costs unavailable"),
+        ("third", "session cost $0.50 reported · some costs unavailable"),
+    ], 1):
+        send(page, "LEAF-001", message)
+        page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === {count}")
+        assert page.eval(cost) == expected
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
+    assert page.eval(f"{summary}.hidden") is True
+    enter_reply(page, "LEAF-001")
+    assert page.eval(cost) == "session cost unavailable"
+
+
+@pytest.mark.syngate("AI_CHAT-CONTEXT-USAGE")
+def test_context_usage_gauge_shows_the_latest_measurement_in_the_displayed_session(server, chrome):
+    class UsageConnector(EchoConnector):
+        def dispatch(self, context, text, model=None, effort=None, modes=(), session=None, on_step=None, stopped=None):
+            tokens, window = {"first": (2000, 8000), "second": (5000, 8000), "third": (None, None)}[heard(text)]
+            on_step({"kind": "usage", "seconds": 1, "input_tokens": 7000, "cached_tokens": 1000, "output_tokens": 20,
+                     "context_tokens": tokens, "context_window": window, "at": 1})
+            return {"kind": "text", "text": "Replied."}, "session-1"
+
+    page = item_page(server, chrome, echo=UsageConnector())
+    summary = f"{LEAF_BLOCK}.querySelector('.session-summary')"
+    gauge = f"{summary}.querySelector(':scope > .session-cost + .context-usage')"
+
+    def assert_summary_geometry():
+        for width in ("", "14rem"):
+            gap, right, above, centers, fits = page.eval(f"""(() => {{
+                const summary = {summary}, panel = summary.parentElement;
+                panel.style.maxWidth = {json.dumps(width)};
+                const rect = (el) => el.getBoundingClientRect();
+                const cost = rect(summary.querySelector('.session-cost')), gauge = rect({gauge});
+                const editor = rect(panel.querySelector('.chat-input'));
+                const result = [gauge.left - cost.right, editor.right - gauge.right,
+                    editor.top - rect(summary).bottom, (cost.top + cost.bottom - gauge.top - gauge.bottom) / 2,
+                    cost.left >= editor.left - 1 && summary.scrollWidth <= summary.clientWidth + 1];
+                panel.style.maxWidth = '';
+                return result;
+            }})()""")
+            assert 0 < gap <= 12 and abs(right) <= 1 and above >= 0 and abs(centers) <= 1 and fits, width
+
+    enter_reply(page, "LEAF-001")
+    assert page.eval(f"{summary}.querySelector('.session-cost').textContent") == "session cost unavailable"
+    assert page.eval(f"{gauge}.textContent") == "context usage unavailable"
+    assert_summary_geometry()
+    for count, (message, percent) in enumerate([("first", 25), ("second", 62.5), ("third", 62.5)], 1):
+        send(page, "LEAF-001", message)
+        page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === {count}")
+        assert page.eval(f"{gauge}.textContent") == f"context usage {round(percent + 0.01)}%"
+        assert page.eval(f"Number({gauge}.querySelector('[role=meter]').getAttribute('aria-valuenow'))") == percent
+        assert page.eval(f"parseFloat({gauge}.querySelector('.context-usage-fill').getAttribute('stroke-dasharray'))") == percent
+    assert_summary_geometry()
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
+    enter_reply(page, "LEAF-001")
+    assert page.eval(f"{gauge}.textContent") == "context usage unavailable"
 
 
 MENTION = "(() => { const pop = document.getElementById('mention-hint'); return [pop.matches(':popover-open'), [...pop.querySelectorAll('.mention-entry')].map((e) => e.dataset.kind + ':' + e.dataset.value + (e.getAttribute('aria-selected') === 'true' ? '*' : ''))]; })()"
@@ -2074,7 +2149,7 @@ def _chat(server, *replies, uid="ROOT"):
 @pytest.mark.syngate("AI_CHAT-040")
 def test_a_tree_call_answer_is_applied_to_the_tree_with_or_without_text_beside_its_calls(server, syngate_tree):
     syngate_dir, _ = syngate_tree
-    calls = [{"tool": "add", "uid": "NEW-001", "description": "New branch\n\nIt groups.", "kind": "branch"},
+    calls = [{"tool": "add", "uid": "NEW-001", "description": "New branch\n\nIt groups.", "tests": []},
              {"tool": "add", "uid": "NEW-002", "parent": "NEW-001", "description": "New leaf\n\nIt shall be new.\n"},
              {"tool": "move", "uid": "LEAF-001", "to": "NEW-001", "before": "NEW-002"},
              {"tool": "remove", "uid": "NEW-002"}]
@@ -2100,7 +2175,7 @@ def test_a_rename_carries_the_items_sessions_and_the_anchor_to_the_new_uid_and_i
     syngate_dir, _ = syngate_tree
     batch = lambda *calls: "```syngate\n" + json.dumps(list(calls)) + "\n```"
     gated = GatedConnector()
-    app.connectors = {"echo": CallsConnector(batch({"tool": "rename", "uid": "@", "new_uid": "TOP"}, {"tool": "query", "uid": "@"}), "Renamed."), "gated": gated}
+    app.connectors = {"echo": CallsConnector(batch({"tool": "rename", "uid": "@", "new_uid": "TOP"}, {"tool": "query", "uid": "TOP"}), "Renamed."), "gated": gated}
     setup = {"connector": "echo", "model": "model-a", "effort": "low", "modes": ["tree"]}
     call(base, app, "/api/chat/ROOT", setup)
     chat = app.chats["ROOT"]
@@ -2238,7 +2313,7 @@ def test_a_turn_is_awaited_on_the_server_and_a_reloaded_page_re_attaches_to_it(s
 @pytest.mark.syngate("AI_CHAT-STOP-BUTTON")
 def test_while_a_turn_runs_the_hide_pill_is_a_stop_button_pressed_once_and_the_turn_reads_as_stopped(server, chrome):
     _, app = server
-    gated = NarratingConnector({"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]})
+    gated = NarratingConnector({"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]})
     gated.more.set()
     page = open_chat(server, chrome, echo=gated)
     pills = f"[Boolean({LEAF}.querySelector('.block-ai .chat-hide')), Boolean({LEAF}.querySelector('.block-ai .chat-stop')), Boolean({LEAF}.querySelector('.chat-pill.busy'))]"
@@ -2267,7 +2342,7 @@ def test_while_a_turn_runs_the_hide_pill_is_a_stop_button_pressed_once_and_the_t
     assert page.eval(f"[...{LEAF}.querySelectorAll('.chat-msg.stopped .msg-tools button')].map((el) => el.className)") == ["msg-fold"]  # not an error: no retry, nothing to keep
     assert page.eval(pills) == [True, False, False] and page.eval("state.stopping.size") == 0
     assert page.eval(f"{LEAF}.querySelector('.chat-msg.stopped + .turn-activity .turn-head').textContent").startswith("2 tool calls · 2 subagents · 1 file changed · ")  # a tally, never a fold
-    request = f"[...{LEAF}.querySelectorAll('.chat-step.call-request .step-line')].find((line) => line.textContent.startsWith('query@'))"
+    request = f"[...{LEAF}.querySelectorAll('.chat-step.call-request .step-line')].find((line) => line.textContent.startsWith('queryROOT'))"
     response = f"[...{LEAF}.querySelectorAll('.chat-step.call-response .call-text')].find((text) => text.textContent.startsWith('LEAF-001: '))"  # every call a request line and its response
     page.eval(f"{request}.click()")
     assert page.eval(f"[{request}.tagName, {response}.closest('.turn-step').querySelector('.step-line').tagName, [...{request}.parentElement.querySelectorAll('.step-detail .step-label')].map((el) => el.textContent)]") == ["BUTTON", "BUTTON", ["call"]]  # a read is not applied
@@ -2385,21 +2460,28 @@ class CostedConnector(EchoConnector):
     """Echoes after a closing usage step, as the Claude Code connector reports the CLI's result event."""
 
     def dispatch(self, context, text, on_step=None, **kwargs):
-        on_step({"kind": "usage", "seconds": 48.2, "cost_usd": 0.123, "input_tokens": 12345, "output_tokens": 3210, "at": 48.2})
+        on_step({"kind": "usage", "seconds": 48.2, "cost_usd": 0.10, "input_tokens": 12000, "cached_tokens": 2000, "output_tokens": 3000, "at": 48.2})
+        on_step({"kind": "usage", "seconds": 48.2, "cost_usd": 0.023, "input_tokens": 345, "cached_tokens": 100, "output_tokens": 210, "at": 48.2})
         return super().dispatch(context, text, **kwargs)
 
 
 @pytest.mark.syngate("AI_CHAT-TURN-COST", "header")
-def test_every_reply_closes_with_an_activity_header_carrying_the_wall_time_cost_and_tokens_when_known(server, chrome):
+def test_every_reply_closes_with_an_activity_header_carrying_start_wall_time_and_tokens_when_known(server, chrome):
     page = open_chat(server, chrome, echo=EchoConnector(), costed=CostedConnector("Costed"))
     send(page, "LEAF-001", "Plain")
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai')")
     heads = f"[...{LEAF}.querySelectorAll('.chat-msg + .turn-activity .turn-head')].map((el) => [el.tagName, el.textContent.trim(), getComputedStyle(el).borderTopStyle === 'none' && !el.classList.contains('pill')])"
-    assert page.eval(heads) == [["SPAN", "no steps", True]]  # a turn without steps still shows the line, and it unfolds to nothing; no pill on the reply's rule
+    base, app = server
+    status = lambda m: page.eval(f"new Date({m['started_at']} * 1000).toLocaleTimeString() + ' · ' + seconds({m['elapsed_seconds']})")
+    plain = live_chat(base, app, "LEAF-001")["log"][-1]
+    assert "steps" not in plain and page.eval(heads) == [["SPAN", status(plain), True]]
     pick(page, "connector", "costed")
     send(page, "LEAF-001", "Costed")
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg.ai').length === 2")
-    assert page.eval(heads) == [["SPAN", "no steps", True], ["SPAN", "48 s · $0.12 · 12k in / 3.2k out", True]]
+    costed = live_chat(base, app, "LEAF-001")["log"][-1]
+    assert plain["started_at"] <= costed["started_at"] <= costed["time"]
+    assert 0 <= costed["elapsed_seconds"] < 48.2
+    assert page.eval(heads) == [["SPAN", status(plain), True], ["SPAN", status(costed) + " · 12k in / 2.1k cached / 3.2k out", True]]
     assert page.eval(f"{LEAF}.querySelectorAll('.chat-msg.user + .turn-activity').length") == 0
 
 
@@ -3286,7 +3368,7 @@ def test_every_message_carries_its_marks_on_the_border_lines_shown_under_the_poi
 @pytest.mark.syngate("AI_CHAT-TURN-BLOCKS")
 def test_a_turns_steps_are_blocks_of_the_log_in_order_each_call_its_own_line_unfolding_to_its_input_and_result(server, chrome):
     _, app = server
-    batch = [{"tool": "query", "uid": "@"}, {"tool": "context", "uid": "@"}]
+    batch = [{"tool": "query", "uid": "LEAF-001"}, {"tool": "context", "uid": "@"}]
     narrated = NarratingConnector({"kind": "calls", "text": "Let me look first.", "calls": batch})
     narrated.more.set()
     narrated.release.set()
@@ -3302,7 +3384,7 @@ def test_a_turns_steps_are_blocks_of_the_log_in_order_each_call_its_own_line_unf
     assert page.eval(blocks) == [
         ["chat-msg user", "Hi"], *round,
         ["chat-msg ai interim", "Let me look first."],  # said beside the calls: an AI message of its own, before what the calls brought
-        ["chat-step call-request", "query@"], ["chat-step call-response", "LEAF-001: {\"uid\": \"LEAF-"],  # every call of the batch: its request, its response
+        ["chat-step call-request", "queryLEAF-001"], ["chat-step call-response", "LEAF-001: {\"uid\": \"LEAF-"],  # every call of the batch: its request, its response
         ["chat-step call-request", "context@"], ["chat-step call-response", sent_context], *round,  # less the heading naming the call again
         ["chat-msg ai", "late reply to Results of"],  # the reply is the last block, no step folded under it
         ["turn-activity", "2 tool calls · 2 subagen"]]
@@ -3356,7 +3438,7 @@ def queue(page, text, now=False):
 def test_a_message_sent_while_a_turn_runs_is_queued_reaches_the_ai_at_its_next_step_or_next_turn_and_can_be_withdrawn(server, chrome):
     _, app = server
     first, second = threading.Event(), threading.Event()
-    connector = QueueConnector(({"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]}, first), ({"kind": "text", "text": "Took it."}, second),
+    connector = QueueConnector(({"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]}, first), ({"kind": "text", "text": "Took it."}, second),
                                ({"kind": "text", "text": "And that."}, None))
     page = open_chat(server, chrome, echo=connector)
     send(page, "LEAF-001", "First")

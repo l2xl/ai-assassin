@@ -52,7 +52,7 @@ def _mutate(run):
 def cmd_add(args):
     def run(items):
         item = syngatelib.add_item(items, args.uid, args.parent, description=args.description,
-                                   kind="branch" if args.branch else "leaf", folder=args.dir, order=args.order,
+                                   tests=args.tests, folder=args.dir, order=args.order,
                                    sources=args.source, clear=args.clear_review)
         return f"created {item.path.relative_to(syngatelib.ROOT)}"
     return _mutate(run)
@@ -545,7 +545,8 @@ def main():
     p.add_argument("--order", type=int, default=0)
     p.add_argument("--description", help="the body: its first line names the item in the outline")
     p.add_argument("--source", action="append", help="root-relative key source file read into the seed context; repeatable")
-    p.add_argument("--branch", action="store_true", help="carry no test binding of its own")
+    p.add_argument("--tests", nargs="*", metavar="NAME",
+                   help="binding names; no names means no binding, '' means the default, omitted inherits the parent's test switch")
     p.set_defaults(func=cmd_add)
 
     p = mutation("edit", "change an item's description, key sources, sibling order or test setup")
@@ -573,7 +574,7 @@ def main():
     p = mutation("delete", "remove a childless item")
     p.set_defaults(func=cmd_delete)
 
-    for name, help, func in (("query", "print an item as JSON: description, parents, sources, children and kind", cmd_query),
+    for name, help, func in (("query", "print an item as JSON: UID, description, parents, sources, children, and any test bindings or setup", cmd_query),
                              ("context", "print the seed AI-context of an item as an AI call anchored at it is formed", cmd_context)):
         p = sub.add_parser(name, help=help)
         p.add_argument("uid")

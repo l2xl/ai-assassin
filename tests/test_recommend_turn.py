@@ -127,7 +127,7 @@ def test_a_setup_call_of_the_chats_model_naming_another_is_a_recommendation_and_
 @pytest.mark.syngate("ORCHESTRATOR-RECOMMEND-ANYTIME")
 def test_a_setup_call_is_accepted_at_any_answer_of_a_session_as_the_sole_call_of_that_answer(server):
     base, app = server
-    app.connectors = {"echo": (echo := Listed(calls({"tool": "query", "uid": "@"}), calls({"tool": "models"}, PICK), calls(PICK))), "big": (big := Big())}
+    app.connectors = {"echo": (echo := Listed(calls({"tool": "query", "uid": "LEAF-001"}), calls({"tool": "models"}, PICK), calls(PICK))), "big": (big := Big())}
     outcome = turn(base, app, "ROOT", "Pick.", modes=[], recommendations="auto")
     assert outcome["applied"] == [f"- setup big-1 refused: {recommend.SOLE_REFUSED}", "model → big-1: hard"], outcome
     assert echo.heard[2]["text"].endswith(f"- setup big-1 refused: {recommend.SOLE_REFUSED}")  # the models call beside it ran, the setup call did not
@@ -154,7 +154,7 @@ def test_an_asked_recommendation_holds_the_turn_until_the_user_accepts_or_denies
 @pytest.mark.syngate("ORCHESTRATOR-RECOMMEND-RESTART")
 def test_an_accepted_model_takes_the_turn_over_in_a_new_session_holding_what_the_turn_did_so_far(server):
     base, app = server
-    app.connectors = {"echo": (echo := Listed(calls({"tool": "query", "uid": "@"}), calls(PICK))), "big": (big := Big())}
+    app.connectors = {"echo": (echo := Listed(calls({"tool": "query", "uid": "LEAF-001"}), calls(PICK))), "big": (big := Big())}
     outcome = turn(base, app, "ROOT", "Pick.", modes=[], recommendations="auto")
     rec = recommend.model_recommendation("big", "big-1", "hard")
     assert 'media' not in PICK and not app.chats['ROOT'].log[-1].get('media')

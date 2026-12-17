@@ -1,11 +1,11 @@
 ---
 parents: [ASSASSIN-SETTINGS, CLAUDE_CODE]
 order: 500
-sources: [src/ai_scratcher/synthetic.py]
-test: 04e825b2c67491f38ce00d1dfc1866ed32df4e9ac4f5ce82e4eb514daa0e6880
+sources: [src/ai_scratcher/claude_code.py]
+test: {hot_reload: ~, literal_key: ~}
 review: fca4ab0d7de83d522cc1b548a9b14d425f0ac9b5614c0793088d648a3ad06767
 ---
 Claude Code gateway settings
-apply endpoint, credential and model routing changes to the next CLI call without loading Claude’s user, project or local settings; an explicit credential takes precedence over ambient authentication, is redacted from diagnostics, and fails before launch if missing. Without a block, the connector behaves as before.
+apply endpoint, credential and model routing changes to the next CLI call without loading Claude’s user, project or local settings; an explicit credential, given either as the environment variable named by `api_key_env` or literally as `api_key`, takes precedence over ambient authentication, is redacted from diagnostics, and fails before launch if missing or empty. Where both are given, `api_key_env` is used. Without a block, the connector behaves as before.
 
 [design/connections/claude_code_gateway.md](design/connections/claude_code_gateway.md)

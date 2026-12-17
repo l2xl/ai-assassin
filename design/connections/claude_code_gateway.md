@@ -23,9 +23,12 @@ call. Exporting a variable in a separate shell does not change an already-runnin
 - `base_url` overrides the child's `ANTHROPIC_BASE_URL`. If omitted, the environment is left as it was.
 - `api_key_env` names the server environment variable supplying the credential. An unset, empty,
   or whitespace-only value fails before launch, even when another credential is available.
-- With `api_key_env`, `auth_type` selects `bearer` (the default, `ANTHROPIC_AUTH_TOKEN`) or `api_key`
+- `api_key` gives the credential literally, for setups where an environment variable is impractical;
+  it is stored in plain text in `assassin_settings.json`, so prefer `api_key_env`. A non-string or
+  blank value fails before launch. If both are given, `api_key_env` is used.
+- With either, `auth_type` selects `bearer` (the default, `ANTHROPIC_AUTH_TOKEN`) or `api_key`
   (`ANTHROPIC_API_KEY`, for `x-api-key`). The explicit credential replaces inherited values of both
-  auth variables and `CLAUDE_CODE_OAUTH_TOKEN` in the child. Without `api_key_env`, authentication
+  auth variables and `CLAUDE_CODE_OAUTH_TOKEN` in the child. Without either, authentication
   is unchanged.
 - `model_aliases` replaces `--model` for matching aliases only. The model picker, chat setup, and
   effort selection still use the connector's regular aliases.

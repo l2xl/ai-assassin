@@ -33,9 +33,11 @@ calls:
 Use exactly one of `uid`, `name` or `session`. Delegating by `uid` or `name` starts a subagent in a fresh chat, even if another session is busy.
 
 - **Context-bound** — `{"tool": "agent", "uid": "AREA-010"}` asks the child to carry out that item's statement and report. Its seed context already contains the DAG view focused on that item. Use `edit` first for missing requirements. An optional `prompt` adds only request-specific details, up to 300 characters. Longer prompts are refused. Never repeat statements, designs or sources. Ordinary delegation to your own anchor (`@`) is refused.
-- **Off-context** — `{"tool": "agent", "name": "commit", "prompt": "Commit the changes."}` starts `commit/s`. Choose an available agent such as `commit` or `test`. Give the full request in `prompt`. The child has its own instructions and receives neither a DAG seed nor your transcript.
+- **Off-context** — `{"tool": "agent", "name": "general", "prompt": "Read the release notes and report any changes to the API. Leave files unchanged."}` starts `general/s`. Give the full brief in `prompt`, without the item length limit. The child receives neither a DAG seed nor your transcript. Choose `general` for self-contained work, or a listed specialist such as `commit` or `test` for its specific task.
 
-An item inherits your setup. A named agent uses the first available chat model on its route. To override, supply a listed `connection` and `model` pair, optionally with a listed `effort`. Unlisted pairs are refused. You can specify `modes` for an item.
+`general` can use the project's offered tools, skills and callable agents, including another `general`, within your permissions. Passive WebSurf needs no interactive permission. Enable Interactive WebSurf in the calling chat before delegating `fill` or `mouse`.
+
+An item or `general` inherits the calling chat's current connection, model and effort. A specialist uses the first available chat model on its route. To override, supply a listed `connection` and `model` pair, optionally with a listed `effort`. Unlisted pairs are refused. You can specify `modes` for an item.
 
 For model-generated media use `{"tool":"agent","uid":"@","connection":"…","model":"…","media":"image/png","prompt":"…"}`. The model must declare the requested output MIME type. Model changes follow the chat's recommendation controls. Denial starts no substitute. You receive the reply media without the child's transcript.
 

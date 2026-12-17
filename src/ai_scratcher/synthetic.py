@@ -37,7 +37,7 @@ class prompt(NamedTuple):
     """One Markdown prompt named by file stem, with front matter and body text. Its `kind` is skill, tool or agent.
     Default skills enter the default prompt and default tools reach both kinds of chat. A skill's `delivery` limits it
     to matching connections. A tool's `calls` specify required strings and optional JSON schema properties.
-    Off-context agents list `tools` and `skills`, with optional matching `examples` and startup `prefill`.
+    Off-context agents list `tools` and `skills` or use the `project_offer`, with optional matching `examples` and startup `prefill`.
     Orchestrator agents declare their answer `schema`. The offer checks `requires` and uses `rank` to choose
     among alternatives for a `feature`."""
     name: str
@@ -56,6 +56,7 @@ class prompt(NamedTuple):
     rank: int | None = None
     prefill: str | None = None
     user_only: bool = False
+    project_offer: bool = False
 
 
 def names_of(value):
@@ -82,7 +83,7 @@ def read_prompt(path):
                   meta["delivery"] if meta.get("delivery") in DELIVERIES else None, requirements_of(meta.get("requires")),
                   str(meta["feature"]) if meta.get("feature") else None, rank_of(meta.get("rank")),
                   meta.get("prefill") if meta.get("kind") == "agent" and meta.get("prefill") == "git-status" else None,
-                  meta.get("user_only") is True)
+                  meta.get("user_only") is True, meta.get("kind") == "agent" and meta.get("project_offer") is True)
 
 
 def load_prompts(prompts_dir=None):
@@ -179,17 +180,22 @@ def is_verdict(agent):
 
 
 def is_user_chat(agent):
-    """An item chat or an independent user chat has the project's offer and manages its own setup."""
+    """Only item chats and independent user chats manage their own setup and request permissions."""
     return agent is None or (agent.user_only and not is_verdict(agent))
 
 
+def uses_project_offer(agent):
+    """User chats and general-purpose agents share the project library, independently of setup authority."""
+    return agent is None or (not is_verdict(agent) and (agent.user_only or agent.project_offer))
+
+
 def agent_library(agent, library=None, delivery=None):
-    """An independent chat uses the project offer. A named agent gets its lists and any missing default tools.
-    A specified `delivery` filters out incompatible skills. Orchestrator agents get neither skills nor tools."""
+    """The project offer or a specialist's listed skills and tools plus missing default tools.
+    Orchestrator agents get neither skills nor tools."""
     library = read_library(library)
     if is_verdict(agent):
         return {}
-    if agent.user_only:
+    if uses_project_offer(agent):
         return library
     listed = {**{name: library[name] for name in agent.skills if name in library and library[name].kind == "skill"
                  and (delivery is None or delivers(library[name], delivery))},
@@ -198,9 +204,9 @@ def agent_library(agent, library=None, delivery=None):
 
 
 def agent_prompt(agent, library=None, delivery="text"):
-    """Compose instructions without a DAG seed. A user chat gets the normal library head, never other agents' bodies."""
+    """Compose instructions without a DAG seed. The project offer includes callable agents' descriptions only."""
     offered = agent_library(agent, library, delivery)
-    if is_user_chat(agent):
+    if uses_project_offer(agent):
         compose = native_prompt if delivery == "native" else default_prompt
         # Plain text connections have no function declarations naming the available agents.
         names = [f"- `{name}`: {entry.description}" for name, entry in load_agents(offered).items() if not is_verdict(entry)]
@@ -215,11 +221,11 @@ def agent_calls(agent, library=None):
 
 
 def agent_schema(agent, library=None, text=True):
-    """A private agent supplies its own schema. Only user chats receive the CLI skill plugin."""
+    """A private agent supplies its own schema. The CLI skill plugin accompanies the project offer."""
     if is_verdict(agent):
         return agent.schema
     offered = agent_library(agent, library, "text" if text else "native")
-    return answer_schema(offered, text, plugin=agent.user_only)
+    return answer_schema(offered, text, plugin=uses_project_offer(agent))
 
 
 # The shipped library and what derives from it, each re-read from the prompt files whenever it is read: an edit of a prompt reaches the
@@ -233,6 +239,9 @@ QUERIES = {"query": ("uid",), "context": ("uid",), "skill": ("name",)}
 # The mark of the statement a seed context is formed for, the exchange's own item; a `context` call of another item names its own label instead.
 ACTIVE_LABEL = "active item"
 RUNS = {"test": ("uid",)}
+# Why a `query` of `@` is refused: the anchored item is in the seed context already, and the changes of the tree reach it at the start of a turn.
+QUERY_ANCHOR_REFUSED = ("query refuses `@`: the anchored item is already in the seed context, where every change of the tree arrives at the start of a turn "
+                        "-- name another item by its UID")
 # An agent call names the item it delegates to by `uid`, the off-context agent of the library it runs by `name`, or by `session` a session
 # the calling session began: one of the three.
 DELEGATIONS = {"agent": ()}
@@ -383,20 +392,38 @@ def claude_skill_calls(calls, aliases):
             and isinstance(call.get("name"), str) and call["name"] in aliases else call for call in calls]
 
 
-def seed_context(items, uid, prompt=DEFAULT_PROMPT, root=None, head=None, label=None, heavy=None):
-    """The library prompt or `head`, the test switch, and complete query views in selection order, then linked designs and key sources.
-    The anchor carries the one-line `label` after its `@UID`. Heavy files enter as references without cutting any item view."""
+def seed_items(items, uid):
+    """(Complete views, outline UIDs) in the shared seed walk order."""
     if uid not in items:
         raise syngatelib.unknown_uid(f"unknown UID '{uid}'")
     selection = syngatelib.walk(items, uid, descendants=True)
+    end = selection.index(uid) + 1
+    return selection[:end], selection[end:]
+
+
+def outline_line(uid, title):
+    return f"@{uid} — {title}\n"
+
+
+def required_seed_files(items, uid):
+    """Files of the anchor and all direct parents, exempt from the budget even when also named farther up."""
+    return set(selection_files(items, [uid, *(parent for parent in items[uid].parents if parent in items)]))
+
+
+def seed_context(items, uid, prompt=DEFAULT_PROMPT, root=None, head=None, label=None, heavy=None):
+    """The library prompt or `head`, test switch, complete ancestor and anchor views, descendant outline, then files of the complete views."""
+    full, outline = seed_items(items, uid)
     children = syngatelib.children_map(items)
     label = " ".join(str(label or ACTIVE_LABEL).split()) or ACTIVE_LABEL
-    heavy = heavy or {}
+    required = required_seed_files(items, uid) if heavy else ()
+    heavy = {rel: ref for rel, ref in (heavy or {}).items() if rel not in required}
     sections = "".join(
         item_section(item_view(items, selected, children=children), label if selected == uid else None) + held_back(items, selected, heavy)
-        for selected in selection
+        for selected in full
     )
-    designs, sources = seed_files(items, selection, root)
+    if outline:
+        sections += "\n# Descendants\n" + "".join(outline_line(selected, items[selected].title) for selected in outline)
+    designs, sources = seed_files(items, full, root)
     return ((PROMPTS[prompt] if head is None else head) + features_section(items, uid) + sections
             + "".join(design_section(rel, root) for rel in designs if rel not in heavy) + "".join(source_section(rel, root) for rel in sources if rel not in heavy))
 
@@ -461,7 +488,8 @@ def referenced(items, text, contained=()):
 def system_context(connection, items, uid, text, root=None, library=None, heavy=None):
     """The seed context for `connection`, with heavy files held back and any missing item views named in `text` appended."""
     seed = seed_context(items, uid, root=root, head=seed_head(connection, library), heavy=heavy)
-    return seed + referenced(items, text, syngatelib.walk(items, uid, descendants=True))
+    full, _ = seed_items(items, uid)
+    return seed + referenced(items, text, full)
 
 
 def read_text(root, rel):
@@ -486,21 +514,18 @@ def selection_files(items, selection):
 
 
 def measure_seed(items, uid, message, root=None, budget=FILE_BUDGET, embed=None, rerank=None, activity=None, weights=None):
-    """The `tiering.measurement` of the seed context of `uid` for `message`: the files of its selection taken into the token `budget` in the order
-    of their items' importance, which the signals of the message -- dense with an `embed`, reranked with a `rerank`, lexical, and the chat's
-    `activity` -- fused under `weights` rank."""
-    selection = syngatelib.walk(items, uid, descendants=True)
-    rankings = tiering.signals(items, selection, message, embed=embed, rerank=rerank, activity=activity)
-    contents = {rel: read_text(root, rel) for rel in selection_files(items, selection)}
-    return tiering.measure(items, selection, message, uid, rankings, contents, budget, weights)
+    """Measure files of the complete views alone, taking the anchor and direct parents' files outside the budget."""
+    full, _ = seed_items(items, uid)
+    rankings = tiering.signals(items, full, message, embed=embed, rerank=rerank, activity=activity)
+    contents = {rel: read_text(root, rel) for rel in selection_files(items, full)}
+    return tiering.measure(items, full, message, uid, rankings, contents, budget, weights, required=required_seed_files(items, uid))
 
 
 def new_keep(context, items, uid, measured, root=None):
-    """What a session keeps of its start: the composed system prompt, the statements it holds, the heavy files by reference and the digest of every
-    file its items name."""
-    selection = list(measured.statements)
-    return {"context": context, "statements": dict(measured.statements), "heavy": dict(measured.heavy),
-            "hashes": {rel: file_digest(root, rel) for rel in selection_files(items, selection)}}
+    """The kept system prompt, full statements, descendant titles, and references and digests for files of the full views."""
+    _, outline = seed_items(items, uid)
+    return {"context": context, "statements": dict(measured.statements), "outline": {selected: items[selected].title for selected in outline},
+            "heavy": dict(measured.heavy), "hashes": {rel: file_digest(root, rel) for rel in measured.files}}
 
 
 def refresh_keep(keep, root=None, paths=None):
@@ -511,26 +536,31 @@ def refresh_keep(keep, root=None, paths=None):
             hashes[rel] = file_digest(root, rel)
 
 
-def absorb(keep, items, uids):
-    """Take the statements of the items `uids` as they are now for the session's own, so its own edits are no news to it: one the tree no longer
-    holds is dropped."""
+def absorb(keep, items, anchor, uids):
+    """Record the session's own item edits in the form each item now takes in its seed."""
     held = keep.get("statements")
-    if isinstance(held, dict):
-        for uid in uids:
-            if isinstance(uid, str):
-                if uid in items:
-                    held[uid] = items[uid].description
-                else:
-                    held.pop(uid, None)
+    if not isinstance(held, dict) or anchor not in items:
+        return
+    full, descendants = seed_items(items, anchor)
+    outline = keep.setdefault("outline", {})
+    for uid in uids:
+        held.pop(uid, None)
+        outline.pop(uid, None)
+        if uid in full:
+            held[uid] = items[uid].description
+        elif uid in descendants:
+            outline[uid] = items[uid].title
 
 
 def context_update(keep, items, uid, text, measured, root=None, told=()):
     """(update, kept) of a session since it started: the update heading its next prompt -- an item added, a statement edited, a heavy or new file
     the message `measured` now brings in whole, the files held back, a file changed by someone other than the session named and not resent, the
     statements `text` names -- \"\" when nothing changed; and the state kept, the system prompt in it untouched and no file taken back.
+    The focus and its ancestors are told in full, a descendant as one line with its title; only their files count.
     A file the measurement now takes whole is brought in; an edit of an item in `told` is told elsewhere and left out."""
-    selection = syngatelib.walk(items, uid, descendants=True)
+    selection, outline = seed_items(items, uid)
     held, heavy, hashes = keep.get("statements") or {}, dict(keep.get("heavy") or {}), keep.get("hashes") or {}
+    titles = keep.get("outline")  # a session kept before the compact format holds no outline: its descendants are no news
     parts = []
     for selected in selection:
         description = items[selected].description
@@ -538,6 +568,14 @@ def context_update(keep, items, uid, text, measured, root=None, told=()):
             parts.append("\nItem added:" + statement_section(selected, description))
         elif held[selected] != description and selected not in told:
             parts.append("\nStatement edited, it now reads:" + statement_section(selected, description))
+    for selected in outline:
+        title = items[selected].title
+        if titles is None or selected in told:
+            continue
+        if selected not in titles and selected not in held:
+            parts.append("\nDescendant added: " + outline_line(selected, title))
+        elif selected in titles and titles[selected] != title:
+            parts.append("\nDescendant retitled: " + outline_line(selected, title))
     files = selection_files(items, selection)
     digests = {rel: file_digest(root, rel) for rel in files}
     contents = {rel: read_text(root, rel) for rel in files if rel in heavy or rel not in hashes}
@@ -552,6 +590,7 @@ def context_update(keep, items, uid, text, measured, root=None, told=()):
     if named := referenced(items, text, selection):
         parts.append("\nItems you were pointed to:" + named)
     kept = {**keep, "statements": {selected: items[selected].description for selected in selection},
+            "outline": {selected: items[selected].title for selected in outline},
             "heavy": {**{rel: ref for rel, ref in heavy.items() if rel in files and rel not in whole},
                       **{rel: tiering.reference(rel, contents[rel]) for rel in still}}, "hashes": digests}
     return (CONTEXT_UPDATE + "".join(parts) if parts else ""), kept
@@ -571,15 +610,14 @@ def rounds_left(left):
 
 
 def item_view(items, uid, *, children=None):
-    """The item as the AI reads it back: its fields, its kind, the UIDs of its children in sibling order, for a leaf the names
-    of its test bindings, "" naming the default one, and, for an item carrying one, its test setup."""
+    """The item as the AI reads it back: its fields, its children in sibling order, and its own test binding names ("" for the default) and setup where declared."""
     if uid not in items:
         raise syngatelib.unknown_uid(f"unknown UID '{uid}'")
     item = items[uid]
     children = syngatelib.children_map(items) if children is None else children
     return {"uid": uid, "description": item.description, "parents": item.parents, "sources": list(item.sources),
             "children": syngatelib.sorted_children(items, children, uid),
-            "kind": "branch" if item.tests is None else "leaf", **({} if item.tests is None else {"tests": [name or "" for name in item.tests]}),
+            **({} if item.tests is None else {"tests": [name or "" for name in item.tests]}),
             **({} if item.setup is None else {"setup": dict(item.setup)})}
 
 
@@ -973,6 +1011,8 @@ def apply_call(items, anchor, call, syngate_dir=None, measure=None, library=None
             raise syngatelib.tree_error(f"unknown skill '{call['name']}'")
         return f"- skill {call['name']}:\n{skill.text}"
     if tool == "query":
+        if call.get("uid") == "@":
+            raise syngatelib.tree_error(QUERY_ANCHOR_REFUSED)
         return f"- {uid}: {json.dumps(item_view(items, uid), ensure_ascii=False)}"
     if tool == "context":
         heavy = measure(uid, call.get("for")) if measure and uid in items else None
@@ -983,7 +1023,7 @@ def apply_call(items, anchor, call, syngate_dir=None, measure=None, library=None
         parent = at(call.get("parent") or "@")
         family = syngatelib.sorted_children(items, syngatelib.children_map(items), parent) if parent in items else []
         last = items[family[-1]] if family else items.get(parent)
-        syngatelib.add_item(items, uid, [parent], description=call["description"], kind=call.get("kind") or "leaf",
+        syngatelib.add_item(items, uid, [parent], description=call["description"], tests=call.get("tests"),
                             folder=last.folder if last else None, order=last.order + 10 if family else 0,
                             sources=call.get("sources"), syngate_dir=syngate_dir)
         return f"- added {uid} under {parent}"

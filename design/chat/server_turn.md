@@ -2,9 +2,9 @@
 
 A turn is a server-side job of a chat session, addressed as `<session>:<n>` — `<UID>/<s>:<n>` in a session of an item — (the `send` command of the
 `synthetic` socket starts it, a message sent while a turn of the same session runs being queued, and its
-end reaches the page as the session's `chat` event). It lasts until the connector's
-process exits — by then every subagent and workflow launched in the turn has reported and the model
-has answered again, the output of its last answer being the turn's answer — and its reply lands in the chat the server holds, so every page showing the item
+end reaches the page as the session's `chat` event). It spans preparation, connector rounds and the
+work between them, including calls and any subagents or workflows the turn waits for. Its closing
+message lands in the chat the server holds, so every page showing the item
 picks it up, a reloaded one included; a page follows the chats over the socket of the `synthetic` component
 ([ui_api.md](../ui/ui_api.md)) — the `chat` events of every session, the `step` events of every running turn —, one socket however many
 chats are open. A turn is a tree of steps closed by an answer, never the answer alone:
@@ -14,9 +14,12 @@ chats are open. A turn is a tree of steps closed by an answer, never the answer 
   subagent: its prompt, the item it is anchored at if any, the address of its session and its final report) and
   `workflow` (opaque: input and result). The connector streams every event into the turn as it
   happens, and each appended step bumps the chats version, so the pages render the progress live
-  rather than a spinner. The connector closes the turn with a `usage` step — `seconds`, `cost_usd`,
-  `input_tokens`, `output_tokens` as the CLI's `result` event reports them — which the page folds
-  into the activity line; the dispatch's `(reply, session)` shape stays as it is.
+  rather than a spinner. A connector can close each round with a `usage` step carrying its duration,
+  cost, input, cached and output tokens as available. Cached tokens count cache reads and remain part
+  of the existing input total. The dispatch still returns `(reply, session)`.
+- **Timing.** The server records the wall-clock start when it creates the turn and measures elapsed
+  time with a monotonic clock through the closing message. It saves both with that message, even when
+  the turn produced no steps. Connector durations describe individual rounds.
 - **Reasoning is requested whenever it may be had.** The harness always asks the connection to
   expose the model's reasoning when the call mode allows it, and records it only when it comes. For
   the Claude Code connector every model offers the effort levels, Haiku included, yet whether the

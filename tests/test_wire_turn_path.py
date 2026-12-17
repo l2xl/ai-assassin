@@ -29,7 +29,7 @@ def path_of(app, uid, kinds=("message", "decision", "dispatch", "answer", "reply
 @pytest.mark.syngate("SYNTHETIC-WIRE-TURN-PATH", "order")
 def test_a_turn_runs_in_the_wire_log_from_its_message_through_its_decisions_dispatches_and_raw_answers_to_its_reply(app):
     app.write_settings("orchestrator", {"rounds": 1})  # the second round is the closing one: a decision of the Orchestrator
-    app.connectors = {"echo": Scripted(calls({"tool": "query", "uid": "@"}), {"kind": "text", "text": "closed"})}
+    app.connectors = {"echo": Scripted(calls({"tool": "query", "uid": "ROOT"}), {"kind": "text", "text": "closed"})}
     key, outcome = turn_of(app, "LEAF-001", "Look at yourself.")
     entries = [entry for entry in path_of(app, "LEAF-001") if not (entry["kind"] == "decision" and "match" in app.wire.payload(entry))]
     assert [entry["kind"] for entry in entries] == ["message", "dispatch", "answer", "decision", "dispatch", "answer", "reply"]
@@ -39,7 +39,7 @@ def test_a_turn_runs_in_the_wire_log_from_its_message_through_its_decisions_disp
     assert entries[0]["origin"] == "user" and message["text"] == "Look at yourself."
     assert entries[1]["target"] == "connection echo" and "It shall leaf." in first["system"] and first["text"].endswith("Look at yourself.")
     assert (first["model"], first["effort"], first["session"]) == ("model-a", "low", None)
-    assert answered == {"reply": calls({"tool": "query", "uid": "@"}), "session": "session-1"}  # raw, before it is parsed
+    assert answered == {"reply": calls({"tool": "query", "uid": "ROOT"}), "session": "session-1"}  # raw, before it is parsed
     assert closing == {"closing": "fuse", "rounds": 1}
     assert last["reply"] == {"kind": "text", "text": "closed"}
     assert entries[-1]["origin"] == "orchestrator" and entries[-1]["target"] == "user" and reply["reply"] == outcome["reply"]

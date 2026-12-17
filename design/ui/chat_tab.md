@@ -44,8 +44,13 @@ jump link to its item — over the chat component filling the rest, the reply li
 - **What a tab lacks.** A tab has no statement and no description editor. The extraction marks of
   a context-bound session act on its anchor as in the block; an off-context session carries none.
   `＋ New chat` and the `▾` list are the block's.
-- **Removed session.** The tab of a session the server no longer holds — its item removed, the
-  chat deleted — keeps what it shows under the head `session removed` and sends nothing.
+- **Removed session.** The tab of a session the server drops on its own — its item removed or
+  renamed, its chat deleted from another page — keeps what it shows under the head
+  `session removed` and sends nothing. A session the user deletes from this page, from its block
+  or from its tab, leaves no such tab: every tab showing it closes at once, and so does the chat
+  panel of the block that showed it as its item's live session. An entry of the `▾` list left
+  stale by a delete or a rename, still naming the old address, opens no tab: its `⧉` only tells
+  by a toast that the session no longer exists.
 
 ## Keep
 

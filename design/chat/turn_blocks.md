@@ -32,7 +32,9 @@
   before. A turn held on a recommendation shows it right under the request line of the call it
   holds, the rest of the turn shown around it. The reply is the last block, a closing message the reply repeats is not shown twice. It is the AI's
   own text alone: the harness adds no line of the calls applied, which are blocks already.
-- **The activity line.** The reply closes with a dim line on its bottom rule — `7 tool calls ·
-  2 subagents · 3 files changed · 48 s · $0.12` — the wall time and, when the connector reports
-  them, the cost and token counts closing it, which a turn without steps still shows; it is a
-  tally, never a fold.
+- **Turn status line.** A dim line closes the turn, including one without activity steps. It
+  shows the activity tally when present, the turn's start in local time, and the elapsed time of
+  the server job. Reported token counts are summed across the turn's connector rounds.
+  Input includes cached input, which is also shown separately when reported. For example,
+  `7 tool calls · 14:08:02 · 48 s · 12k in / 2.1k cached / 3.2k out`. Timing and
+  token counts appear only on this line. The line has no fold.

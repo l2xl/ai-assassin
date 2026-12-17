@@ -277,6 +277,13 @@ textarea.chat-input { border-top: 1px solid transparent; padding-top: 0.35rem; c
 .block:hover .chat-input, .block:focus-within .chat-input, .chatting .chat-input { border-top-color: var(--line); }
 .chat-input::placeholder { color: transparent; transition: color 0.15s; }
 .block:hover .chat-input::placeholder, .block:focus-within .chat-input::placeholder, .chatting .chat-input::placeholder { color: var(--dim); }
+.session-summary:not([hidden]) { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-bottom: 0.25rem; overflow-wrap: anywhere; }
+.session-cost, .context-usage { color: var(--dim); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.context-usage { display: inline-flex; align-items: center; gap: 0.35rem; }
+.context-usage > :is(svg, [role=meter]) { flex: none; }
+.context-usage svg { display: block; width: 1.1rem; height: 1.1rem; fill: none; stroke-width: 2; }
+.context-usage-track { stroke: var(--line); }
+.context-usage-fill { stroke: var(--accent); }
 .reply-wait { display: block; position: relative; height: 0; color: var(--dim); }
 .reply-wait .spinner { position: absolute; left: -1.4rem; top: calc(0.35rem + 1px + 0.1em); }
 .block:not([aria-busy]) .reply-wait { display: none; }
@@ -1272,7 +1279,7 @@ async function createChild(input) {
   const last = kids.length ? item(kids[kids.length - 1]) : null;
   state.creating = true;
   try {
-    await syngate.command("create", { uid, parents: [parent], dir: (last || item(parent)).folder, kind: "leaf", order: last ? last.order + 10 : 0 });
+    await syngate.command("create", { uid, parents: [parent], dir: (last || item(parent)).folder, order: last ? last.order + 10 : 0 });
     state.adding = null;
     state.filter = $("filter").value = "";
     state.statusFilter.clear();
@@ -1795,17 +1802,30 @@ const pending = (value) => (value == null ? " …" : "");
 const kilo = (n) => (n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
 const FILE_STATUS = { A: "added", M: "changed", D: "deleted" };
 
-// The activity line: the tally of the steps, the wall time, then the cost and tokens when the connector's closing usage step names them.
-function activitySummary(steps) {
-  const count = (kind) => steps.filter((s) => s.kind === kind).length, usage = steps.find((s) => s.kind === "usage"), shown = steps.length - (usage ? 1 : 0);
+// The activity line: the step tally, server timing and usage reported across the turn's rounds.
+function activitySummary({ steps = [], started_at, elapsed_seconds }, running) {
+  const usage = steps.filter((step) => step.kind === "usage"), shown = steps.length - usage.length;
+  const count = (kind) => steps.filter((step) => step.kind === kind).length;
   const files = new Set(steps.filter((s) => s.kind === "diff").flatMap((s) => s.files.map((f) => f.path))).size;
-  const end = usage?.seconds ?? Math.max(0, ...steps.map((s) => (s.at || 0) + (s.seconds || 0)));
   const parts = [[count("tool"), "tool call"], [count("agent"), "subagent"], [count("workflow"), "workflow"], [files, "file changed", "files changed"]]
     .filter(([n]) => n).map((part) => plural(...part));
-  const line = [...(parts.length ? parts : shown ? [plural(shown, "step")] : []), ...(end ? [seconds(end)] : []),
-    ...(usage?.cost_usd != null ? ["$" + usage.cost_usd.toFixed(2)] : []),
-    ...(usage && usage.input_tokens != null && usage.output_tokens != null ? [`${kilo(usage.input_tokens)} in / ${kilo(usage.output_tokens)} out`] : [])];
-  return line.length ? line.join(" · ") : "no steps";
+  if (!parts.length && shown) parts.push(plural(shown, "step"));
+  if (!running) {
+    if (Number.isFinite(started_at)) parts.push(new Date(started_at * 1000).toLocaleTimeString());
+    if (Number.isFinite(elapsed_seconds)) parts.push(seconds(elapsed_seconds));
+    else if (!Number.isFinite(started_at)) {
+      const end = Math.max(0, ...steps.map((step) => (step.at || 0) + (step.kind === "usage" ? 0 : step.seconds || 0)));
+      if (end) parts.push(seconds(end));
+    }
+    const total = (field) => {
+      const values = usage.map((step) => step[field]).filter(Number.isFinite);
+      return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+    };
+    const tokens = [["input_tokens", "in"], ["cached_tokens", "cached"], ["output_tokens", "out"]]
+      .map(([field, label]) => [total(field), label]).filter(([value]) => value !== null);
+    if (tokens.length) parts.push(tokens.map(([value, label]) => `${kilo(value)} ${label}`).join(" / "));
+  }
+  return parts.join(" · ") || (running ? "working…" : "no steps");
 }
 
 // The prune switch of the step `at` -- or the `reply` -- of the logged message `index`, `on` carrying its `pruned` and `prune_next` marks: it
@@ -1916,8 +1936,8 @@ function turnHtml(steps, key, reply, index, chat = null, media = []) {
 }
 
 // Every reply closes with its activity line, the tally of what its turn did.
-function activityHtml(steps = [], key, running = false, extra = "") {
-  return `<div class="turn-activity"><span class="turn-head bare">${running ? '<span class="spinner"></span> ' : ""}${esc(activitySummary(steps))}</span>${extra}</div>`;
+function activityHtml(turn, running = false, extra = "") {
+  return `<div class="turn-activity"><span class="turn-head bare">${running ? '<span class="spinner"></span> ' : ""}${esc(activitySummary(turn, running))}</span>${extra}</div>`;
 }
 
 // The subagents of the session still running, by the address of the session each runs in: the unreported agent steps of the live turn and
@@ -1939,7 +1959,7 @@ function liveHtml(chat, running) {
   if (running) {  // a held turn stays shown: its recommendation under the call it holds, else -- and its context review -- after its blocks
     const rec = chat.held?.recommendation, placed = rec && Number.isInteger(rec.step) && chat.steps?.[rec.step]?.pending?.length;
     const asked = (rec && !placed ? recommendationHtml(chat) : "") + (chat.held?.review ? reviewHtml(chat) : "");
-    return (chat.steps?.length ? turnHtml(chat.steps, key, null, chat.log.length, chat) + asked + activityHtml(chat.steps, key, true, agentRunsHtml(chat))
+    return (chat.steps?.length ? turnHtml(chat.steps, key, null, chat.log.length, chat) + asked + activityHtml(chat, true, agentRunsHtml(chat))
       : asked || '<div class="chat-msg note"><span class="spinner"></span> waiting for the reply…</div>') + queueHtml(chat);
   }
   return queueHtml(chat) + (background ? `<div class="turn-activity"><span class="turn-head bare"><span class="spinner"></span> ${esc(plural(background, "background subagent"))} running</span>${agentRunsHtml(chat)}</div>` : "");
@@ -2016,6 +2036,39 @@ function toggleFold(key) {
 // the strip into its `.block-ai`. A block holds the reply line under its description, the log and the controls coming with the open chat; its
 // strip's first pill follows the state: ■ stop while a turn runs, ✓ done while the block is edited, ▴ done for the open chat, ▾ for a hidden
 // one with history. A chat tab always shows its session and has no done pill, no ▾ and no editor.
+function sessionCostHtml(chat) {
+  let total = 0, reported = 0, missing = 0;
+  for (const message of chat.log) {
+    if (message.role !== "ai" || message.agent_report || message.notice) continue;
+    const rounds = (message.steps || []).filter((step) => step.kind === "usage");
+    if (!rounds.length) missing++;
+    for (const {cost_usd: cost} of rounds) {
+      if (Number.isFinite(cost)) { total += cost; reported++; }
+      else missing++;
+    }
+  }
+  const amount = reported ? `$${total.toFixed(2)}${missing ? " reported · some costs unavailable" : ""}` : "unavailable";
+  return `<span class="session-cost">session cost ${amount}</span>`;
+}
+
+function renderContextUsage(chat) {
+  const measured = (step) => step?.kind === "usage" && Number.isFinite(step.context_tokens) && step.context_tokens >= 0
+    && Number.isFinite(step.context_window) && step.context_window > 0;
+  let usage = chat.turn ? chat.steps?.findLast(measured) : null;
+  for (let i = chat.log.length - 1; !usage && i >= 0; i--) {
+    const message = chat.log[i];
+    if (message.role === "ai" && !message.agent_report && !message.notice) usage = message.steps?.findLast(measured);
+  }
+  const track = '<circle class="context-usage-track" cx="10" cy="10" r="8"/>';
+  if (!usage) return `<span class="context-usage"><svg viewBox="0 0 20 20" aria-hidden="true">${track}</svg>context usage unavailable</span>`;
+
+  const percent = Math.min(usage.context_tokens / usage.context_window, 1) * 100;
+  const amount = `${Math.round(percent)}%`;
+  return `<span class="context-usage"><span role="meter" aria-label="context usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">`
+    + `<svg viewBox="0 0 20 20" aria-hidden="true">${track}<circle class="context-usage-fill" cx="10" cy="10" r="8" pathLength="100"`
+    + ` transform="rotate(-90 10 10)" stroke-dasharray="${percent} 100"/></svg></span><span aria-hidden="true">context usage ${amount}</span></span>`;
+}
+
 function decorateChat(el, h) {
   const view = h.tab ? null : state.views.get(h.path), kept = h.tab ? state.chats.get(h.session) : liveOf(h.uid);
   if (view?.fresh && kept?.turn) { view.fresh = false; persistViews(); }  // a turn begun elsewhere is joined
@@ -2024,10 +2077,14 @@ function decorateChat(el, h) {
   el.classList.toggle("busy", Boolean(chat && busy(chat)));
   if (kept?.turn) el.setAttribute("aria-busy", "true"); else el.removeAttribute("aria-busy");
   if (chat && kept && (!h.tab || state.tab === h.session) && state.seen.get(key) !== messagesOf(kept)) { state.seen.set(key, messagesOf(kept)); persistSeen(); }
-  if (!box.firstChild) box.innerHTML = '<div class="chat-log" role="log" aria-live="polite"></div><span class="reply-wait"><span class="spinner"></span></span>'
+  if (!box.firstChild) box.innerHTML = '<div class="chat-log" role="log" aria-live="polite"></div><div class="session-summary" hidden></div>'
+    + '<span class="reply-wait"><span class="spinner"></span></span>'
     + `<div class="reply-media"></div><button type="button" class="reply-clear" title="clear the message">${MARK.remove}</button>`
     + '<input type="file" class="reply-file" multiple hidden>'
     + '<textarea class="block-text chat-input" spellcheck="true"></textarea>';
+  const summary = box.querySelector(".session-summary");
+  summary.hidden = !chat;
+  setHtml(summary, chat ? sessionCostHtml(chat) + renderContextUsage(chat) : "");
   if (chat && state.replies.has(key)) { if (!box.lastChild.value) box.lastChild.value = state.replies.get(key); state.replies.delete(key); }
   box.lastChild.placeholder = state.setup ? state.setup : kept?.turn ? "Waiting AI response" : chat ? "Type message · Ctrl/⌘+Enter sends" : "Type a message to start new chat";
   box.lastChild.tabIndex = chat || editing ? 0 : -1;
@@ -2043,7 +2100,7 @@ function decorateChat(el, h) {
   renderingChat = chatKey(chat);
   setHtml(box.querySelector(".chat-log"), chat.log.map((m, i) => m.role === "link" ? linkLineHtml(m, i) : m.role === "user" ? messageHtml(m, i, running, i === chat.log.length - 1)
     : turnHtml(m.steps, at + i, m.text, i, null, m.media || []) + (m.role === "ai" && !m.text.trim() && !m.media?.length ? "" : messageHtml(m, i, running, i === chat.log.length - 1))
-      + activityHtml(m.steps, at + i)).join("")  // a turn that ended on its calls says nothing more: its blocks are the answer
+      + activityHtml(m)).join("")  // a turn that ended on its calls says nothing more: its blocks are the answer
     + liveHtml(chat, running) + sendingHtml(h));
   setHtml(box.querySelector(".reply-media"), chipsHtml(chat, key));
   // The reply line holding text makes the leading pill the green send -- the stylesheet swaps it in, so typing never re-renders the strip.
@@ -2155,6 +2212,11 @@ function openConversationMenu(row, kept, live, anchor) {
     + filedOf(row.uid).map((c) => `<div class="menu-row"><button role="menuitem" data-chat-resume="${esc(c.address)}">○ ${esc(conversationLabel(summaryOf(c)))}</button>${tabMark(c.address)}</div>`).join("")
     + (state.legacy.includes(row.uid) ? '<button role="menuitem" data-chat-wire="legacy" title="the wire log the item kept before its sessions had logs of their own">≡ Legacy log</button>' : ""), anchor, { row });
 }
+// An entry of the list left stale by a delete or a rename names a session the server no longer holds: it opens no tab.
+function openListed(address) {
+  if (state.chats.has(address)) openChatTab(address);
+  else toast(`session ${address} no longer exists`);
+}
 async function resumeConversation(row, address) {
   await updateChat(row.uid, { resume: address });
   openChat(row, true);
@@ -2181,6 +2243,15 @@ function clearReply(row) {
   input.focus({ preventScroll: true });
 }
 
+// A delete is the user's own act, so no tab of the deleted session is left to read `session removed`: its tabs close, and the blocks showing it
+// as their item's live session hide their chat.
+function dropErased(chat, uid) {
+  for (const tab of [...state.tabs]) if (tab.address === chat.address) { tab.gone = true; closeChatTab(tab.address); }
+  if (uid == null || state.live.get(uid) !== chat.address) return;
+  for (const [path, view] of [...state.views]) if (view.uid === uid) state.views.delete(path);
+  persistViews();
+}
+
 // A change to a session shows at once and is then made by the server, whose `chat` events bring every tab the session as it stored it; a
 // refused change is read back from the server. `ref` names the session as the component's commands do: the UID of an item for its live
 // session, or a session's address. -> the command's result, nothing where it was refused.
@@ -2196,6 +2267,7 @@ async function updateChat(ref, patch) {
     remove ? local.log.splice(index, 1) : (local.log[index] = { ...local.log[index], ...marks });
   }
   if (reset) local.session = null;
+  if (erase && local.address) dropErased(local, byUid ? ref : local.uid);
   // a setup chosen where the conversation shown is a new one -- the live session holds no message, or this tab's fresh view stands in for it -- is the next new chats' too
   const fresh = byUid && [...state.views.values()].some((view) => view.uid === ref && view.fresh);
   let pending = null;
@@ -4095,7 +4167,7 @@ statusMenu.addEventListener("click", (event) => {
   if (row && chatWire === "legacy") attachWire(`${row.uid}/legacy`);
   else if (chat && chatWire) attachWire(chat.address);
   else if (chat && inTab) openChatTab(chat.address);
-  else if (chatOpen) openChatTab(chatOpen);
+  else if (chatOpen) openListed(chatOpen);
   else if (chat && chatReset) resetChat(chat, chatReset);
   else if (row && chatResume !== undefined) chatResume === "live" ? openChat(row, true) : resumeConversation(row, chatResume);
   else if (chat && chatMode) toggleChatMode(chat, chatMode, hostOf(statusMenu.anchor));

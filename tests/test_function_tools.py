@@ -91,8 +91,8 @@ def test_the_offered_library_goes_as_the_tools_of_the_request_and_its_tool_calls
     assert str(api_connection.function_answer("Hm.", [("git", "{bad")])) == "Hm."
     assert "Called" not in str(api_connection.function_answer("", [("git", "[1]")]))
     # a response made of tool calls alone is an answer, not an empty one
-    fake.answer = [tool_chunk(0, "call_3", "query", '{"uid": "@"}')]
-    assert connector.dispatch(seed, "Again.", model="gpt-5.5", library=library)[0] == {"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]}
+    fake.answer = [tool_chunk(0, "call_3", "query", '{"uid": "ROOT"}')]
+    assert connector.dispatch(seed, "Again.", model="gpt-5.5", library=library)[0] == {"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]}
     # arguments that are no JSON object refuse the answer with the reason, the calls of the batch unrun
     for arguments in ('{"command": "stat', '["status"]'):
         fake.answer = [tool_chunk(0, "call_4", "git", arguments)]
@@ -100,8 +100,8 @@ def test_the_offered_library_goes_as_the_tools_of_the_request_and_its_tool_calls
         with pytest.raises(synthetic.protocol_error, match="arguments of the git function"):
             synthetic.split_reply(broken)
     # a model leaking its call as content still has the fenced block read, and an unknown function is refused by the call check
-    fake.answer = [chunk(content='```syngate\n[{"tool": "query", "uid": "@"}]\n```')]
-    assert synthetic.parse_reply(connector.dispatch(seed, "Again.", model="gpt-5.5", library=library)[0]) == ("calls", [{"tool": "query", "uid": "@"}])
+    fake.answer = [chunk(content='```syngate\n[{"tool": "query", "uid": "ROOT"}]\n```')]
+    assert synthetic.parse_reply(connector.dispatch(seed, "Again.", model="gpt-5.5", library=library)[0]) == ("calls", [{"tool": "query", "uid": "ROOT"}])
     fake.answer = [tool_chunk(0, "call_5", "StructuredOutput", '{"kind": "text"}')]
     with pytest.raises(synthetic.protocol_error, match="unknown tree call .StructuredOutput."):
         synthetic.parse_reply(connector.dispatch(seed, "Again.", model="gpt-5.5", library=library)[0], synthetic.library_calls(library))
@@ -123,7 +123,7 @@ def test_refused_tools_send_the_request_again_in_the_schema_forms_and_the_model_
     entry["models"] = ["gpt-5.5", "local", "other"]
     library = synthetic.load_prompts()
     seed = synthetic.default_prompt(library)
-    calls = {"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]}
+    calls = {"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]}
     jinja = (500, json.dumps({"error": {"message": "tools param requires --jinja flag", "type": "server_error"}}))
     fake.answers = [jinja, [chunk(content=json.dumps(calls))]]
     assert connector.dispatch(seed, "Hi.", model="local", library=library)[0] == calls

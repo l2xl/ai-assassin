@@ -28,7 +28,7 @@ def run(syngate_tree, streamed, beside):
     syngate_dir, make_item = syngate_tree
     make_item(syngate_dir, "ROOT", "Root branch\n", parents=())
     items, _ = syngatelib.load_tree(syngate_dir)
-    reply = {"kind": "calls", "text": beside, "calls": [{"tool": "query", "uid": "@"}]}
+    reply = {"kind": "calls", "text": beside, "calls": [{"tool": "query", "uid": "ROOT"}]}
     steps = []
     synthetic.query({"streaming": Streaming(streamed, reply)}, items, "ROOT", "Go.", "streaming", "model-a", "low", on_step=steps.append)
     return [step["text"] for step in steps if step["kind"] == "message"]

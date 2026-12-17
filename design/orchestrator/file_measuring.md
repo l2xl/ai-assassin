@@ -1,13 +1,12 @@
 # File measuring
 
-**The seed graph is never cut.** Every item of the selection enters with its
-`@UID` line and its whole statement, in the selection's own order: the active item, its ancestors
-and everything else the path brings. No item is shortened or left out, whatever the message — all
-statements of this tree together are about 10k tokens.
+**The seed keeps the full selection in two forms.** The focus and its ancestors enter as complete
+query views; every descendant enters only as one `@UID — title` outline line. The selection's order
+is unchanged. Only the complete seed views contribute linked design files and key sources.
 
-What is measured is **the content of the files** the items name. A file either enters **whole**
-or is measured **heavy** for this context, and then its items keep the **reference** alone: the
-file's path, with its size in lines.
+Files named by the focus or any direct parent enter **whole** without spending the budget, even if
+a farther ancestor also names them. Files named only by farther ancestors are measured: a file
+enters whole if it fits, or as a **heavy** reference giving its path and line count.
 
 - **What to do with a heavy file is the AI's decision, not the Orchestrator's.** The model of the
   chat reads the task and the items and decides by itself: read the file in full, read a part of
@@ -15,8 +14,9 @@ file's path, with its size in lines.
   summary, no excerpt.
 - **The reference is enough because of the files tool**, which lists a
   folder and reads a file whole or by a range of lines, on every connection and in every mode.
-- **A file is measured once.** A file named by several items is counted once, at the importance
-  of the most important item naming it, and every item naming it lists it, whole or by reference.
+- **A file is counted once.** A budgeted file named by several complete seed views is weighed at
+  the importance of the highest-ranked one. Whole content appears once; each complete seed view
+  naming a heavy file carries its reference.
 - **Scores are ranks.** On this tree the cosine of a message to all items spans 0.25–0.64 around a
   median of 0.42, and the reranker's sigmoid stays under 0.25 for the right item: both order the
   items well and neither value means anything as a threshold. Nothing cuts by a raw score.
@@ -27,12 +27,16 @@ file's path, with its size in lines.
   2. *Fusion* by reciprocal rank, each signal under a weight of the settings (1 by default).
   3. *Propagation* over the DAG — personalised PageRank seeded with the fused scores, along
      parent and shared-source edges — so an item important by position rises without matching.
-  4. *Pinned first.* The active item and every item whose UID the message names stand ahead of
-     the propagated order, whatever their scores.
-  5. *Budget*: the files are taken in the order of their items into the token budget; a file
-     that fits what is left enters whole, one that does not is heavy and enters as its reference,
-     and the files after it are still tried. The budget bounds the content of the files alone:
-     the statements and the default prompt enter beside it. A token counts as four characters.
+  4. *Pinned first.* The focus and the complete seed items explicitly named by `@UID` stand ahead
+     of the propagated order, whatever their scores.
+  5. *Budget*: files eligible for measuring are tried in item rank order. A file that fits what
+     remains enters whole; one that does not enters as a heavy reference, and later files are still
+     tried. The prompt, item views, outline, and exempt files enter outside the budget. A token
+     counts as four characters.
+- **Explicit `@UID` references.** A message can name an item outside the complete seed selection,
+  including an outlined descendant. Each such item is supplied as a complete view once per
+  message, without bringing in its files or expanding the selection used for measuring. On
+  resume these views travel in the context update.
 - **A large message is measured in segments.** A message is not a statement: a pasted test run or log
   reaches tens of thousands of characters — one of 26.8k measured 10.4k tokens, at 2.6 characters to
   a token, over the 8192 of the embedding model's window — and sent whole it is refused, every
@@ -58,13 +62,16 @@ file's path, with its size in lines.
      the whole message: the names in a pasted log count there at no model's cost.
 - **Kept with the session.** The system prompt is composed when a session starts and stored with
   it: every round and every turn of the session sends the stored text, byte for byte, whatever
-  changed on disk meanwhile. What changes later reaches the model at the tail, heading the next
-  prompt as a **context update**, a step of that turn unfolding to its text: a heavy file a later message brought in whole, a statement edited, an item
-  added, a file changed by someone other than this session (named, not resent — the files tool
-  reads it). No file is taken back while the session lives; a new session estimates anew.
+  changed on disk meanwhile. On resume, a **context update** heads the next prompt and appears as
+  an expandable step of that turn. It gives the whole statement for new or edited focus or
+  ancestor statements. Newly selected and retitled descendants appear only as `@UID — title`
+  lines; an outline item's body-only edit adds no outline delta. The update can also bring in new
+  or formerly heavy files, report new heavy references, and name externally changed files already
+  supplied whole so the model can read them again. No file is taken back while the session lives;
+  a new session estimates anew.
 - **`for`.** A `context` call may name in `for` what the item is read for — the text its files
-  are measured against; without it the turn's message stands in. The `syngate context` command
-  stays unmeasured, every file whole: the CLI needs no model service.
+  are measured against; without it the turn's message stands in. The `syngate context` CLI uses
+  the same selection and outline, with eligible files whole and no model service.
 - **Misses.** A heavy file the session then reads is noted in the server's memory with the message
   it was measured for. The notes feed the activity signal of later measurements during the same
   run of the server and are never written to disk: a new run estimates from scratch.

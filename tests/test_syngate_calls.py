@@ -47,25 +47,49 @@ def _stored(syngate_dir, uid):
 
 
 @pytest.mark.syngate("SYNGATE-API-ADD")
-def test_add_scaffolds_an_item_where_it_is_placed_and_refuses_an_unplaceable_one(syngate_tree):
+def test_add_scaffolds_an_item_where_it_is_placed_and_refuses_an_unplaceable_one(syngate_tree, cli):
     syngate_dir, make_item = syngate_tree
-    items = _tree(syngate_dir, make_item)
+    items = syngatelib.load_tree(syngate_dir)[0]
     leaf = syngatelib.add_item(items, "LEAF-002", ["BRANCH"], description="Second\n\nIt shall follow.", sources=["src/leaf.py"],
                                folder="syngate/sub", syngate_dir=syngate_dir)
     assert leaf.path == syngate_dir / "sub" / "LEAF-002.yml" and leaf.title == "Second"
     assert syngatelib.parse_item(leaf.path.read_text()) == {"description": "Second\n\nIt shall follow.\n", "parents": ["BRANCH"],
                                                            "sources": ["src/leaf.py"], "test": None}
     assert items["LEAF-002"] is leaf  # a later call of the same batch sees it
-    branch = syngatelib.add_item(items, "BRANCH-2", ["ROOT"], kind="branch", syngate_dir=syngate_dir)
+    branch = syngatelib.add_item(items, "BRANCH-2", ["ROOT"], tests=[], syngate_dir=syngate_dir)  # an empty list: no binding
     assert branch.tests is None and "test" not in _stored(syngate_dir, "BRANCH-2")
+    named = syngatelib.add_item(items, "LEAF-005", ["ROOT"], tests=["api", "page"], syngate_dir=syngate_dir)
+    assert named.tests == {"api": None, "page": None} and _stored(syngate_dir, "LEAF-005")["test"] == {"api": None, "page": None}
+    for bad in ("api", ["Bad"], ["", "api"], ["api", "api"], ["stamp"]):
+        with pytest.raises(syngatelib.tree_error):
+            syngatelib.add_item(items, "LEAF-006", ["ROOT"], tests=bad, syngate_dir=syngate_dir)
+    assert "LEAF-006" not in items and not (syngate_dir / "LEAF-006.yml").exists()  # a refused add writes nothing
     for uid, parents, folder, sources in (("LEAF-002", ["ROOT"], None, None), ("not a uid", ["ROOT"], None, None), ("LEAF-003", [], None, None),
                                           ("LEAF-003", ["NOPE"], None, None), ("LEAF-003", ["ROOT"], "src", None),
                                           ("LEAF-003", ["ROOT"], None, ["../secret"]), ("LEAF-003", ["ROOT"], None, "src/leaf.py")):
         with pytest.raises(syngatelib.tree_error):
             syngatelib.add_item(items, uid, parents, folder=folder, sources=sources, syngate_dir=syngate_dir)
-    assert sorted(p.stem for p in syngate_dir.rglob("*.yml")) == ["BRANCH", "BRANCH-2", "LEAF-001", "LEAF-002", "ROOT"]
+    assert sorted(p.stem for p in syngate_dir.rglob("*.yml")) == ["BRANCH", "BRANCH-2", "LEAF-001", "LEAF-002", "LEAF-005", "ROOT"]
+    call = {"tool": "add", "uid": "LEAF-007", "description": "Seventh", "tests": ["api"]}
+    _, calls = synthetic.parse_reply({"kind": "calls", "calls": [call]}, schemas=synthetic.call_schemas(synthetic.load_prompts()))
+    added = synthetic.apply_call(items, "ROOT", calls[0], syngate_dir=syngate_dir)
+    assert added == "- added LEAF-007 under ROOT" and items["LEAF-007"].tests == {"api": None}
+
+    run, _ = cli
+    assert run("add", "CLI-NAMED", "--parent", "ROOT", "--tests", "api", "page") == 0
+    assert _stored(syngate_dir, "CLI-NAMED")["test"] == {"api": None, "page": None}
+    assert run("add", "CLI-NONE", "--parent", "ROOT", "--tests") == 0
+    assert "test" not in _stored(syngate_dir, "CLI-NONE")
+
+    make_item(syngate_dir, "OFF", "Tests off here.\n", parents=("ROOT",), tests="disabled")
+    scoped = syngatelib.load_tree(syngate_dir)[0]
+    assert syngatelib.add_item(scoped, "PLAIN", ["OFF"], tests=[], syngate_dir=syngate_dir).tests is None
+    with pytest.raises(syngatelib.tree_error, match="one override per path"):
+        syngatelib.add_item(scoped, "REFUSED", ["OFF"], tests=["api"], syngate_dir=syngate_dir)
+    assert "REFUSED" not in scoped and not (syngate_dir / "REFUSED.yml").exists()
     off = _tree(syngate_dir, make_item, features=("review",))  # the switch withholds the binding, not the item
     assert syngatelib.add_item(off, "LEAF-004", ["ROOT"], syngate_dir=syngate_dir).tests is None
+    assert syngatelib.add_item(off, "EXPLICIT", ["ROOT"], tests=[""], syngate_dir=syngate_dir).tests == {None: None}
 
 
 @pytest.mark.syngate("SYNGATE-API-EDIT")
@@ -275,19 +299,22 @@ def test_every_tree_call_is_reachable_from_the_command_line(cli, capsys):
 
 
 @pytest.mark.syngate("SYNGATE-API-QUERY")
-def test_query_reads_an_item_with_its_children_in_sibling_order_and_its_kind(cli, capsys):
+def test_query_reads_an_item_with_its_children_in_sibling_order_and_its_bindings(cli, capsys):
     run, syngate_dir = cli
     items, _ = syngatelib.load_tree(syngate_dir)
     root = synthetic.item_view(items, "ROOT")
     assert (root["uid"], root["description"], root["parents"], root["children"]) == ("ROOT", "Root branch\n", [], ["BRANCH", "LEAF-001"])
-    assert synthetic.item_view(items, "BRANCH") == {"uid": "BRANCH", "description": "It shall group.\n", "parents": ["ROOT"], "sources": [], "children": [], "kind": "branch"}
-    assert (synthetic.item_view(items, "LEAF-001")["kind"], synthetic.item_view(items, "LEAF-001")["tests"]) == ("leaf", [""])  # the default binding
+    assert synthetic.item_view(items, "BRANCH") == {"uid": "BRANCH", "description": "It shall group.\n", "parents": ["ROOT"], "sources": [], "children": []}
+    assert synthetic.item_view(items, "LEAF-001")["tests"] == [""] and "kind" not in synthetic.item_view(items, "LEAF-001")  # the default binding, no kind
     items["LEAF-001"].tests = {"api": None, "page": None}
     assert synthetic.item_view(items, "LEAF-001")["tests"] == ["api", "page"]
     with pytest.raises(syngatelib.unknown_uid):
         synthetic.item_view(items, "LEAF-009")
-    line = synthetic.apply_call(items, "ROOT", {"tool": "query", "uid": "@"})
+    line = synthetic.apply_call(items, "LEAF-001", {"tool": "query", "uid": "ROOT"})
     assert line.startswith("- ROOT: ") and yaml.safe_load(line.removeprefix("- ROOT: ")) == root
+    with pytest.raises(syngatelib.tree_error, match="seed context"):  # the anchored item is in the seed context already: its mark is refused
+        synthetic.apply_call(items, "LEAF-001", {"tool": "query", "uid": "@"})
+    assert synthetic.apply_call(items, "LEAF-001", {"tool": "query", "uid": "LEAF-001"}).startswith("- LEAF-001: ")  # naming it by its UID stays allowed
     capsys.readouterr()
     assert run("query", "ROOT") == 0 and yaml.safe_load(capsys.readouterr().out) == root
     assert run("query", "LEAF-009") == 1
@@ -313,20 +340,20 @@ def test_context_reads_the_seed_with_every_selected_items_query_fields(cli, caps
 
     seed = synthetic.seed_context(items, "BRANCH")
     prefix = synthetic.PROMPTS[synthetic.DEFAULT_PROMPT] + "\n# Tree features\ntest: enabled\n"
-    source = "\n# Source leaf.py\n````\nLEAF = 2\n````\n"
-    assert seed.startswith(prefix) and seed.endswith(source)
-    sections = seed.removeprefix(prefix).removesuffix(source)
-    for uid, view in views.items():
+    assert seed.startswith(prefix) and "# Source leaf.py" not in seed
+    sections = seed.removeprefix(prefix)
+    for uid in ("ROOT", "BRANCH"):
+        view = views[uid]
         label = " (active item)" if uid == "BRANCH" else ""
         assert sections.startswith(f"\n@{uid}{label}\nItem metadata: ")
         metadata, rest = sections.removeprefix(f"\n@{uid}{label}\nItem metadata: ").split("\n\n", 1)
         assert {"uid": uid, "description": view["description"], **json.loads(metadata)} == view
         assert rest.startswith(view["description"])
         sections = rest.removeprefix(view["description"])
-    assert sections == ""
+    assert sections == "\n# Descendants\n@LEAF-002 — Résumé\n"
     assert synthetic.apply_call(items, "ROOT", call) == f"- context of BRANCH:\n{seed}"
     measured = synthetic.apply_call(items, "ROOT", call, measure=lambda *_: {"leaf.py": "leaf.py (1 lines)"})
-    assert measured == f"- context of BRANCH:\n{seed.removesuffix(source)}" + synthetic.HELD_BACK.format(reference="leaf.py (1 lines)")
+    assert measured == f"- context of BRANCH:\n{seed}"
     with pytest.raises(syngatelib.unknown_uid):
         synthetic.seed_context(items, "LEAF-009")
     assert run("context", "BRANCH") == 0 and capsys.readouterr().out == seed

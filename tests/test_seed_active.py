@@ -24,7 +24,7 @@ def test_the_seed_context_marks_the_one_statement_it_is_formed_for_with_the_acti
         return [line for line in seed.splitlines() if line.startswith("@")]
 
     assert headings("SIDE-A") == ["@ROOT", "@SIDE-A (active item)"]
-    assert headings("ROOT") == ["@ROOT (active item)", "@SIDE-A", "@SIDE-B"]
+    assert headings("ROOT") == ["@ROOT (active item)", "@SIDE-A — Side A.", "@SIDE-B — Side B."]
     assert headings("SIDE-A", "item to split") == ["@ROOT", "@SIDE-A (item to split)"]
     assert headings("SIDE-A", "two\n  lines") == ["@ROOT", "@SIDE-A (two lines)"]
     unlabeled = {"tool": "context", "uid": "SIDE-A"}
@@ -37,7 +37,7 @@ def test_the_seed_context_marks_the_one_statement_it_is_formed_for_with_the_acti
             synthetic.parse_reply({"kind": "calls", "calls": [{"tool": "context", "uid": "@", "label": bad}]})
     shape = next(shape for shape in synthetic.ANSWER_SCHEMA["properties"]["calls"]["items"]["anyOf"] if shape["properties"]["tool"]["const"] == "context")
     assert shape["properties"]["label"] == {"type": "string"} and shape["required"] == ["tool", "uid"]
-    extra = '\n@SIDE-B\nItem metadata: {"parents": ["ROOT"], "sources": [], "children": [], "kind": "branch"}\n\nSide B.\n'
+    extra = '\n@SIDE-B\nItem metadata: {"parents": ["ROOT"], "sources": [], "children": []}\n\nSide B.\n'
     assert synthetic.referenced(items, "See @SIDE-B.", ()) == extra
     seen = {}
 

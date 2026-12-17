@@ -78,7 +78,7 @@ def without_at(steps):
 def test_tree_edits_are_refused_while_the_tree_edit_permission_is_off_and_a_child_cannot_switch_it_on(server, syngate_tree):
     base, app = server
     add = {"tool": "add", "uid": "NEW-001", "description": "New leaf\n\nIt shall be new."}
-    app.connectors = {"echo": (scripted := Scripted(calls({"tool": "query", "uid": "@"}, add), {"kind": "text", "text": "I would add it."}))}
+    app.connectors = {"echo": (scripted := Scripted(calls({"tool": "query", "uid": "ROOT"}, add), {"kind": "text", "text": "I would add it."}))}
     modes = call(base, app, "/api/tree")[1]["connectors"]["echo"]["modes"]
     assert modes[0] == assassin_ui.TREE_MODE and modes[0]["default"] is True and [mode["id"] for mode in modes] == ["tree", "patch", "edit"]
     outcome = call(base, app, "/api/chat", {**SETUP, "uid": "ROOT", "modes": ["edit"], "text": "Add it."})[1]
@@ -322,7 +322,8 @@ def test_a_retry_resends_the_last_user_text_without_logging_it_again_and_a_faile
     retried = turn(base, app, "LEAF-001", "Second", retry=True)
     assert retried["reply"] == "better" and roles() == [("user", "First"), ("ai", "fine"), ("user", "Second"), ("error", "claude exited with 1"), ("ai", "better")]
     assert [(h["text"].rpartition("\n")[2], h["session"]) for h in scripted.heard[1:]] == [("Second", "session-1"), ("Second", "session-1")]  # the same session, once more
-    assert call(base, app, "/api/chat/LEAF-001", {"message": {"index": 3, "remove": True}})[1]["log"][3] == {"role": "ai", "text": "better"}
+    reply = call(base, app, "/api/chat/LEAF-001", {"message": {"index": 3, "remove": True}})[1]["log"][3]
+    assert (reply["role"], reply["text"]) == ("ai", "better")
     status, body = refused(base, app, "/api/chat/LEAF-001", {"message": {"index": 3, "remove": True}})
     assert status == 400 and "failed or stopped" in body["error"] and len(roles()) == 4
     status, body = refused(base, app, "/api/chat/LEAF-001", {"message": {"index": "x", "cuts": []}})
@@ -389,7 +390,7 @@ def test_the_claude_code_connector_closes_a_turn_with_a_usage_step_from_the_resu
     steps = []
     answer, session = connector.dispatch("", "costed", on_step=steps.append)
     assert (answer, session) == ({"kind": "text", "text": "Done."}, "session-c")
-    assert steps[-1] == {"kind": "usage", "seconds": 1.53, "cost_usd": 0.0123, "input_tokens": 1230, "output_tokens": 45, "at": steps[-1]["at"]}
+    assert steps[-1] == {"kind": "usage", "seconds": 1.53, "cost_usd": 0.0123, "input_tokens": 1230, "cached_tokens": 218, "output_tokens": 45, "at": steps[-1]["at"]}
     assert isinstance(steps[-1]["at"], float) and [step["kind"] for step in steps] == ["usage"]
     steps.clear()
     assert connector.dispatch("", "bare", on_step=steps.append)[0] == {"kind": "text", "text": "Done."} and steps == []
@@ -462,7 +463,7 @@ def test_the_server_offers_no_listing_of_the_project_files(server, tmp_path):
 def test_the_reply_is_the_ais_text_alone_and_the_applied_lines_tallied_go_only_where_a_model_reads_the_outcome_without_the_log(server, syngate_tree):
     base, app = server
     edit = {"tool": "edit", "uid": "LEAF-001", "description": "It shall leaf again.\n"}
-    app.connectors = {"echo": Scripted(calls(edit, edit, {"tool": "query", "uid": "@"}), calls(dict(edit, uid="ROOT"), edit, {"tool": "query", "uid": "@"}), {"kind": "text", "text": "Done."})}
+    app.connectors = {"echo": Scripted(calls(edit, edit, {"tool": "query", "uid": "ROOT"}), calls(dict(edit, uid="ROOT"), edit, {"tool": "query", "uid": "ROOT"}), {"kind": "text", "text": "Done."})}
     outcome = turn(base, app, "ROOT", "Edit it.", modes=["tree"])
     assert outcome["reply"] == "Done." and outcome["applied"] == ["- edited LEAF-001 (×3)", "- edited ROOT"]  # in the order first said; what was read stays out
     assert [step["lines"] for step in outcome["steps"] if step["kind"] == "calls"][0][:2] == ["- edited LEAF-001", "- edited LEAF-001"]  # the log keeps every call

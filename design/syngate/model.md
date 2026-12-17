@@ -70,9 +70,10 @@ The CI pipeline builds the project on every push to the repository.
   There is no separate header: the body's **first line** is what the outline shows as the item's
   **title**, cut with an ellipsis where the row runs out of room, while the content panel renders
   the whole body as a section of one document under its ancestors.
-- `sources` — optional list of root-relative paths of the item's **key source files**. They enter
-  the seed context of every exchange anchored at the item, above or below it, each once, so a file listed by an ancestor is not listed again.
-  Outside the reviewed stamp.
+- `sources` — optional list of root-relative paths of the item's **key source files**. They are
+  eligible for the seed when the item is the focus or an ancestor. Files of the focus and its
+  direct parents are included whole; those of farther ancestors may be held back. A file named
+  by several items enters at most once. Outside the reviewed stamp.
 - `order` — optional, presentation-only sibling sort key; siblings sort by `(order, UID)`.
   Excluded from the reviewed stamp: reordering a report never triggers re-review.
 - `test` forms: `~` → single default test bound by the `[UID]` tag alone (becomes

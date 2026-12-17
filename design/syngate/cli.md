@@ -5,8 +5,9 @@ The tree calls (`add` / `edit` / `move` / `rename` / `delete`) are one line each
 is their genuine spelling rather than a second implementation.
 
 - `syngate add <UID> --parent <UID> [--dir syngate/<folder>] [--order N] [--description D]
-  [--source PATH …] [--branch]` — scaffold an item (with a `test: ~` binding while the tree's test
-  feature is on, which `--branch` withholds).
+  [--source PATH …] [--tests [NAME …]]` — scaffold an item. Omit `--tests` for a `test: ~` binding
+  when the parent's test feature is on, or pass `--tests` with no names for no binding. Pass `--tests ''`
+  for the default binding explicitly, or pass names for named bindings.
 - `syngate edit <UID> [--description D] [--source PATH …] [--order N] [--run CMD [--files GLOB …]
   [--report FORMAT] [--env K=V …] | --no-setup]` — change an item in place, the `--source` list given
   replacing the item's; `--run` with its options writes the item's whole test setup, its bindings
@@ -23,10 +24,11 @@ is their genuine spelling rather than a second implementation.
   children move with it, dropped with `--clear-review`; test tags, coverage records and statements
   naming the old UID are left as they are.
 - `syngate delete <UID>` — remove a childless item's file.
-- `syngate query <UID>` — print the item's UID, statement, parents, sources, children in sibling
-  order and kind as JSON, with test bindings for a leaf and test setup where declared.
-- `syngate context <UID>` — print the item's seed context. Every selected item includes all the
-  fields returned by `query`.
+- `syngate query <UID>` — print the item's UID, statement, parents, sources and children in sibling
+  order as JSON, with test binding names and test setup where declared.
+- `syngate context <UID>` — print the same seed layout as a fresh chat: full query views for the
+  focus and its ancestors, and a UID-and-title outline for descendants. Include eligible files
+  whole, without a file budget or model services.
 - `syngate test <UID…> [--build-dir DIR] [--coverage-out FILE]` — run the routines bound to leaf
   items (literals or glob patterns) without stamping: pytest routines by node id in one process,
   Catch2 cases by an OR of their tag pairs in one run per test binary. With `--coverage-out` the
@@ -54,8 +56,8 @@ is their genuine spelling rather than a second implementation.
   putting the word back wherever the stamp was what switched the feature on; with the test feature off
   for it, `review` stamps a childless item without running anything. In a git work tree `review` stamps only over committed
   content: an item is refused, the files named, while its **review footprint** — what its statement
-  is built from: the item files, key `sources` and linked project files of its seed context (its
-  ancestors, itself and its descendants), and the files of the routines bound to it and to the items
+  is built from: the item files, key `sources` and linked project files of the item, its ancestors
+  and its descendants, regardless of seed context, and the files of the routines bound to it and to the items
   below it — holds a change git has not committed, modified, staged or untracked alike.
 - `syngate validate [--coverage FILE …] [--strict]` — structural validation + frozen-routine checks
   (+ coverage join when given files; `--strict` requires every item reviewed that a review stamps). CI entry:

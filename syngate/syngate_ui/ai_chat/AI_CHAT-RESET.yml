@@ -1,8 +1,11 @@
 ---
 parents: [AI-CHAT]
 order: 130
-test: {api: 8810626df9b714af43b35fd227d66fba0eb4f2419ab668df7a232489a0d8b610, reset: 7f07702c9a4a6a0b53a754d26ade4a54708bee14bfc841125f6ec32b670c3902}
+test: {api: 8810626df9b714af43b35fd227d66fba0eb4f2419ab668df7a232489a0d8b610, reset: 7f07702c9a4a6a0b53a754d26ade4a54708bee14bfc841125f6ec32b670c3902,
+  tabs: ~}
 review: 874aa2853b9aee1bf66ab8429b0540821e171766ce532c75688b211729ffa1e5
 ---
 Chat reset
 is offered in the setup menu as a new session, a new chat and a delete of the live conversation.
+
+A delete, made from the block or from a chat tab, closes every chat tab showing the deleted conversation and the chat panel of the content block that showed it, and leaves it in no conversation list (the `▾` menu of an item's sessions).

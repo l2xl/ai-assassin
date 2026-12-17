@@ -2,9 +2,12 @@
 # Copyright (c) 2026 l2xl (l2xl/at/proton.me)
 # Distributed under the Intellectual Property Reserve License, v2 (IPRL)
 
-"""ASSASSIN-UI-NEW-AGENT, ASSASSIN-UI-CHAT-TAB, ASSASSIN-UI-CHAT-COMPONENT, ASSASSIN-UI-CHAT-TAB-OFF-CONTEXT, ASSASSIN-UI-CHAT-TAB-OPEN, ASSASSIN-UI-CHAT-TAB-KEEP:
-the chat tabs of the main panel -- one session alone, the one chat component an item's block and a tab both mount, the off-context
-sessions shown in a tab only, the context-bound ones opened on demand and the tabs kept across a reload of the page."""
+"""ASSASSIN-UI-NEW-AGENT, ASSASSIN-UI-CHAT-TAB, ASSASSIN-UI-CHAT-COMPONENT, ASSASSIN-UI-CHAT-TAB-OFF-CONTEXT, ASSASSIN-UI-CHAT-TAB-OPEN, ASSASSIN-UI-CHAT-TAB-KEEP,
+ASSASSIN-UI-CHAT-TAB-REMOVED, AI_CHAT-RESET (tabs): the chat tabs of the main panel -- one session alone, the one chat component an item's block and a tab
+both mount, the off-context sessions shown in a tab only, the context-bound ones opened on demand, the tabs kept across a reload of the page and
+the tab of a removed session -- the server's own drop kept as `session removed`, the user's delete leaving no tab."""
+
+import time
 
 import pytest
 
@@ -325,3 +328,69 @@ def test_the_chat_tabs_stay_open_across_a_reload_in_their_order_the_selected_tab
     reload(page)
     page.wait(f"{pane('LEAF-001/2')}")
     assert page.eval(TABS) == ["LEAF-001/2"] and page.eval("state.tab") is None  # no tab for it, and the selection falls back to the document
+
+
+SHOWN = "[...state.views.values()].filter((view) => view.uid === 'LEAF-001').length"
+
+
+def delete_chat(page, where):
+    """The `✕ Delete chat` entry of the setup menu of the chat shown in `where`, a JS expression of the element holding it, the confirm accepted."""
+    page.eval("window.confirm = () => true")
+    page.eval(f"{where}.querySelector('.chat-setup').click()")
+    page.eval("document.querySelector('#status-menu [data-chat-reset=\"chat\"]').click()")
+
+
+@pytest.mark.syngate("AI_CHAT-RESET", "tabs")
+def test_a_delete_from_the_block_or_from_a_tab_closes_every_tab_and_the_block_panel_showing_the_conversation(server, chrome):
+    base, app = server
+    page = open_chat(server, chrome)
+    converse(page, "First", 1)
+    open_in_tab(page)
+    page.wait(f"{pane('LEAF-001/1')}?.querySelector('.chat-msg.ai')")
+    assert page.eval(TABS) == ["LEAF-001/1"] and page.eval(SHOWN) == 1
+    page.eval("document.getElementById('tab-doc').click()")
+    delete_chat(page, LEAF_BLOCK)  # from the block: the tab showing the same session goes with it
+    page.wait(f"{pane('LEAF-001/1')} === null")
+    assert page.eval(TABS) == [] and page.eval(SHOWN) == 0 and page.eval("state.tab") is None
+    assert page.eval(f"{LEAF_BLOCK}.querySelector('.chat-msg')") is None
+    deadline = time.monotonic() + 10
+    while "LEAF-001/1" in app.chats and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert "LEAF-001/1" not in app.chats
+    enter_reply(page, "LEAF-001")
+    converse(page, "Second", 1)
+    address = page.eval("liveOf('LEAF-001').address")
+    page.eval(f"openChatTab('{address}')")
+    page.wait(f"{pane(address)}?.querySelector('.chat-msg.ai')")
+    assert page.eval(SHOWN) == 1
+    delete_chat(page, pane(address))  # from the tab: the block showing it as the live session hides its chat
+    page.wait(f"{pane(address)} === null")
+    assert page.eval(TABS) == [] and page.eval(SHOWN) == 0 and page.eval("state.tab") is None
+    assert page.eval("[document.getElementById('doc-pane').hidden, document.getElementById('tab-doc').getAttribute('aria-selected')]") == [False, "true"]
+
+
+@pytest.mark.syngate("ASSASSIN-UI-CHAT-TAB-REMOVED")
+def test_a_session_the_server_drops_keeps_its_tab_headed_session_removed_and_a_stale_list_entry_opens_no_tab(server, chrome):
+    base, app = server
+    page = open_chat(server, chrome)
+    converse(page, "First", 1)
+    open_in_tab(page)
+    page.wait(f"{pane('LEAF-001/1')}?.querySelector('.chat-msg.ai')")
+    page.eval("document.getElementById('tab-doc').click()")
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').click()")  # the list of the item's sessions, open while the session goes
+    assert call(base, app, "/api/chat/LEAF-001/1", {"erase": True})[0] == 200  # dropped by the server, not by this page
+    page.wait(f"{pane('LEAF-001/1')}.querySelector('.chat-tab-gone')")
+    assert page.eval(f"{pane('LEAF-001/1')}.querySelector('.chat-tab-gone').textContent") == "session removed"
+    assert page.eval(TABS) == ["LEAF-001/1"] and page.eval(f"{pane('LEAF-001/1')}.querySelector('.chat-input').disabled") is True
+    assert page.eval(f"{pane('LEAF-001/1')}.querySelector('.chat-msg')") is not None  # what it shows stays
+    page.eval("document.querySelector('#main-panel [data-chat-close=\"LEAF-001/1\"]').click()")
+    assert page.eval(TABS) == []
+    page.eval("""(() => {
+        const menu = document.getElementById('status-menu');
+        if (!menu.querySelector('[data-chat-open="LEAF-001/1"]'))
+            menu.insertAdjacentHTML('beforeend', '<button role="menuitem" data-chat-open="LEAF-001/1">⧉</button>');
+        menu.querySelector('[data-chat-open="LEAF-001/1"]').click();
+    })()""")  # the entry the list still shows after the session went
+    page.wait("document.getElementById('toasts').textContent.includes('no longer exists')")
+    assert page.eval(TABS) == [] and page.eval("state.tab") is None

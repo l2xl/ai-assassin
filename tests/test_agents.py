@@ -366,7 +366,7 @@ def test_a_delegating_session_receives_the_closing_text_media_and_cumulative_cha
     _subagent_tree(syngate_dir, make_item)
     (tmp_path / "notes.txt").write_text("one\n")
     app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=syngate_dir)
-    edit, look = {"tool": "edit", "uid": "@", "description": "Tagged release\ncarries a signed tag.\n"}, {"tool": "query", "uid": "@"}
+    edit, look = {"tool": "edit", "uid": "@", "description": "Tagged release\ncarries a signed tag.\n"}, {"tool": "query", "uid": "LEAF-001"}
     add = lambda uid: {"tool": "add", "uid": uid, "parent": "ROOT", "description": "Draft\nis a draft.\n"}
     first = {**_calls(edit, edit, add("LEAF-002"), add("LEAF-003"), {"tool": "replace", "path": "notes.txt", "old": "one", "new": "two"}, look),
              "text": "Halfway there."}
@@ -495,7 +495,7 @@ def test_independent_chat_has_the_native_user_tools_and_skill_plugin_without_an_
     shapes = {s["properties"]["tool"]["const"]: s["properties"] for s in schema["properties"]["calls"]["items"]["anyOf"]}
     assert set(shapes) == set(synthetic.call_schemas(library, "native"))
     assert f"{synthetic.PLUGIN_NAME}:test_setup" in shapes["skill"]["name"]["enum"]
-    assert set(shapes["agent"]["name"]["enum"]) == {"commit", "test"}
+    assert set(shapes["agent"]["name"]["enum"]) == {"commit", "general", "test"}
 
 
 @pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "agent")

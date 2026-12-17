@@ -103,7 +103,7 @@ def test_only_stored_media_of_this_round_can_complete_a_blank_reply(server):
 
     def earlier(on_step):
         picture(on_step)
-        return {"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]}
+        return {"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]}
 
     def broken(on_step):
         on_step({"kind": "media", "parts": [{"media_type": "image/png", "data": "!"}, {**ref, "digest": "0" * 64}]})

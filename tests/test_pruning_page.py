@@ -185,7 +185,7 @@ LOG = "document.querySelector('#doc .block[data-uid=LEAF-001] .chat-log')"
 
 @pytest.mark.syngate("ORCHESTRATOR-PRUNE-SWITCH", "marks")
 def test_every_step_block_and_ai_message_shows_the_switch_in_one_right_column_an_eye_on_the_kept_and_a_cross_on_the_pruned(server, chrome):
-    page = item_page(server, chrome, echo=Listed(calls({"tool": "query", "uid": "@"}, {"tool": "query", "uid": "ROOT"}), {"kind": "text", "text": "Read."}))
+    page = item_page(server, chrome, echo=Listed(calls({"tool": "query", "uid": "LEAF-001"}, {"tool": "query", "uid": "ROOT"}), {"kind": "text", "text": "Read."}))
     enter_reply(page, "LEAF-001")
     send(page, "LEAF-001", "Read it.")
     reply = f"{LOG}.querySelector('.chat-msg.ai:not(.interim) > .prune-mark')"

@@ -204,7 +204,7 @@ class syngate:
         return self._changed(self.app.save_item(uid, {name: value for name, value in message.items() if name not in ENVELOPE}))
 
     def create(self, context, message):
-        """The command `create {uid, parents, description, kind, dir, order, sources}`: the item file added through `create_item`."""
+        """The command `create {uid, parents, description, tests, dir, order, sources}`: the item file added through `create_item`."""
         return self._changed(self.app.create_item({name: value for name, value in message.items() if name not in ("op", "id")}))
 
     def move(self, context, message):

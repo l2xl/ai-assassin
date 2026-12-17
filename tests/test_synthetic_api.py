@@ -126,12 +126,13 @@ def test_the_services_snapshot_returns_current_routes_before_a_turn(server):
     base, app = server
     app.connectors = {"echo": (scripted := Scripted())}
     told = call(base, app, "/api/synthetic/services")[1]
-    assert told["roles"]["scan"] == [{"connection": "echo", "model": "model-a"}]
+    assert told["roles"]["general"] == [{"connection": "echo", "model": "model-a"}]
+    assert not {"chat", "scan", "match"} & told["roles"].keys()
     assert set(told["unserved"]) == {"embed", "rerank"} and told["chats"] == {}
     assert set(told) == {"roles", "unserved", "chats", "version"}
     assert told == {**app.services_state(), "version": app.hub.version("synthetic")}
     scripted.models = ("model-b",)
-    assert call(base, app, "/api/synthetic/services")[1]["roles"]["scan"] == [{"connection": "echo", "model": "model-b"}]
+    assert call(base, app, "/api/synthetic/services")[1]["roles"]["general"] == [{"connection": "echo", "model": "model-b"}]
     assert not scripted.heard
 
 

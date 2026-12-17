@@ -180,12 +180,12 @@ def file_order(items, order):
     return list(dict.fromkeys(rel for uid in order for rel in item_files(items, uid)))
 
 
-def take_files(files, contents, budget):
+def take_files(files, contents, budget, required=()):
     """(whole, heavy) of the `files` in their order against a token `budget`: a file fitting what is left is whole, one that does not is
-    heavy and the files after it are still tried; a file without content costs nothing."""
+    heavy and the files after it are still tried; required files are always whole and do not spend the budget."""
     left, whole, heavy = budget, [], []
     for rel in files:
-        cost = tokens(contents[rel]) if contents.get(rel) is not None else 0
+        cost = tokens(contents[rel]) if rel not in required and contents.get(rel) is not None else 0
         if cost <= left:
             whole.append(rel)
             left -= cost
@@ -225,13 +225,12 @@ def signals(items, selection, message, embed=None, rerank=None, activity=None, s
     return rankings
 
 
-def measure(items, selection, message, active, rankings, contents, budget, weights=None):
-    """The measurement of the seed context of `selection` for `message`: the statements all whole; the items ordered by the fusion of
-    `rankings`, propagated and pinned; the files of that order taken into the token `budget` over the `contents` of the files."""
+def measure(items, selection, message, active, rankings, contents, budget, weights=None, *, required=()):
+    """Measure the complete views in `selection`: rank their files by fused, propagated and pinned item ranks, and budget non-required files."""
     sub = {uid: items[uid] for uid in selection}
     order = estimate_order(list(selection), propagate(sub, fuse(rankings, weights)), active, message)
     files = file_order(sub, order)
-    whole, heavy = take_files(files, contents, budget)
+    whole, heavy = take_files(files, contents, budget, required)
     references = {rel: reference(rel, contents[rel]) for rel in heavy}
     return measurement({uid: sub[uid].description for uid in selection}, order, files, whole, references,
                        {uid: [references[rel] for rel in item_files(sub, uid) if rel in references] for uid in selection})

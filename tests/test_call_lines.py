@@ -18,7 +18,7 @@ from test_recommend_message import until
 from test_recommend_turn import held_turn
 from test_setup_tool import Listed
 
-FIRST, ADD, LAST = {"tool": "query", "uid": "@"}, {"tool": "add", "uid": "NEW-001", "description": "New leaf\nis new."}, {"tool": "query", "uid": "ROOT"}
+FIRST, ADD, LAST = {"tool": "query", "uid": "LEAF-001"}, {"tool": "add", "uid": "NEW-001", "description": "New leaf\nis new."}, {"tool": "query", "uid": "ROOT"}
 
 
 @pytest.mark.syngate("AI_CHAT-CALL-LINES", "live")
@@ -90,14 +90,14 @@ def test_every_call_is_a_request_line_and_a_response_line_the_held_one_carrying_
     page.wait("liveOf('LEAF-001')?.modes?.length === 0")
     send(page, "LEAF-001", "Add it.")
     page.wait(f"{LEAF}.querySelector('.recommendation')")
-    assert page.eval(ROWS) == [["call-request", "query@"], ["call-response", 'LEAF-001: {"uid": "L'],  # the text the AI is sent, no label of the harness
+    assert page.eval(ROWS) == [["call-request", "queryLEAF-001"], ["call-response", 'LEAF-001: {"uid": "L'],  # the text the AI is sent, no label of the harness
                                ["call-request", "addNEW-001 New leaf"], ["recommendation", "recommendation: swit"],  # under the call it holds
                                ["call-request", "queryROOT"], ["call-response", "waiting"]]
     assert page.eval(f"Boolean({LEAF}.querySelector('.turn-activity'))")  # the turn stays shown
     page.eval(f"{LEAF}.querySelector('.recommendation .rec-deny').click()")
     until(lambda: [m["text"] for m in app.chats["LEAF-001"].log][-1:] == ["Held."])
     page.wait(f"!{LEAF}.querySelector('.recommendation') && {LEAF}.querySelector('.chat-msg.ai:not(.interim)')")
-    assert page.eval(ROWS) == [["call-request", "query@"], ["call-response", 'LEAF-001: {"uid": "L'],
+    assert page.eval(ROWS) == [["call-request", "queryLEAF-001"], ["call-response", 'LEAF-001: {"uid": "L'],
                                ["call-request", "addNEW-001 New leaf"], ["call-response", "add NEW-001 refused:"],  # a one-line result is kept whole
                                ["call-request", "queryROOT"], ["call-response", "not run"]]
     line = shown(next(step for step in app.chats["LEAF-001"].log[-1]["steps"] if step["kind"] == "calls")["lines"][0])  # what the AI was sent for the call

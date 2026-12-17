@@ -1,0 +1,8 @@
+---
+parents: [SYNTHETIC-OFF-CONTEXT-AGENT]
+order: 90
+sources: [src/ai_scratcher/prompts/general.md]
+test: ~
+---
+General-purpose subagent
+is callable by `name: general` from an independent chat, including another general subagent. It takes a full brief without an item or caller transcript, uses the project's offered tools, skills and callable agents within the caller's permissions, and returns its report. Passive WebSurf needs no interactive permission.

@@ -37,11 +37,6 @@ def _sections(items, *uids, active=None):
     return "".join(synthetic.item_section(synthetic.item_view(items, uid), "active item" if uid == active else None) for uid in uids)
 
 
-def _unmarked(seed):
-    """The seed context without its active item mark, so the seeds of two items of one selection compare equal."""
-    return seed.replace(ACTIVE + "\n", "\n")
-
-
 @pytest.mark.syngate("SYNTHETIC-010")
 def test_seed_context_opens_with_the_default_prompt_then_the_ancestry_the_item_and_its_descendants_each_once(syngate_tree):
     syngate_dir, make_item = syngate_tree
@@ -54,9 +49,12 @@ def test_seed_context_opens_with_the_default_prompt_then_the_ancestry_the_item_a
     items, errors = syngatelib.load_tree(syngate_dir)
     assert not errors
     prompt = synthetic.PROMPTS["default"] + TESTS_ON
-    assert synthetic.seed_context(items, "ROOT") == prompt + _sections(items, "ROOT", "SIDE-A", "LEAF-001", "SIDE-B", "NOTE-001", "DEEP-001", active="ROOT")
-    assert synthetic.seed_context(items, "SIDE-B") == prompt + _sections(items, "ROOT", "SIDE-B", "NOTE-001", "DEEP-001", "LEAF-001", active="SIDE-B")
-    assert synthetic.seed_context(items, "NOTE-001") == prompt + _sections(items, "ROOT", "SIDE-B", "NOTE-001", "DEEP-001", active="NOTE-001")
+    assert synthetic.seed_context(items, "ROOT") == prompt + _sections(items, "ROOT", active="ROOT") + (
+        "\n# Descendants\n@SIDE-A — Side A.\n@LEAF-001 — It shall leaf.\n@SIDE-B — Side B.\n@NOTE-001 — A note.\n@DEEP-001 — It shall go deep.\n")
+    assert synthetic.seed_context(items, "SIDE-B") == prompt + _sections(items, "ROOT", "SIDE-B", active="SIDE-B") + (
+        "\n# Descendants\n@NOTE-001 — A note.\n@DEEP-001 — It shall go deep.\n@LEAF-001 — It shall leaf.\n")
+    assert synthetic.seed_context(items, "NOTE-001") == prompt + _sections(items, "ROOT", "SIDE-B", "NOTE-001", active="NOTE-001") + (
+        "\n# Descendants\n@DEEP-001 — It shall go deep.\n")
     assert synthetic.seed_context(items, "LEAF-001") == prompt + _sections(items, "ROOT", "SIDE-A", "SIDE-B", "LEAF-001", active="LEAF-001")
 
 
@@ -66,14 +64,15 @@ def test_a_referenced_item_the_seed_context_holds_brings_no_second_copy_and_a_mi
     make_item(syngate_dir, "ROOT", "Root.\n", parents=())
     make_item(syngate_dir, "SIDE-A", "Side A.\n", parents=("ROOT",), order=10)
     make_item(syngate_dir, "SIDE-B", "Side B", parents=("ROOT",), order=20)
+    make_item(syngate_dir, "LEAF-001", "Child title\n\nFull child statement.\n", parents=("SIDE-A",))
     items, _ = syngatelib.load_tree(syngate_dir)
     seed = synthetic.seed_context(items, "SIDE-A")
-    assert seed.endswith(_sections(items, "ROOT", "SIDE-A", active="SIDE-A"))
+    assert seed.endswith(_sections(items, "ROOT", "SIDE-A", active="SIDE-A") + "\n# Descendants\n@LEAF-001 — Child title\n")
     assert synthetic.seed_context(items, "SIDE-B").endswith(_sections(items, "SIDE-B", active="SIDE-B"))
-    contained = syngatelib.walk(items, "SIDE-A", descendants=True)
-    extra = _sections(items, "SIDE-B")
+    contained = ("ROOT", "SIDE-A")
+    extra = _sections(items, "SIDE-B", "LEAF-001")
     assert synthetic.referenced(items, "See @ROOT and @SIDE-A.", contained) == ""
-    assert synthetic.referenced(items, "See @ROOT, @SIDE-B and @SIDE-B again, not @GONE.", contained) == extra
+    assert synthetic.referenced(items, "See @ROOT, @SIDE-B and @LEAF-001 and @SIDE-B again, not @GONE.", contained) == extra
     seen = {}
 
     class Recorder:
@@ -82,7 +81,7 @@ def test_a_referenced_item_the_seed_context_holds_brings_no_second_copy_and_a_mi
         def dispatch(self, context, text, **_):
             seen["context"] = context
             return "ok", None
-    synthetic.query({"rec": Recorder()}, items, "SIDE-A", "Compare @ROOT with @SIDE-B.", "rec", "model-a", "low")
+    synthetic.query({"rec": Recorder()}, items, "SIDE-A", "Compare @ROOT with @SIDE-B and @LEAF-001.", "rec", "model-a", "low")
     assert seen["context"] == seed + extra
 
 
@@ -104,8 +103,11 @@ def test_the_seed_context_ends_with_the_key_sources_of_the_selection_each_once(t
     root_source = "\n# Source src/root.py\n````\nROOT = 1\n````\n"
     leaf_sources = "\n# Source src/leaf.py\n````\n```\nLEAF = 2\n````\n" + "\n# Source docs/GONE.md\n(file not found)\n"
     selection = ("ROOT", "SIDE-A", "LEAF-001")
-    assert synthetic.seed_context(items, "ROOT", root=tmp_path) == prompt + _sections(items, *selection, active="ROOT") + root_source + leaf_sources
-    assert _unmarked(synthetic.seed_context(items, "SIDE-A", root=tmp_path)) == _unmarked(synthetic.seed_context(items, "ROOT", root=tmp_path))
+    outline = "\n# Descendants\n@SIDE-A — Side A.\n@LEAF-001 — It shall leaf.\n"
+    assert synthetic.seed_context(items, "ROOT", root=tmp_path) == prompt + _sections(items, "ROOT", active="ROOT") + outline + root_source
+    assert synthetic.seed_context(items, "SIDE-A", root=tmp_path) == (
+        prompt + _sections(items, "ROOT", "SIDE-A", active="SIDE-A") + "\n# Descendants\n@LEAF-001 — It shall leaf.\n"
+        + root_source + leaf_sources.removesuffix("\n# Source docs/GONE.md\n(file not found)\n"))
     seed = synthetic.seed_context(items, "LEAF-001", root=tmp_path)
     assert seed == prompt + _sections(items, *selection, active="LEAF-001") + root_source + leaf_sources
     assert synthetic.apply_call(items, "ROOT", {"tool": "context", "uid": "LEAF-001"}, syngate_dir=syngate_dir) == f"- context of LEAF-001:\n{seed}"
@@ -471,7 +473,7 @@ def test_every_cli_call_leaves_out_the_setting_sources_the_mcp_servers_the_auto_
 # Stub `claude` answering through structured output, the reply text being something else entirely.
 STUB_STRUCTURED = """
 import json
-print(json.dumps({"type": "result", "result": "the text the model also printed", "structured_output": {"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]},
+print(json.dumps({"type": "result", "result": "the text the model also printed", "structured_output": {"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]},
                   "session_id": "session-8", "is_error": False}))
 """
 
@@ -499,8 +501,8 @@ def test_the_answer_schema_carries_the_kind_and_every_tool_call_and_no_text_and_
     structured = tmp_path / "structured_stub.py"
     structured.write_text(STUB_STRUCTURED)
     answer, session = synthetic.claude_code_connector(cli=(sys.executable, str(structured)), cwd=tmp_path).dispatch("", "Go.")
-    assert (answer, session) == ({"kind": "calls", "calls": [{"tool": "query", "uid": "@"}]}, "session-8")
-    assert synthetic.parse_reply(answer) == ("calls", [{"tool": "query", "uid": "@"}])
+    assert (answer, session) == ({"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]}, "session-8")
+    assert synthetic.parse_reply(answer) == ("calls", [{"tool": "query", "uid": "ROOT"}])
     assert synthetic.parse_reply({"kind": "text", "text": "Talk."}) == ("chat", "Talk.")
     for mixed in ({"kind": "text", "text": "Both.", "calls": [{"tool": "remove", "uid": "X"}]}, {"kind": "calls", "text": "Both.", "calls": [{"tool": "remove", "uid": "X"}]}):
         assert synthetic.parse_reply(mixed) == ("calls", [{"tool": "remove", "uid": "X"}])  # the text beside the calls is split off
@@ -527,7 +529,7 @@ def test_the_results_of_every_call_go_back_into_the_session_until_a_text_answer_
     make_item(syngate_dir, "LEAF-001", "It shall leaf.\n", parents=("ROOT",), tests=None)
     app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=syngate_dir)
     calls = lambda *batch: {"kind": "calls", "calls": list(batch)}
-    query, add = {"tool": "query", "uid": "@"}, {"tool": "add", "uid": "LEAF-002", "description": "Second\n\nIt shall follow."}
+    query, add = {"tool": "query", "uid": "ROOT"}, {"tool": "add", "uid": "LEAF-002", "description": "Second\n\nIt shall follow."}
     agent = {"tool": "agent", "uid": "LEAF-002", "prompt": "Check it."}
     ask = lambda connection: app.chat({"uid": "ROOT", "connector": "scripted", "model": "model-a", "effort": "low", "modes": ["tree"], "text": "Add a second leaf."})
 
@@ -904,6 +906,7 @@ STUB_STREAM = """
 import json, os, sys, time
 here = os.path.dirname(os.path.abspath(sys.argv[0]))
 json.dump(sys.argv[1:], open(os.path.join(here, "argv.json"), "w"))
+event = None
 for event in json.load(open(os.path.join(here, "events.json"))):
     if event == "await":
         deadline = time.time() + 10
@@ -918,8 +921,9 @@ for event in json.load(open(os.path.join(here, "events.json"))):
         os.remove(event["remove"])
     else:
         print(json.dumps(event), flush=True)
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "Done.",
-                  "structured_output": {"kind": "text"}, "session_id": "session-s"}), flush=True)
+if not isinstance(event, dict) or event.get("type") != "result":
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "Done.",
+                      "structured_output": {"kind": "text"}, "session_id": "session-s"}), flush=True)
 """
 
 
@@ -961,6 +965,47 @@ def _announced(connector, text, go=None, **kwargs):
             steps.append(step)
     answer, _ = connector.dispatch("", text, on_step=on_step, **kwargs)
     return answer, steps, announced
+
+
+@pytest.mark.parametrize("source,window,expected", [
+    ("stream", 200_000, {"context_tokens": 63, "context_window": 200_000}),
+    ("transcript", 200_000, {"context_tokens": 63, "context_window": 200_000}),
+    ("stream", True, {}),
+    ("stream", None, {}),
+    ("absent", 200_000, {}),
+])
+def test_claude_context_usage_measures_the_latest_main_request(tmp_path, source, window, expected):
+    model = "claude-sonnet-5"
+
+    def assistant(ident, usage=None, **extra):
+        message = {"id": ident, "model": model, "content": []}
+        if usage is not None:
+            message["usage"] = usage
+        return {"type": "assistant", "message": message, **extra}
+
+    latest = {"input_tokens": 3, "cache_creation_input_tokens": 20, "cache_read_input_tokens": 40, "output_tokens": 10}
+    older = assistant("older", {"input_tokens": 90}, uuid="older")
+    child = assistant("child", {"input_tokens": 900}, uuid="child", parent_tool_use_id="agent", isSidechain=True)
+    models = {"claude-haiku-4-5": {"contextWindow": 30_000}}
+    if window is not None:
+        models[model] = {"contextWindow": window}
+    closing = {"type": "result", "session_id": "session-s", "result": "Done.", "duration_ms": 1500, "total_cost_usd": 0.03,
+               "usage": {"input_tokens": 100, "cache_creation_input_tokens": 200, "cache_read_input_tokens": 300, "output_tokens": 50},
+               "modelUsage": models}
+    events = [older, assistant("latest", latest if source == "stream" else None),
+              assistant("latest"), child, closing]
+    connector = _streaming(tmp_path, events)
+    if source == "transcript":
+        path = connector.transcript_path("session-s")
+        path.parent.mkdir()
+        path.write_text("\n".join(map(json.dumps, [older, assistant("latest", latest, uuid="latest"), child])))
+
+    _, steps, _ = _announced(connector, "Go.", model="sonnet")
+    assert len(steps) == 1
+    step = steps[0]
+    assert step.pop("at") >= 0
+    assert step == {"kind": "usage", "seconds": 1.5, "cost_usd": 0.03, "input_tokens": 600,
+                    "cached_tokens": 300, "output_tokens": 50, **expected}
 
 
 @pytest.mark.syngate("CLAUDE_CODE-090")
@@ -1007,7 +1052,7 @@ def test_the_text_written_ahead_of_a_text_answer_or_of_the_streams_end_is_the_re
     closing = {"type": "result", "subtype": "success", "is_error": False, "result": "The last words of the CLI."}
     message, reasoning = {"kind": "message", "text": "Reading the guide."}, {"kind": "reasoning", "text": "Now the tool."}
     tool = {"kind": "tool", "name": "Read", "input": {"file_path": "README.md"}, "result": "readme text"}
-    query = [{"tool": "query", "uid": "@"}]
+    query = [{"tool": "query", "uid": "ROOT"}]
 
     def fed(*events):
         """(the steps of a turn fed the events, the number of announcements heard after each of them, the text it wrote as its answer's)."""
@@ -1057,7 +1102,7 @@ def test_the_text_written_before_the_cli_asked_for_the_answer_tool_stays_the_ans
     # the tool alone answers the CLI's request: the text written before it is the reply, generated once
     assert fed(first, nudge, answer(kind="text"), closing) == ([], "All done.")
     assert fed(first, nudge, thought, answer(kind="text"), closing) == ([{"kind": "reasoning", "text": "Now the tool."}], "All done.")
-    assert fed(first, nudge, answer(kind="calls", calls=[{"tool": "query", "uid": "@"}])) == ([{"kind": "message", "text": "All done."}], "")
+    assert fed(first, nudge, answer(kind="calls", calls=[{"tool": "query", "uid": "ROOT"}])) == ([{"kind": "message", "text": "All done."}], "")
     # a text written again is the instructions' fault and stays in sight: the connector drops none
     assert fed(first, nudge, again, answer(kind="text"), closing) == ([], "All done.\n\nAll done, again.")
     answered, steps, _ = _announced(_streaming(tmp_path, [first, nudge, answer(kind="text")]), "Go.")
@@ -1136,10 +1181,10 @@ def test_the_design_files_the_statements_link_follow_them_each_once_under_a_desi
     statements = synthetic.seed_context(items, "ROOT", root=tmp_path).split("\n# Design ")[0]
     design = "\n# Design DESIGN.md\n````\n# Design\nWhole.\n````\n"
     part = "\n# Design docs/PART.md\n````\nPart.\n````\n"
-    assert synthetic.seed_context(items, "ROOT", root=tmp_path) == statements + design + part  # each linked file once, a missing one and a URL left out
-    assert _unmarked(synthetic.seed_context(items, "LEAF-001", root=tmp_path)) == _unmarked(synthetic.seed_context(items, "ROOT", root=tmp_path))  # the same selection
+    assert synthetic.seed_context(items, "ROOT", root=tmp_path) == statements + design  # no descendant-only link
+    assert synthetic.seed_context(items, "LEAF-001", root=tmp_path).split("\n# Design ", 1)[1] == (design + part).removeprefix("\n# Design ")
     items["SIDE-A"].sources.append("docs/PART.md")
-    seed = synthetic.seed_context(items, "ROOT", root=tmp_path)
+    seed = synthetic.seed_context(items, "LEAF-001", root=tmp_path)
     assert seed.endswith(design + "\n# Source docs/PART.md\n````\nPart.\n````\n") and "# Design docs/PART.md" not in seed  # a key source is not repeated as a design file
 
 

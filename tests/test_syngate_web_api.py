@@ -192,6 +192,19 @@ def test_create_adds_an_item_file_under_the_given_parent(server, syngate_tree):
     assert sock.command("create", uid="LEAF-003", parents=["NOPE"])["status"] == 400
 
 
+def test_create_accepts_test_binding_names(server, syngate_tree):
+    syngate_dir, _ = syngate_tree
+    sock = socket(server)
+    stored = lambda uid: syngatelib.parse_item((syngate_dir / f"{uid}.yml").read_text())
+    assert sock.command("create", uid="NAMED", parents=["ROOT"], tests=["api", "page"])["ok"]
+    assert stored("NAMED")["test"] == {"api": None, "page": None}
+    assert sock.command("create", uid="UNBOUND", parents=["ROOT"], tests=[])["ok"]
+    assert "test" not in stored("UNBOUND")
+    assert sock.command("create", uid="DEFAULT", parents=["ROOT"])["ok"]
+    assert stored("DEFAULT")["test"] is None
+    assert sock.command("create", uid="INVALID", parents=["ROOT"], tests=["api", "api"])["status"] == 400
+
+
 @pytest.mark.syngate("SYNGATE-WEB-API-MOVE")
 def test_move_repoints_adds_or_drops_a_parent_link_and_places_the_item_among_its_siblings(server, syngate_tree):
     syngate_dir, make_item = syngate_tree

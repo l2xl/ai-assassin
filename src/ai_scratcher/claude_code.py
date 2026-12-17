@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import cc_transcript, wirelog
 from .synthetic import (PLUGIN_NAME, REFERENCE_RE, RUN_TAIL, agent_schema, answer_schema, claude_skill_calls, claude_skills, connection_error,
-                        is_user_chat, is_verdict, part_kind, read_json, read_jsonl, read_library)
+                        is_verdict, part_kind, read_json, read_jsonl, read_library, uses_project_offer)
 
 CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CLAUDE_MODEL_EFFORTS = {"fable": CLAUDE_EFFORTS, "opus": CLAUDE_EFFORTS, "sonnet": CLAUDE_EFFORTS, "haiku": CLAUDE_EFFORTS}
@@ -67,6 +67,7 @@ class turn_steps:
         self.started, self.wall = time.monotonic(), time.time()
         self.steps, self.result, self.noise, self.text, self.prompts = [], None, [], None, []
         self.open, self.agents, self.top, self.seen, self.held = {}, {}, {}, set(), []
+        self.request_id = self.request_model = self.request_tokens = None
 
     def now(self):
         return round(time.monotonic() - self.started, 2)
@@ -87,6 +88,11 @@ class turn_steps:
         if not isinstance(event, dict):
             return
         parent = event.get("parent_tool_use_id")
+        if parent is None and not event.get("isSidechain"):
+            if event.get("type") == "assistant":
+                self.observe_request(event.get("message"))
+            elif event.get("type") == "stream_event" and isinstance(partial := event.get("event"), dict) and partial.get("type") == "message_start":
+                self.observe_request(partial.get("message"))
         if event.get("type") == "result":
             self.result = event
             written = self.release(False)
@@ -96,6 +102,49 @@ class turn_steps:
             self.prompts.append(said)
         elif parent is None or parent in self.agents:
             self.fold(event, self.agents.get(parent), self.now())
+
+    def observe_request(self, message):
+        if not isinstance(message, dict):
+            return
+        ident, model = message.get("id"), message.get("model")
+        if model == "<synthetic>" or not (isinstance(ident, str) and ident or isinstance(model, str) and model):
+            return
+        if not ident or ident != self.request_id:
+            self.request_id, self.request_model, self.request_tokens = ident, None, None
+        if isinstance(model, str) and model:
+            self.request_model = model
+        tokens = self.context_input(message)
+        if tokens is not None:
+            self.request_tokens = tokens
+
+    @staticmethod
+    def context_input(message):
+        usage = message.get("usage")
+        if not isinstance(usage, dict):
+            return None
+        counts = (usage.get("input_tokens"), usage.get("cache_creation_input_tokens", 0), usage.get("cache_read_input_tokens", 0))
+        if all(type(count) is int and count >= 0 for count in counts):
+            return sum(counts)
+
+    def context_usage(self, result, transcript):
+        """Pair the latest main request's input with the result's window for that exact provider model."""
+        models = result.get("modelUsage")
+        if not isinstance(models, dict):
+            return {}
+        model, tokens = self.request_model, self.request_tokens
+        if self.request_id and (model is None or tokens is None) and transcript is not None:
+            for row in reversed(read_jsonl(transcript)):
+                message = row.get("message")
+                if (row.get("type") == "assistant" and not row.get("isSidechain") and row.get("parent_tool_use_id") is None
+                        and isinstance(message, dict) and message.get("id") == self.request_id and message.get("model") != "<synthetic>"):
+                    if model and message.get("model") != model:
+                        continue
+                    if (count := self.context_input(message)) is not None:
+                        model, tokens = model or message.get("model"), tokens if tokens is not None else count
+                        break
+        entry = models.get(model) if isinstance(model, str) else None
+        window = entry.get("contextWindow") if isinstance(entry, dict) else None
+        return {"context_tokens": tokens, "context_window": window} if tokens is not None and type(window) is int and window > 0 else {}
 
     def fold(self, event, parent, at):
         message = event.get("message")
@@ -423,6 +472,11 @@ class claude_code_connector:
             credential = os.environ.get(name)
             if not credential or not credential.strip():
                 raise connection_error(f"claude_code.api_key_env: {name} is unset or empty")
+        elif "api_key" in config:
+            credential = config["api_key"]
+            if not isinstance(credential, str) or not credential.strip() or "\x00" in credential:
+                raise connection_error("claude_code.api_key must be a non-empty string")
+        if credential is not None:
             auth = config.get("auth_type", "bearer")
             if not isinstance(auth, str) or auth not in self.gateway_auth:
                 raise connection_error("claude_code.auth_type must be bearer or api_key")
@@ -446,9 +500,9 @@ class claude_code_connector:
         Its events stream into `on_step` as steps while it runs; once it exits, the subagents' own turns are read from the
         session's transcript and the wall time, cost and token counts the result event reports close it as a usage step.
         The effort, which is what asks the model for its reasoning, goes only with a model that has effort levels.
-        The turn of a named subagent is a fresh call of the CLI -- no session resumed but the agent's own -- whose system prompt is
-        the `context`, the agent's prompt, in place of the CLI's own, every tool of the CLI's own denied, no plugin handed and the
-        `agent_schema` as the answer schema.
+        A named subagent resumes only its own session and answers through `agent_schema`. Chats using the project offer
+        get the skill plugin and the CLI tools enabled by their modes. A specialist's prompt replaces the CLI's own,
+        with no plugin or built-in tools.
         Every call names the CLI its whole built-in tool set and is started without the machine's Claude Code configuration.
         A turn `stopped` before its process is spawned spawns none. `on_open` is called once the round takes mid-round input (`deliver`):
         its process started, its stdin open and the round's own message written."""
@@ -468,27 +522,27 @@ class claude_code_connector:
                 on_step(kept)
 
         library = read_library(library)
-        user_chat = is_user_chat(agent)
-        aliases = {f"{PLUGIN_NAME}:{name}": name for name in claude_skills(library)} if user_chat else {}
+        project_offer = uses_project_offer(agent)
+        aliases = {f"{PLUGIN_NAME}:{name}": name for name in claude_skills(library)} if project_offer else {}
         steps = turn_steps(hear if on_step else None,
                            (lambda calls: hear({"kind": "answer", "calls": claude_skill_calls(calls, aliases)})) if on_step else None)
+        if not project_offer:
+            modes = ()
         permission = next((self.modes[mode][4] for mode in modes if self.modes[mode][4]), None)
         tools = list(dict.fromkeys(tool for mode in modes for tool in self.modes[mode][5]))
         effort = effort if effort in self.model_efforts.get(model, self.efforts) else None
-        if not user_chat:
-            permission, tools = None, []
         with (tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8") as seed, tempfile.TemporaryFile("w+", encoding="utf-8") as errors,
               tempfile.TemporaryDirectory() as plugin):
             seed.write(context)
             seed.flush()
             argv = [*self.cli, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--forward-subagent-text",
                     "--json-schema", json.dumps(answer_schema(library, text=False) if agent is None else agent_schema(agent, library, text=False)),
-                    "--append-system-prompt-file" if user_chat else "--system-prompt-file", seed.name,
+                    "--append-system-prompt-file" if project_offer else "--system-prompt-file", seed.name,
                     "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--replay-user-messages", *self.isolation]
-            if user_chat and write_skill_plugin(plugin, library):
+            if project_offer and write_skill_plugin(plugin, library):
                 argv += ["--plugin-dir", plugin]
                 tools.append("Skill")
-            argv += ["--tools", ",".join((*self.own, *tools) if user_chat else ())]
+            argv += ["--tools", ",".join((*self.own, *tools) if project_offer else ())]
             for flag, value in (("--model", cli_model), ("--effort", effort), ("--resume", session), ("--permission-mode", permission),
                                 ("--allowedTools", ",".join(tools)), ("--disallowedTools", ",".join(self.denied))):
                 if value:
@@ -532,10 +586,15 @@ class claude_code_connector:
             wirelog.failure(self.wire_target, f"claude exited with {done.returncode}" + ("" if steps.result is not None else " without a result event"),
                             answers=asked, payload={"exit": done.returncode, "stderr": tail})
         reply = steps.result
+        transcript = None
         if reply and reply.get("session_id"):
-            steps.attach_transcripts(self.transcripts_dir or claude_transcripts_dir(root), str(reply["session_id"]))
-        if reply and any(field in reply for field in self.usage_fields):
-            steps.add("usage", self.usage_step(reply, steps.now()))
+            folder, session_id = self.transcripts_dir or claude_transcripts_dir(root), str(reply["session_id"])
+            steps.attach_transcripts(folder, session_id)
+            transcript = Path(folder) / f"{session_id}.jsonl"
+        if reply:
+            context_usage = steps.context_usage(reply, transcript)
+            if context_usage or any(field in reply for field in self.usage_fields):
+                steps.add("usage", {**self.usage_step(reply, steps.now()), **context_usage})
         if reply is None:
             raise connection_error((stderr or scrub("\n".join(steps.noise))).strip() or f"claude exited with {done.returncode}")
         if done.returncode or reply.get("is_error"):
@@ -604,7 +663,8 @@ class claude_code_connector:
         usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
         counted = [usage.get(key) for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens") if isinstance(usage.get(key), int)]
         return {"kind": "usage", "seconds": round(result["duration_ms"] / 1000, 2) if isinstance(result.get("duration_ms"), (int, float)) else elapsed,
-                "cost_usd": result.get("total_cost_usd"), "input_tokens": sum(counted) if counted else None, "output_tokens": usage.get("output_tokens")}
+                "cost_usd": result.get("total_cost_usd"), "input_tokens": sum(counted) if counted else None,
+                "cached_tokens": usage.get("cache_read_input_tokens"), "output_tokens": usage.get("output_tokens")}
 
 
 CONNECTORS = {"claude_code": claude_code_connector}

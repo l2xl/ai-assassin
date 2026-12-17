@@ -5,4 +5,4 @@ test: b6dfce2363ed64351023fcdcc2d8ae2c42d2da799bf299eb4772dbe29239c65f
 review: 269e6dde483b84736f79a351c2118d3fbe6abc6d2b2e132c1046a29936754d4e
 ---
 Context-bound agent
-starts with the project DAG projected onto one anchor item in its system prompt. The seed includes each ancestor, the anchor and its descendants once, with their full statements.
+starts with the project DAG projected onto one anchor item in its system prompt. The seed gives each ancestor and the anchor once with its full statement, and each descendant as one line with its UID and title.

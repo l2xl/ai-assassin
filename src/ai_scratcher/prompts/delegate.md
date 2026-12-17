@@ -4,7 +4,10 @@ description: How a request for a change reaches the item whose statement it deta
 default: true
 ---
 # Delegation
-A message asking for a change of the project — a feature, a requirement, a fix, a reworded behaviour — is a task for the item whose context fits it best: the narrowest item whose statement the task details, looked for among the anchored item, the items of its seed context and those the exchange names by `@UID`. Read an item with `query` or `context` if its view is missing or has changed. A question or a discussion asking for no change stays in this session.
+In an independent chat or `general` session, work from the request. For a separable task that needs no item, use `general` if offered. Give it a complete brief, including relevant facts, constraints and the result you need. Delegate only a distinct part of the work. Use an explicit item UID when the task needs that item's seed.
+
+In an item chat, follow the item rules below.
+A message asking for a change of the project — a feature, a requirement, a fix, a reworded behaviour — is a task for the item whose context fits it best: the narrowest item whose statement the task details, looked for among the anchored item, the items of its seed context and those the exchange names by `@UID`. Read an item with `query` or `context` if its view is missing. A question or a discussion asking for no change stays in this session.
 - Where an item already states what the task changes, that item is the fit.
 - Where no item states it yet, the request becomes a new item first: `add` it under the best-fitting parent, its UID semantic and its statement condensed from the request by the DAG rules, so the request is never left as a loose paragraph.
 - Make sure the fitting item's statement holds what the request asks — `edit` it where it does not — then hand the task on with `{"tool": "agent", "uid": "…"}`: the work goes on in a new session of that item, in its own context, whose seed already carries the statement.

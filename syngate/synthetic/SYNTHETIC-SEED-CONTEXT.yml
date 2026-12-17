@@ -1,9 +1,10 @@
 ---
 parents: [SYNTHETIC]
+sources: [src/ai_scratcher/synthetic.py]
 test: c35443a4f0cf87d872b6e6afdae7dff415d6d821b42376c730c5eaa21127f449
 review: 41fde0889866915c241710f443bc03735d07e5a936faf494e9e0547b88ba9f78
 ---
 Seed context
-of an item is the default prompt of the prompt library offered to the exchange, then the tree's test switch and the complete views of its selected items, then their linked design files and key sources, each once. Every item view carries all the information `query` returns, including when file contents are held back.
+of an item begins with the prompt library and the item's test switch, then shows the focus and its ancestors as complete query views, and every descendant as one line with its UID and outline title. Only the complete views bring in linked designs and key sources; files of the focus and every direct parent enter whole regardless of budget.
 
 [design/synthetic/seed_context.md](design/synthetic/seed_context.md)

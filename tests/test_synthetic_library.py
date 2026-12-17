@@ -148,7 +148,7 @@ def test_native_schema_describes_the_offered_calls_skills_and_callable_agents(tm
     for field, description in library["files"].calls["read"]["describe"].items():
         assert calls["read"]["properties"][field]["description"] == description
     agent = calls["agent"]["properties"]["name"]
-    assert set(agent["enum"]) == {"test", "helper"} and "helper: Explain a test" in agent["description"]
+    assert set(agent["enum"]) == {"general", "test", "helper"} and "helper: Explain a test" in agent["description"]
     assert library["helper"].text not in schema["description"]
     skill = calls["skill"]["properties"]["name"]
     assert "test_setup" in skill["enum"] and library["test_setup"].description in skill["description"]

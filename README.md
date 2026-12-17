@@ -28,9 +28,9 @@ A conversation with AI Assassin starts as an ordinary AI chat. Iteratively, the 
 transformed into a DAG: a sentence that survived the exchange becomes a node — a short
 statement with the items it follows from as parents — and the chat goes on anchored at items rather
 than at the tail of a transcript. The DAG is then the context engine: a replica anchored at an item
-is answered from the item's seed context — the statements from the root down to the anchor and on
-through everything under it, each once, in order — so the model receives exactly the reasoning that
-leads to the point under discussion and what details it, not the whole history and not a lossy summary of it. The reply either continues the
+is answered from the item's seed context: the full statements leading from the root to the anchor,
+then an outline of everything below it. The model can fetch a descendant's full statement when
+needed, without loading the whole conversation or subtree up front. The reply either continues the
 dialog or condenses it back into the DAG, and the user keeps the last word by reviewing what the
 DAG asserts.
 
@@ -40,10 +40,10 @@ Both directions of the loop are what the toolkit implements:
   a markdown statement — shaped only by `parents` (*Tree Model* in [design/syngate/model.md](design/syngate/model.md)). The
   AI Assassin UI (`assassin`) shows the DAG as an outline and as one structured document, and the
   AI agent restructures it through *tree calls* — add, remove, move — never by editing files.
-- **DAG → context (synthesis).** The seed context of an item is the chain of its ancestors'
-  statements, root first, then its own, then those of all its descendants in depth, so the root's
-  is the whole DAG; every item enters once at its first occurrence (`SYNGATE-010`). That selection,
-  and only that selection, is what a replica anchored at the item is answered from
+- **DAG → context (synthesis).** The seed context gives full views of the ancestors, root first,
+  then of the focused item. Descendants follow in depth-first order as one UID-and-title line
+  each. Only full views contribute design and source files; the focus and its direct parents'
+  files are included in full, outside the file budget
   ([design/synthetic/seed_context.md](design/synthetic/seed_context.md)).
 - **Gate.** Two optional disciplines turn a DAG into a gate: *review* stamps an item as approved by
   the user, so the DAG cannot drift from what was agreed, and *test* binds an item to executable

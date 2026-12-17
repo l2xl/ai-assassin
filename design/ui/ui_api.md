@@ -85,7 +85,8 @@ counted apart, in the hundreds. The API is laid out so the page never waits on t
 - **frontend** — commands `reload` (the engine restarted in place) and `stop`; events `engine` (its state), `page`
   (another page version is served: the tab reloads itself) and `boot` (a new server process: every snapshot is read
   anew).
-- **syngate** — commands `edit` (an item's fields, with the `base` they had), `create`, `move`, `delete`, `rename`,
+- **syngate** — commands `edit` (an item's fields, with the `base` they had), `create` (optional `tests` binding names:
+  `[]` for none, `[""]` for the default, omitted for the default only when the parent's test feature is on), `move`, `delete`, `rename`,
   `save` (a document or source of an item, with its `base`, or an upload's handle), `run` (`test`, `review` or `clear`
   over items, answered with the id of the `runtime` job it started); events `tree` (the model at its new version, after
   any change: an edit, a run's records, a file changed on disk, a commit) and `document` (a document or source of an item

@@ -1,0 +1,9 @@
+---
+parents: [ASSASSIN-UI-CHAT-TAB]
+order: 40
+test: ~
+---
+Removed session tab
+keeps what it shows under the head `session removed` and sends nothing once the server drops its session on its own — its item removed or renamed, its chat deleted from another page.
+
+The `⧉` of a `▾` entry that names a session the server no longer holds opens no tab and tells so by a toast.

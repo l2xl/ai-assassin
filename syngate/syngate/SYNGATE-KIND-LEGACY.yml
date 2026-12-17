@@ -1,0 +1,7 @@
+---
+parents: [SYNGATE-MODEL]
+order: 70
+test: ~
+---
+Legacy kind attribute
+of an item file is read without a problem and ignored, and dropped when the item is next written.

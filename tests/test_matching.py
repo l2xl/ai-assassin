@@ -115,7 +115,7 @@ class MatchingConnection:
 def test_first_message_dispatches_or_confirms_a_match_without_rank(tmp_path, syngate_tree, monkeypatch):
     cases = [("hello", [(None, "selected")]),
              ("run the tests", [("test", "model-a")]),
-             ("commit and run the tests", [("match", "model-a"), ("test", "model-a")])]
+             ("commit and run the tests", [("match", "selected"), ("test", "model-a")])]
     for index, (text, expected) in enumerate(cases):
         _first_message_without_rank(tmp_path / str(index), syngate_tree[1], monkeypatch, text, expected)
 

@@ -21,6 +21,7 @@ import pytest
 import assassin_ui
 import synthetic
 from ai_scratcher import websurf
+from test_agents import Routed
 from test_assassin_ui import app, call, server  # noqa: F401 -- the server fixtures of the page tests
 from test_assassin_ui_api import SETUP, Scripted, calls, held, turn
 from test_synthetic import STUB_CLAUDE
@@ -319,18 +320,20 @@ def test_a_failed_answer_comes_back_as_the_refusal_of_its_call_with_the_page_the
     failures = iter([{"ok": False, "error": errors[0], "page": info(NEWS)}, {"ok": False, "error": errors[1], "page": info(BANK, "Bank")}, {"ok": False, "error": errors[2]}])
     browser = attached(base, app, lambda frame: next(failures) if frame["action"] == "fill" else tab(frame))
     fill = surf("fill", origin=ORIGIN, selector="#q", value="x")
-    app.connectors = {"echo": (scripted := Scripted(calls(fill, surf("query", origin=ORIGIN)), calls(surf("query", origin=ORIGIN, selector="form")), calls(fill), calls(fill),
-                                                    text("Found the form.")))}
-    outcome = turn(base, app, "LEAF-001", "Fill the form.", modes=ON)
+    scripted = Routed(calls(fill, surf("query", origin=ORIGIN)), calls(surf("query", origin=ORIGIN, selector="form")),
+                      calls(fill), calls(fill), text("Found the form."))
+    app.connectors = {"echo": scripted}
+    outcome = turn(base, app, "LEAF-001", "Fill the form.", modes=["tree", "websurf"])
     missing, gone, hidden = (f"- websurf fill #q refused: {error}" for error in errors)
     assert (outcome["applied"], outcome["reply"]) == ([missing, gone, hidden], "Found the form.")  # the chat reads the error alone; the turn went on
     assert [frame["action"] for frame in browser.heard] == ["fill", "query", "fill", "fill"]  # the refusal ended its batch: the next answer's query went
-    told = scripted.heard[1]["text"]
+    assert any(row["agent"] == "scan" and row["model"] == SETUP["model"] for row in scripted.heard)
+    _, told, _, after_gone, after_hidden = [row["text"] for row in scripted.heard if row["agent"] is None]
     assert told.startswith(synthetic.RESULTS_PREAMBLE + missing + "\n" + websurf.SHOWS + "\n")
     assert fences(told) == [(websurf.SHOWS, [f"url: {NEWS}", "title: News", "status: 200", "content_type: text/html"])]
     assert [step for step in outcome["steps"] if step["kind"] == "calls"][0]["lines"] == [told[len(synthetic.RESULTS_PREAMBLE):]]  # the step shows what the model read
-    assert scripted.heard[3]["text"] == synthetic.RESULTS_PREAMBLE + gone + f"\n{websurf.SHOWS} a page on https://login.bank.example, blocked by the host lists of the server settings"
-    assert scripted.heard[4]["text"] == synthetic.RESULTS_PREAMBLE + hidden  # a hidden tab's refusal carries no page
+    assert after_gone == synthetic.RESULTS_PREAMBLE + gone + f"\n{websurf.SHOWS} a page on https://login.bank.example, blocked by the host lists of the server settings"
+    assert after_hidden == synthetic.RESULTS_PREAMBLE + hidden  # a hidden tab's refusal carries no page
     assert "secret" not in "".join(heard["text"] for heard in scripted.heard)
     assert [step["result"] for step in surf_steps(outcome)] == [f"refused: {errors[0]}", f"200 · 1 match · {len(DOM)} chars", f"refused: {errors[1]}", f"refused: {errors[2]}"]
     browser.close()
@@ -562,7 +565,7 @@ def test_a_page_event_whose_page_is_on_a_refused_origin_is_told_by_its_origin_al
     browser = attached(base, app)
     app.connectors = {"echo": (scripted := Scripted(calls(surf("status")),
                                                     emits(browser, app, ("load", BANK), ("history", "about:blank"), ("load", "https://example.com/ok"),
-                                                          then=calls({"tool": "query", "uid": "@"})), text("Done.")))}
+                                                          then=calls({"tool": "query", "uid": "LEAF-001"})), text("Done.")))}
     turn(base, app, "LEAF-001", "Surf.", modes=ON)
     assert events_of(scripted.heard[2]["text"]) == ["load https://login.bank.example · withheld: blocked by the host lists of the server settings",
                                                     "history about: · withheld: not an http or https page", "load https://example.com/ok · Page · 200 text/html"]
@@ -587,13 +590,13 @@ def test_a_turn_that_has_surfed_gets_the_page_events_since_its_previous_prompt_w
     browser = attached(base, app)
     browser.event("load", "https://example.com/earlier")  # before the turn: never with the user's message
     assert settle(lambda: len(app.websurf.events) == 1)
-    app.connectors = {"echo": (scripted := Scripted(emits(browser, app, ("history", "https://example.com/before"), then=calls({"tool": "query", "uid": "@"})),
+    app.connectors = {"echo": (scripted := Scripted(emits(browser, app, ("history", "https://example.com/before"), then=calls({"tool": "query", "uid": "LEAF-001"})),
                                                     text("Not surfed.")))}
     turn(base, app, "LEAF-001", "Think.", modes=ON)
     assert websurf.EVENTS not in scripted.heard[1]["text"]  # a turn that has not surfed hears none
     app.connectors = {"echo": (scripted := Scripted(calls(surf("status")),
                                                     emits(browser, app, ("load", "https://example.com/next"), ("history", "https://example.com/next#b"),
-                                                          ("closed", None), then=calls({"tool": "query", "uid": "@"})),
+                                                          ("closed", None), then=calls({"tool": "query", "uid": "LEAF-001"})),
                                                     text("Followed.")))}
     assert turn(base, app, "LEAF-001", "Surf.", modes=ON)["reply"] == "Followed."
     assert websurf.EVENTS not in scripted.heard[0]["text"] + scripted.heard[1]["text"]

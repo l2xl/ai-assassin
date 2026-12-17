@@ -26,19 +26,19 @@ A **chat session** is the conversation the user can open by address. Its **conne
 holds the system prompt and messages for one model on one connection. A reset, a manual fold
 change or a model or connection switch renews the connector session. The chat keeps its address.
 
-Measured on this repository (245 items): all statements together are about 10k tokens, the source
-files about 80% of a seed context and the design files about 20%; the median item's seed context
-is about 43k tokens and the root's about 194k, two files (`assassin_ui.html`, `assassin_ui.py`)
-making 72k of it. The lever is therefore the files: **the graph of items is always complete** —
-every item of a seed context with its whole statement — and what is cut is the content of a heavy file,
-down to its reference, and a technical message out of the session.
+The seed keeps the focus and its ancestors as complete query views and lists descendants by UID
+and title. Only the complete seed views contribute files. The focus and its direct parents bring
+their files in full without using the budget; the remaining files are ranked and enter whole or as
+heavy references.
 
 ## The path of a turn
 
 1. **Agent match.** The harness checks a new user message at its anchor. A match opens an
    off-context chat and skips the DAG turn. Otherwise the context-bound agent answers.
-2. **File measuring.** A context-bound session keeps every statement in its seed context and
-   each file in full or by reference. Later messages can bring in files but never remove them.
+2. **File measuring.** A context-bound session keeps its original system prompt. On resume it
+   receives context updates: changes to the full statements, descendant outline additions and
+   retitles, and files now brought in whole. Explicit `@UID` references can supply complete views
+   for items outside the full seed selection. Files already supplied are never taken back.
 3. **The turn** runs as Synthetic defines it. Two things may hold it: a setup recommendation that
    is asked, and a security alert.
 4. **Pruning.** Nothing is cut when the turn ends: the steps and texts the user marks are cut

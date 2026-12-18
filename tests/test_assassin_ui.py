@@ -1548,7 +1548,7 @@ def test_a_chat_without_a_setup_starts_with_the_reported_default_model_and_effor
     assert page.eval(SETUP) == "b · high ▾"
 
 
-@pytest.mark.syngate("AI_CHAT-010")
+@pytest.mark.syngate("AI_CHAT-010", "selection")
 def test_the_connector_menu_selects_the_setup(server, chrome):
     page = open_chat(server, chrome, echo=EchoConnector(), other=EchoConnector("Other"), claude=synthetic.claude_code_connector())
     pick(page, "model", "model-b")
@@ -1569,6 +1569,25 @@ def test_the_connector_menu_selects_the_setup(server, chrome):
     offered, setup = page.eval(menu), page.eval(SETUP)
     expected = [names, list(synthetic.CLAUDE_MODEL_EFFORTS[rich])]
     assert offered == expected and setup == f"Claude Code · {rich.removeprefix('claude-')} · {synthetic.claude_code_connector.default_effort} ▾", f"rich model {rich!r}: menu {offered} expected {expected}, setup {setup!r}"
+
+
+class ManyModelsConnector(EchoConnector):
+    models = tuple(f"model-{n:02d}" for n in range(60))
+
+
+@pytest.mark.syngate("AI_CHAT-010", "bounds")
+def test_the_setup_menu_stays_within_the_visible_bounds_and_scrolls_its_entries(server, chrome):
+    page = open_chat(server, chrome, echo=ManyModelsConnector())
+    page.tab.set_viewport_size({"width": 1280, "height": 500})
+    page.eval("document.querySelector('.chat-setup').click()")
+    fit = "(() => { const menu = document.getElementById('status-menu'), at = menu.getBoundingClientRect(), pane = document.getElementById('doc-pane').getBoundingClientRect();" \
+          " return [at.top >= pane.top, at.bottom <= Math.min(pane.bottom, innerHeight), at.left >= 0, at.right <= innerWidth, menu.scrollHeight > menu.clientHeight, getComputedStyle(menu).overflowY]; })()"
+    assert page.eval(fit) == [True, True, True, True, True, "auto"]  # the 60 models and the actions do not fit: the menu is cut to the bounds and scrolls
+    page.eval("document.querySelector('#status-menu [data-chat-reset=\"session\"]').scrollIntoView({ block: 'nearest' })")
+    assert page.eval("(() => { const menu = document.getElementById('status-menu'), at = menu.getBoundingClientRect(), entry = menu.querySelector('[data-chat-wire]').getBoundingClientRect();"
+                     " menu.querySelector('[data-chat-wire]').scrollIntoView({ block: 'nearest' }); const seen = menu.querySelector('[data-chat-wire]').getBoundingClientRect(); return seen.bottom <= at.bottom && seen.top >= at.top; })()")  # the actions below the models stay reachable
+    page.eval("document.querySelector('#status-menu [data-chat-model=\"model-59\"]').click()")
+    assert page.eval(MENU_OPEN) and page.eval(fit)[:4] == [True, True, True, True]  # a step rebuilds the menu in place, still within the bounds
 
 
 SETUPS = "Object.fromEntries([...document.querySelectorAll('#doc .block')].map((b) => [b.dataset.uid, b.querySelector('.chat-setup')?.textContent ?? null]))"

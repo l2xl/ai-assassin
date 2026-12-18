@@ -1,10 +1,12 @@
 ---
 parents: [AI-CHAT]
 order: 40
-test: 454bd151249b514c0bd7c7ed25892fcc587324ac7cf65a04e63d1927cb026fcf
+test: {selection: ~, bounds: ~}
 review: ab014b83116844d6f5664b74838d400af5829753c5944be283436db3527efa3a
 ---
 Setup selector
 of the chat picks the AI connector, its model and effort, offering only the efforts the chosen model supports.
+
+The selector's menu always fits within the visible bounds of the content panel, scrolling its entries — connectors, models, efforts and actions — where they do not all fit.
 
 [design/chat/setup.md](design/chat/setup.md)

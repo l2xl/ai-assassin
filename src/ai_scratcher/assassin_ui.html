@@ -437,7 +437,9 @@ mark.finding-span { background: var(--red-soft); color: var(--red); border-radiu
 #sel-tools:not(:popover-open) { display: none; }
 #sel-tools button { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; }
 .chat-msg.has-selection .msg-tools { opacity: 0; pointer-events: none; }
-#status-menu:popover-open { display: flex; flex-direction: column; }
+/* The menu never outgrows the room placeBy leaves it (--pop-room): its entries scroll within it instead. */
+#status-menu:popover-open { display: flex; flex-direction: column; max-height: var(--pop-room, none); overflow: hidden auto; overscroll-behavior: contain; }
+#status-menu > * { flex: none; }
 #status-menu button { border: none; background: none; padding: 0.35em 0.9em; border-radius: 5px; font-size: 0.85rem; text-align: left; white-space: nowrap; }
 #status-menu button:hover:not(:disabled) { background: var(--sel-fill); color: var(--text); }
 #status-menu button.danger:hover:not(:disabled) { color: var(--red); }
@@ -2584,7 +2586,9 @@ function stepChatMenu(draft, next) {
   menu.innerHTML = chatMenuHtml(menu.chat, draft);
   placeBy(menu, menu.anchor);
   const entries = [...menu.querySelectorAll(`[data-chat-${next}]`)];
-  (entries.find((b) => b.textContent.startsWith("●")) || entries[0])?.focus({ preventScroll: true });
+  const entry = entries.find((b) => b.textContent.startsWith("●")) || entries[0];
+  entry?.focus({ preventScroll: true });
+  entry?.scrollIntoView({ block: "nearest" });  // the marked choice stays in view of a menu that scrolls
 }
 function chooseChatSetup(chat, setup) {
   updateChat(chat.ref, setup.connector === chat.connector ? { model: setup.model, effort: setup.effort } : setup);
@@ -2787,10 +2791,18 @@ function renderTests() {
   setHtml(pop, popupHtml(uid, item(uid)));
 }
 
+// A popup stays within the visible bounds -- the document pane's for an anchor inside it, else the window's -- on the roomier side of the anchor
+// when it fits on neither; a popup taller than that side is given the room as `--pop-room`, which its stylesheet may turn into a scroll.
 function placeBy(pop, anchor) {
-  const at = anchor.getBoundingClientRect(), below = at.bottom + 6 + pop.offsetHeight <= innerHeight;
-  pop.style.left = Math.max(8, Math.min(at.left, innerWidth - pop.offsetWidth - 8)) + "px";
-  pop.style.top = Math.max(8, below ? at.bottom + 6 : at.top - 6 - pop.offsetHeight) + "px";
+  pop.style.removeProperty("--pop-room");
+  const at = anchor.getBoundingClientRect(), pane = anchor.closest("#doc-pane")?.getBoundingClientRect();
+  const top = Math.max(8, pane ? pane.top + 8 : 0), bottom = Math.min(innerHeight - 8, pane ? pane.bottom - 8 : innerHeight);
+  const left = Math.max(8, pane ? pane.left + 8 : 0), right = Math.min(innerWidth - 8, pane ? pane.right - 8 : innerWidth);
+  const roomBelow = bottom - at.bottom - 6, roomAbove = at.top - 6 - top, natural = pop.offsetHeight;
+  const below = natural <= roomBelow || roomBelow >= roomAbove, shown = Math.min(natural, Math.max(below ? roomBelow : roomAbove, 120, 0));
+  if (shown < natural) pop.style.setProperty("--pop-room", shown + "px");
+  pop.style.left = Math.max(left, Math.min(at.left, right - pop.offsetWidth)) + "px";
+  pop.style.top = Math.max(top, Math.min(below ? at.bottom + 6 : at.top - 6 - shown, bottom - shown)) + "px";
 }
 
 // The popup follows the selected item; the icon that opened it anchors it.

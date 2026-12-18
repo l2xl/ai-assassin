@@ -40,8 +40,8 @@ variables the entries name.
 | `api_key` | the token sent as `Authorization: Bearer …` | the variable `api_key_env` names |
 | `api_key_env` | the environment variable holding the token | no variable |
 | `models` | the models offered, each an id, or `{id, name, efforts, family, tier, strengths, api_key}` — `family` and `tier` as *Model family* below states, `strengths` one line telling what the model is the right choice for, all reported with the model; or `"query"` for the server's own listing | nothing offered |
-| `efforts` | the efforts of a model listed as a bare id | `low`, `medium`, `high` |
-| `reasoning_budgets` | token counts sent as `reasoning_budget_tokens` at the chosen effort. The table also supplies the choices for queried models with no effort declaration | for a queried llama.cpp model with no effort declaration, 1024, 2048 and 4096 for `low`, `medium` and `high`. Otherwise no budget |
+| `efforts` | the efforts of a model whose entry declares none, and of a queried model its listing declares none for; `null` or `[]` for a server taking no `reasoning_effort`, which is then never sent | `low`, `medium`, `high`, `xhigh`, `max` |
+| `reasoning_budgets` | token counts sent as `reasoning_budget_tokens` at the chosen effort. The table also supplies the choices for queried models with no effort declaration | for a queried llama.cpp model with no effort declaration, 1024, 2048, 4096, 8192 and 16384 for `low` to `max`. Otherwise no budget |
 | `default_model` | the model a chat without a setup of its own starts with | the first model |
 | `default_effort` | its effort, kept only when that model lists it | `medium` where the model lists it, else none |
 | `structured` | whether the answer schema goes as `response_format` | `true` |

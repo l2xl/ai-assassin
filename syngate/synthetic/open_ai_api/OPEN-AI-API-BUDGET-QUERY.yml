@@ -4,6 +4,6 @@ test: aeaea33bd85ba23b37a1558aacd90a76ab345b17dc9bde50b835687788adf0af
 review: 8d833830930a541b9dad5be78aa3770332a99ff2e214c1021d1972a631586e14
 ---
 Queried model efforts
-are the model's advertised `reasoning_effort.values` in order, with no choices when the listing marks effort as ignored or advertises an empty list.
+are the model's advertised `reasoning_effort.values` in order, with no choices when the listing marks effort as ignored or advertises an empty list, or the connection's `efforts` is null or empty.
 
-Without an effort declaration, a configured `reasoning_budgets` table supplies the choices. Without a table, a llama.cpp listing offers `low`, `medium` and `high` with budgets of 1024, 2048 and 4096 tokens, and other listings offer no choices.
+Without an effort declaration, a configured `reasoning_budgets` table supplies the choices, else the connection's `efforts`, else `low`, `medium`, `high`, `xhigh` and `max`. Without a table, a llama.cpp listing gives them the budgets 1024, 2048, 4096, 8192 and 16384 tokens of `low` to `max`.

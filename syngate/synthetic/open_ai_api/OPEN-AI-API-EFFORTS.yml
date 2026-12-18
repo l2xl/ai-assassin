@@ -1,0 +1,7 @@
+---
+parents: [OPEN-AI-API-MODELS]
+order: -10
+test: ~
+---
+Declared efforts
+of a configured model are its entry's `efforts`, else the connection's, else `low`, `medium`, `high`, `xhigh` and `max`. A `null` declaration offers none, so the model's turns carry no `reasoning_effort`.

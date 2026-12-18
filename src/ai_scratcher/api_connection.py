@@ -28,8 +28,8 @@ from .synthetic import connection_error
 
 # The output budget of a turn when the settings name none: a provider default cuts a long answer of tree calls short, reasoning included.
 MAX_TOKENS = 32000
-# The efforts a model listed as a bare id offers when the connection names none.
-EFFORTS = ("low", "medium", "high")
+# The efforts a model offers where neither its entry nor the connection declares `efforts`; a gateway takes all five for every model.
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 LOAD_RETRIES = 2
 TIMEOUT = 600
 # Seconds a queried model listing is kept, and the most a listing request may take: the page asks for it at every poll.
@@ -39,8 +39,8 @@ LISTING_TIMEOUT = 8  # a gateway under load answers its listing in 1.5 to 3 s id
 RUNNING_STATES = ("loaded", "loading", "sleeping")
 # The owner a llama.cpp server names for its models in its listing.
 LOCAL_OWNER = "llamacpp"
-# The efforts and token budgets of a queried llama.cpp model when neither the model nor the connection declares its efforts.
-DEFAULT_BUDGETS = {"low": 1024, "medium": 2048, "high": 4096}
+# The token budgets of the efforts of a queried llama.cpp model when the listing declares none and no `reasoning_budgets` table is set.
+DEFAULT_BUDGETS = {"low": 1024, "medium": 2048, "high": 4096, "xhigh": 8192, "max": 16384}
 # The refusals of a llama.cpp router for a model whose load fell over or that is not loaded: the request goes again after a load request.
 LOAD_REFUSED_RE = re.compile(r"failed to load|not loaded|not running", re.IGNORECASE)
 # The refusals of a server for the answer format it was sent -- the library's functions it takes no `tools` of, a template they need
@@ -503,6 +503,13 @@ def valid_budget(budget):
     return type(budget) is int and budget > 0
 
 
+def declared_efforts(holder, fallback):
+    """The efforts a settings entry declares: the strings of its `efforts` list in order, () for `efforts: null`, else `fallback`."""
+    if "efforts" in holder and holder["efforts"] is None:
+        return ()
+    efforts = holder.get("efforts")
+    return tuple(effort for effort in efforts if isinstance(effort, str)) if isinstance(efforts, list) else fallback
+
 def advertised_efforts(declaration):
     """The listed choices in order, () when effort is ignored, or None without a usable declaration."""
     if not isinstance(declaration, dict):
@@ -551,8 +558,7 @@ class api_connection:
         """(settings entry, {model id: {name, efforts, key, state, strengths, media}}) as the settings read now give them, a `query` entry's models listed by
         its server, each with the `budgets` of its efforts; a model's `media` is its entry's declaration, else the connection's, else `DEFAULT_MEDIA`."""
         config = self.read_config()
-        efforts = config.get("efforts")
-        efforts = tuple(effort for effort in efforts if isinstance(effort, str)) if isinstance(efforts, list) else EFFORTS
+        efforts = declared_efforts(config, EFFORTS)
         media = declared_media(config.get("media"))
         listed, serves = config.get("models"), declared_kinds(config.get("serves"))
         if listed == "query":
@@ -562,9 +568,8 @@ class api_connection:
             if isinstance(entry, str) and entry:
                 models[entry] = {"name": entry, "efforts": efforts, "key": None, "state": None, "media": media, "serves": serves}
             elif isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]:
-                own = entry.get("efforts")
                 models[entry["id"]] = {"name": str(entry.get("name") or entry["id"]), "key": entry.get("api_key"), "state": None, "strengths": strengths_line(entry.get("strengths")),
-                                       "efforts": tuple(effort for effort in own if isinstance(effort, str)) if isinstance(own, list) else efforts,
+                                       "efforts": declared_efforts(entry, efforts),
                                        "media": declared_media(entry.get("media"), media), "serves": declared_kinds(entry.get("serves"), serves),
                                        "context_window": entry.get("context_window"), **declared_place(entry)}
         return config, models
@@ -573,18 +578,16 @@ class api_connection:
         """{model id: spec} from the cached listing, with efforts and budgets resolved against the current settings."""
         listed, local = self.listed(config)
         table = config.get("reasoning_budgets")
-        if isinstance(table, dict):
-            configured = {effort: budget for effort, budget in table.items() if isinstance(effort, str) and valid_budget(budget)}
-            fallback = configured
-        else:
-            configured = {}
-            fallback = DEFAULT_BUDGETS if local else configured
+        configured = ({effort: budget for effort, budget in table.items() if isinstance(effort, str) and valid_budget(budget)}
+                      if isinstance(table, dict) else None)
+        declared = declared_efforts(config, None)  # () -- `efforts: null` -- turns effort off whatever the listing advertises
+        fallback = tuple(configured) if configured is not None else EFFORTS if declared is None else declared
+        budgets = DEFAULT_BUDGETS if configured is None and local else configured or {}
         models = {}
         for model, spec in listed.items():
-            efforts = spec["efforts"]
-            budgets = fallback if efforts is None else configured
-            models[model] = {**spec, "name": model, "key": None, "efforts": tuple(budgets) if efforts is None else efforts,
-                             "budgets": dict(budgets)}
+            advertised = spec["efforts"]
+            models[model] = {**spec, "name": model, "key": None, "efforts": () if declared == () else fallback if advertised is None else advertised,
+                             "budgets": dict(budgets if advertised is None else configured or {})}
         return models
 
     def listed(self, config):

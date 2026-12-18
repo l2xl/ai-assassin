@@ -1,7 +1,11 @@
 # API connection models
 
-A model listed as a bare id offers the connection's `efforts`; one taking no `reasoning_effort` is
-listed with `"efforts": []`, and its turns go without one. `model` is the chosen id unchanged.
+A model offers its entry's `efforts`, else the connection's, else `low`, `medium`, `high`, `xhigh`
+and `max`. A gateway such as BotHub takes all five for every model: a non-reasoning model ignores
+them, and one lacking `xhigh` or `max` runs no worse than at `high`, so the connection never clamps
+an effort itself. A model or a whole connection taking no `reasoning_effort` declares
+`"efforts": null` (or `[]`): it offers no effort, and its turns go without one. `model` is the
+chosen id unchanged.
 
 **Reasoning budget.** A connection's `reasoning_budgets` maps efforts to positive whole token counts.
 A turn at a listed effort the table names sends that count as `reasoning_budget_tokens` beside
@@ -23,9 +27,11 @@ listing to offer stays out of the page until the server answers. A llama.cpp rou
 PlusVibe lists values for both `native` and `binary` modes. Choosing the advertised string `"none"`
 sends it unchanged as `reasoning_effort`. A mode of `ignored` or an empty list gives no choices.
 A configured budget table can supply a token count for an advertised effort. With no effort
-declaration, the table supplies the choices in table order too. With neither declaration nor
-table, a server that reports load states or names `llamacpp` as a model owner offers `low`,
-`medium` and `high` with budgets of 1024, 2048 and 4096 tokens. Other servers offer no choices.
+declaration, the table supplies the choices in table order too; without a table, the connection's
+`efforts`, else the five defaults. A server that reports load states or names `llamacpp` as a
+model owner gives those efforts, without a table, the budgets 1024, 2048, 4096, 8192 and 16384
+tokens of `low` to `max`. A connection's `"efforts": null` overrides every declaration of its
+listing: no choices and no `reasoning_effort`.
 
 **Output budget.** Each request uses a positive whole `max_tokens` from the connection settings
 if supplied. Otherwise it uses the selected queried model's positive whole `max_output_tokens`,

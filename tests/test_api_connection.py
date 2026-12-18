@@ -29,6 +29,8 @@ from test_assassin_ui import app, call, server  # noqa: F401 -- the server fixtu
 
 # The media a model declaring none reports: the image types as input, no output.
 IMAGE_MEDIA = {"input": ["image/png", "image/jpeg", "image/gif", "image/webp"], "output": []}
+# The efforts a model offers where nothing declares its own.
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 
 
 def chunk(content=None, reasoning=None, usage=None):
@@ -149,7 +151,7 @@ def test_the_connections_section_of_the_server_settings_sets_up_each_connection_
                                  "models": ["gpt-5.5", {"id": "glm-5.3", "name": "GLM 5.3", "efforts": []}, {"id": "kimi-k3", "efforts": ["high"]}]},
                          "from_env": {"base_url": fake.url, "api_key_env": "TEST_API_KEY", "efforts": ["low"], "models": ["qwen"]}})
     connectors = offered(base, app)
-    assert connectors["mix"]["models"] == [{"id": "gpt-5.5", "name": "gpt-5.5", "efforts": ["low", "medium", "high"], "media": IMAGE_MEDIA},
+    assert connectors["mix"]["models"] == [{"id": "gpt-5.5", "name": "gpt-5.5", "efforts": EFFORTS, "media": IMAGE_MEDIA},
                                            {"id": "glm-5.3", "name": "GLM 5.3", "efforts": [], "media": IMAGE_MEDIA},
                                            {"id": "kimi-k3", "name": "kimi-k3", "efforts": ["high"], "media": IMAGE_MEDIA}]
     assert connectors["mix"]["default"] == {"model": "glm-5.3", "effort": None} and connectors["mix"]["label"] == "MixRoute"
@@ -233,6 +235,31 @@ def test_the_model_id_goes_unchanged_and_the_effort_only_with_a_model_listing_it
         synthetic.query({"gpt": connector}, items, "ROOT", "Hi.", "gpt", "gpt-5.5", "low")
 
 
+@pytest.mark.syngate("OPEN-AI-API-EFFORTS")
+def test_a_configured_model_offers_its_own_efforts_else_the_connections_else_the_five_and_none_for_a_null_declaration(connection):
+    fake, connector, entry = connection
+    entry["models"] = ["bare", {"id": "own", "efforts": ["high"]}, {"id": "off", "efforts": None}, {"id": "odd", "efforts": "high"}]
+
+    def offered():
+        return {model["id"]: model["efforts"] for model in connector.settings()["models"]}
+
+    def sent(model, effort):
+        connector.dispatch("seed", "Hi.", model=model, effort=effort)
+        return fake.chats()[-1]["body"]
+    assert offered() == {"bare": EFFORTS, "own": ["high"], "off": [], "odd": EFFORTS}
+    assert connector.settings()["default"] == {"model": "bare", "effort": "medium"}
+    for effort in EFFORTS:
+        assert sent("bare", effort)["reasoning_effort"] == effort
+    assert "reasoning_effort" not in sent("off", "high")
+    entry["efforts"] = None
+    assert offered() == {"bare": [], "own": ["high"], "off": [], "odd": []} and connector.settings()["efforts"] == ["high"]
+    assert connector.settings()["default"] == {"model": "bare", "effort": None}
+    assert "reasoning_effort" not in sent("bare", "high") and sent("own", "high")["reasoning_effort"] == "high"
+    entry["efforts"] = ["low", "max"]
+    assert offered() == {"bare": ["low", "max"], "own": ["high"], "off": [], "odd": ["low", "max"]}
+    assert sent("bare", "max")["reasoning_effort"] == "max"
+
+
 @pytest.mark.syngate("OPEN-AI-API-BUDGET")
 def test_the_budget_the_table_gives_the_chosen_effort_goes_as_reasoning_budget_tokens_beside_it_and_none_for_an_effort_it_does_not_name(connection):
     fake, connector, entry = connection
@@ -276,12 +303,14 @@ def test_queried_models_offer_advertised_efforts_in_order_and_use_fallbacks_only
     fake, connector, entry = connection
     router = [{"id": "Qwen-A", "object": "model", "owned_by": "llamacpp", "status": {"value": "loaded"}},
               {"id": "Qwen-B", "object": "model", "status": {"value": "unloaded"}}]
-    default = ["low", "medium", "high"]
+    default = EFFORTS
+    budgets = {"low": 1024, "medium": 2048, "high": 4096, "xhigh": 8192, "max": 16384}
 
     def serve(listing, table=None):
         fake.listing = {"data": listing}
         connector.forget_listing()
         entry.pop("reasoning_budgets", None)
+        entry.pop("efforts", None)
         entry.update(models="query", **({"reasoning_budgets": table} if table is not None else {}))
 
     def offered():
@@ -293,9 +322,11 @@ def test_queried_models_offer_advertised_efforts_in_order_and_use_fallbacks_only
     serve(router)
     assert offered() == {"Qwen-A": default, "Qwen-B": default} and connector.settings()["efforts"] == default
     assert connector.settings()["default"] == {"model": "Qwen-A", "effort": "medium"}
-    for effort, tokens in (("low", 1024), ("medium", 2048), ("high", 4096)):
+    for effort, tokens in budgets.items():
         body = sent("Qwen-B", effort)
         assert body["reasoning_effort"] == effort and body["reasoning_budget_tokens"] == tokens
+    entry["efforts"] = ["high"]
+    assert offered() == {"Qwen-A": ["high"], "Qwen-B": ["high"]} and sent("Qwen-A", "high")["reasoning_budget_tokens"] == 4096
     body = sent("Qwen-A", "max")
     assert "reasoning_effort" not in body and "reasoning_budget_tokens" not in body
     serve([{"id": "qwen", "object": "model", "owned_by": "llamacpp"}])
@@ -315,9 +346,16 @@ def test_queried_models_offer_advertised_efforts_in_order_and_use_fallbacks_only
     entry["reasoning_budgets"] = [1024, 2048]
     assert offered() == {"Qwen-A": default, "Qwen-B": default}
     serve([{"id": "gpt-5.5", "object": "model", "owned_by": "openai"}])
+    assert offered() == {"gpt-5.5": default}
+    body = sent("gpt-5.5", "max")
+    assert body["reasoning_effort"] == "max" and "reasoning_budget_tokens" not in body
+    entry["efforts"] = ["low", "high"]
+    assert offered() == {"gpt-5.5": ["low", "high"]} and "reasoning_budget_tokens" not in sent("gpt-5.5", "high")
+    entry["efforts"] = None
     assert offered() == {"gpt-5.5": []}
     body = sent("gpt-5.5", "high")
     assert "reasoning_effort" not in body and "reasoning_budget_tokens" not in body
+    del entry["efforts"]
     entry["reasoning_budgets"] = {"high": 4096, "low": 1024, "medium": 0}
     assert offered() == {"gpt-5.5": ["high", "low"]} and connector.settings()["efforts"] == ["high", "low"]
     body = sent("gpt-5.5", "high")
@@ -332,7 +370,7 @@ def test_queried_models_offer_advertised_efforts_in_order_and_use_fallbacks_only
                 {"id": "empty", "reasoning_effort": {"mode": "native", "values": []}}, {"id": "undeclared"}]
     expected = {"native": ["high", "low", "medium", "xhigh"], "binary": ["none", "high"], "ignored": [], "empty": []}
     serve(plusvibe)
-    assert offered() == {**expected, "undeclared": []}
+    assert offered() == {**expected, "undeclared": default}
     syngate_dir, make_item = syngate_tree
     make_item(syngate_dir, "ROOT", "Root.\n", parents=())
     items, _ = syngatelib.load_tree(syngate_dir)
@@ -342,6 +380,11 @@ def test_queried_models_offer_advertised_efforts_in_order_and_use_fallbacks_only
     body = sent("binary", None)
     assert "reasoning_effort" not in body and "reasoning_budget_tokens" not in body
     assert sent("native", "xhigh")["reasoning_effort"] == "xhigh"
+    entry["efforts"] = None
+    assert offered() == {model: [] for model in [*expected, "undeclared"]}
+    body = sent("native", "xhigh")
+    assert "reasoning_effort" not in body and "reasoning_budget_tokens" not in body
+    del entry["efforts"]
 
     entry["reasoning_budgets"] = {"high": 8192, "max": 16384}
     assert offered() == {**expected, "undeclared": ["high", "max"]}
@@ -360,12 +403,12 @@ def test_queried_models_offer_advertised_efforts_in_order_and_use_fallbacks_only
 @pytest.mark.syngate("OPEN-AI-API-QUERY")
 def test_the_query_setting_offers_the_servers_model_listing_with_its_load_states_and_a_routers_models_their_default_efforts(connection):
     fake, connector, entry = connection
-    entry.update(models="query", efforts=["high"])
+    entry.update(models="query")
     fake.listing = {"object": "list", "data": [{"id": "Qwen-A", "object": "model", "status": {"value": "loaded"}},
                                                {"id": "Qwen-B", "object": "model", "status": {"value": "unloaded", "args": []}}]}
     settings = connector.settings()
-    assert settings["models"] == [{"id": "Qwen-A", "name": "Qwen-A", "efforts": ["low", "medium", "high"], "state": "loaded", "media": IMAGE_MEDIA},
-                                  {"id": "Qwen-B", "name": "Qwen-B", "efforts": ["low", "medium", "high"], "state": "unloaded", "media": IMAGE_MEDIA}]
+    assert settings["models"] == [{"id": "Qwen-A", "name": "Qwen-A", "efforts": EFFORTS, "state": "loaded", "media": IMAGE_MEDIA},
+                                  {"id": "Qwen-B", "name": "Qwen-B", "efforts": EFFORTS, "state": "unloaded", "media": IMAGE_MEDIA}]
     assert settings["default"] == {"model": "Qwen-A", "effort": "medium"} and connector.available()
     listed = [request for request in fake.requests if request["method"] == "GET"]
     assert listed[-1]["path"] == "/v1/models" and listed[-1]["authorization"] == "Bearer sk-test"
@@ -376,7 +419,7 @@ def test_the_query_setting_offers_the_servers_model_listing_with_its_load_states
     assert gone.settings()["models"] == [] and not gone.available()
     fake.listing = {"data": [{"id": "gpt-5.5", "object": "model", "owned_by": "openai"}]}
     plain = api_connection.api_connection("plain", config=lambda: {"base_url": fake.url, "models": "query"})
-    assert plain.settings()["models"] == [{"id": "gpt-5.5", "name": "gpt-5.5", "efforts": [], "media": IMAGE_MEDIA}]
+    assert plain.settings()["models"] == [{"id": "gpt-5.5", "name": "gpt-5.5", "efforts": EFFORTS, "media": IMAGE_MEDIA}]
 
 
 @pytest.mark.syngate("OPEN-AI-API-QUERY-OUTPUT")
@@ -441,7 +484,7 @@ def test_the_settings_report_the_strengths_line_of_each_model_configured_with_on
     entry["models"] = ["gpt-5.5", {"id": "deep", "name": "Deep", "strengths": "  hard design,\n long refactors  "}, {"id": "blank", "strengths": " "},
                        {"id": "odd", "strengths": 7}]
     models = {model["id"]: model for model in connector.settings()["models"]}
-    assert models["deep"] == {"id": "deep", "name": "Deep", "efforts": ["low", "medium", "high"], "strengths": "hard design, long refactors",
+    assert models["deep"] == {"id": "deep", "name": "Deep", "efforts": EFFORTS, "strengths": "hard design, long refactors",
                               "media": IMAGE_MEDIA}
     assert all("strengths" not in models[model] for model in ("gpt-5.5", "blank", "odd"))
     fake.listing = {"data": [{"id": "Qwen-A"}]}
@@ -832,14 +875,14 @@ def test_the_settings_report_the_family_and_tier_a_configured_model_declares_and
                        {"id": "alone", "family": "gpt"}, {"id": "flag", "family": "gpt", "tier": True}, {"id": "orphan", "tier": 2},
                        {"id": "bad", "family": 7, "tier": "high"}, {"id": "plain"}, "bare"]
     models = {model["id"]: model for model in connector.settings()["models"]}
-    assert models["big"] == {"id": "big", "name": "big", "efforts": ["low", "medium", "high"], "family": "deepseek", "tier": 3, "media": IMAGE_MEDIA}
+    assert models["big"] == {"id": "big", "name": "big", "efforts": EFFORTS, "family": "deepseek", "tier": 3, "media": IMAGE_MEDIA}
     assert (models["small"]["family"], models["small"]["tier"]) == ("deepseek", 1.5) and models["big"]["tier"] > models["small"]["tier"]
     assert models["alone"]["family"] == "gpt" and "tier" not in models["alone"] and "tier" not in models["flag"]  # a tier is a number, not a flag
     for none in ("orphan", "bad", "plain", "bare"):
         assert "family" not in models[none] and "tier" not in models[none]  # a tier is placed within a family, so none without one
     entry.update(models="query")
     fake.listing = {"data": [{"id": "Qwen-A", "object": "model"}]}
-    assert connector.settings()["models"] == [{"id": "Qwen-A", "name": "Qwen-A", "efforts": [], "media": IMAGE_MEDIA}]
+    assert connector.settings()["models"] == [{"id": "Qwen-A", "name": "Qwen-A", "efforts": EFFORTS, "media": IMAGE_MEDIA}]
 
 
 @pytest.mark.syngate("OPEN-AI-API-PREAMBLE")

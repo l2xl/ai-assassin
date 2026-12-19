@@ -14,9 +14,9 @@ never depends on the behaviour, and the behaviour never looks at how it was made
   takes no part: it sees its call applied or refused.
 
 **Independent user chats** handle model and permission recommendations in their own session.
-**Named agents** such as `commit` and `test` cannot change their setup. Their prompts
+**Off-context agents** such as `commit` and `test` cannot change their setup. Their prompts
 list the tools and skills they need. The harness checks permissions in the source chat and
-uses the requested connection and model or the first resolvable chat model on the agent's route.
+uses the first resolvable chat model on the agent's route.
 
 Only the harness calls the private **orchestrator agents** `match` and `scan`. They use the
 originating chat's connection, model and effort without a separate setup decision.

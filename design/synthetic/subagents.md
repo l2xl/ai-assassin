@@ -1,19 +1,18 @@
 # Subagents
 
-An agent is a **subagent** only when another chat delegates work to it through the harness.
-It runs in its own session and reports back to the caller.
+A **subagent** is a context-bound agent another chat delegates work to through the harness.
+It runs in a session of its own item and reports back to the caller.
 
 ## Delegating work
 
-An `agent` call with `uid` or `name` starts a new session rather than resuming an open one:
+An `agent` call with `uid` starts a new session rather than resuming an open one. The session
+`<UID>/<s>` appears alongside the item's other sessions. Its seed context supplies the task: the
+item's statement. By default the harness asks the subagent to carry it out and report. For ordinary
+delegation, an optional `prompt` adds up to 300 characters of detail the tree lacks.
 
-- **Context-bound** (`uid`). The session `<UID>/<s>` appears alongside the item's other sessions.
-  Its seed context supplies the task: the item's statement. By default the harness asks the
-  subagent to carry it out and report. For ordinary delegation, an optional `prompt` adds up to
-  300 characters of detail the tree lacks.
-- **Off-context** (`name`). A library agent such as `commit` opens in its own tab, `<agent>/<s>`.
-  It runs from its library prompt without item seed context. The caller supplies the full request
-  in `prompt`.
+Delegation is context-bound alone. The call declares no `name` and lists no agent of the library;
+one carrying `name` is refused in every chat, an independent one included, which delegates by
+explicit item `uid`. No model's call starts an off-context session.
 
 If no item states the task, the caller creates one with a semantic UID before delegating by item.
 For work requiring wide reading or many rounds, the delegation skill recommends an existing child
@@ -39,9 +38,9 @@ an outstanding report for a follow-up turn. With `background: true`, the caller 
 address immediately. The chat shows the reply or error on completion; the model gets the full
 report with the next message.
 
-## Starts without delegation
+## Off-context starts
 
-Two other starts open visible off-context chats without creating subagents:
+Off-context agents are started by the harness alone, in visible chats that are no subagents:
 
 - **Page.** `⎇ Commit with AI` in the status popup starts `commit`. The source chat keeps a link,
   not a report.
@@ -56,7 +55,7 @@ cannot call these agents.
 
 ## Off-context permissions
 
-For all three starts — delegation by name, page and match — the starting session must cover the
+For both starts — page and match — the starting session must cover the
 agent's entire `tools` and `skills` lists. The harness never trims them. The prompt declares no
 `modes`; the tools determine the permissions required.
 

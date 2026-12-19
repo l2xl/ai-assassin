@@ -6,4 +6,4 @@ test: 9be44bcd2f7cc4ae05e61663f882375c10582be3bed0fd93cd43700019028f7d
 review: 1ad366096deb20dbab10386e3384c890c7772bbeb50f380b746ea4792bfdaf55
 ---
 Syngate API tool
-lets an answer read, change and test the tree without stamping reviews. Test calls in a batch share the page's runner and report fresh results; the run updates the page's coverage.
+lets an answer read, change and test the tree without stamping reviews. Test calls share the page's runner and report fresh results; a run updates the page's coverage.

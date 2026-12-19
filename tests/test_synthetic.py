@@ -597,13 +597,13 @@ def test_a_test_call_runs_the_bound_routines_through_the_page_runner_and_reports
     (tmp_path / app.run_coverage).write_text(json.dumps({"tags": ["LEAF-001", "three"], "passed": True, "name": "earlier", "log": ""}) + "\n")
     result = ask()
     runs = (tmp_path / "runner_stub.py.argv").read_text().splitlines()
-    assert [run.split(" --build-dir")[0] for run in runs] == ["test LEAF-001 LEAF-002", "test LEAF-001:two", "test LEAF-001 LEAF-002 LEAF-001:three"]
+    assert [run.split(" --build-dir")[0] for run in runs] == ["test LEAF-001 LEAF-002", "test LEAF-001:two", "test LEAF-001 LEAF-002", "test LEAF-001:three"]
     assert not any(run.endswith(f"--coverage-out {app.run_coverage}") for run in runs)  # every run records apart, folded into the page's after
     outcome, again, unrun = scripted.prompts[1][0], scripted.prompts[2][0], scripted.prompts[3][0]
     assert outcome == synthetic.RESULTS_PREAMBLE + "- LEAF-001:one: pass\n- LEAF-001:two: fail\n- LEAF-002: pass\nLEAF-001:two output:\nboom"
     assert again == synthetic.RESULTS_PREAMBLE + "- LEAF-001:two: fail\nLEAF-001:two output:\nboom"
-    assert unrun == synthetic.RESULTS_PREAMBLE + ("- LEAF-001:one: pass\n- LEAF-001:two: fail\n- LEAF-002: pass\n- LEAF-001:three: fail\n"  # a glob addresses its leaves
-                                                  "LEAF-001:two output:\nboom\nLEAF-001:three output:\nLEAF-001: no binding named three")  # no record: the runner's own words
+    assert unrun == synthetic.RESULTS_PREAMBLE + ("- LEAF-001:one: pass\n- LEAF-001:two: fail\n- LEAF-002: pass\nLEAF-001:two output:\nboom\n"  # a glob addresses its leaves
+                                                  "- LEAF-001:three: fail\nLEAF-001:three output:\nLEAF-001: no binding named three")  # no record: the runner's own words
     assert result["calls"] == [everything, narrowed, matched, undeclared] and result["applied"][-1].endswith("no binding named three") and result["reply"] == "Done." and result["session"] == "session-4"
     axes = syngatelib.compute_axes(app._load(), syngatelib.load_coverage([app.run_coverage])[0])
     assert (axes["LEAF-001"]["test"], axes["LEAF-002"]["test"], axes["ROOT"]["test"]) == (syngatelib.TEST_FAILED, syngatelib.TEST_PASSED, syngatelib.TEST_FAILED)
@@ -614,7 +614,7 @@ def test_a_test_call_runs_the_bound_routines_through_the_page_runner_and_reports
         result = ask()
         assert busy.prompts[1][0].startswith(synthetic.RESULTS_PREAMBLE + "- test ROOT refused: a run is already in progress")
         assert result["applied"][0].startswith("- test ROOT refused: a run is already in progress") and result["reply"] == "Later."
-        assert len((tmp_path / "runner_stub.py.argv").read_text().splitlines()) == 3
+        assert len((tmp_path / "runner_stub.py.argv").read_text().splitlines()) == 4
     finally:
         app.jobs.cancel()
 
@@ -624,6 +624,32 @@ def test_a_test_call_runs_the_bound_routines_through_the_page_runner_and_reports
     assert app._load()["LEAF-002"].tests == {"api": None, "page": None} and synthetic.item_view(items, "LEAF-002")["tests"] == ["api", "page"]
     with pytest.raises(syngatelib.tree_error):
         synthetic.apply_call(items, "ROOT", {"tool": "edit", "uid": "LEAF-002", "tests": ["", "api"]}, syngate_dir=syngate_dir)
+
+
+@pytest.mark.syngate("SYNTHETIC-TOOL-TEST-CALL")
+def test_a_test_call_runs_its_uids_as_one_run_and_every_test_call_of_a_batch_as_a_run_of_its_own(tmp_path, syngate_tree):
+    syngate_dir, make_item = syngate_tree
+    make_item(syngate_dir, "ROOT", "Root.\n", parents=())
+    make_item(syngate_dir, "LEAF-001", "It shall leaf.\n", parents=("ROOT",), tests={"one": None, "two": None})
+    make_item(syngate_dir, "LEAF-002", "It shall follow.\n", parents=("ROOT",), order=10, tests=None)
+    stub = tmp_path / "runner_stub.py"
+    stub.write_text(STUB_RUNNER)
+    app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=syngate_dir, cli_prefix=[sys.executable, str(stub)])
+    listed, narrowed = {"tool": "test", "uid": ["LEAF-002", "@"]}, {"tool": "test", "uid": "LEAF-001", "name": "two"}
+    assert synthetic.parse_reply({"kind": "calls", "calls": [listed, narrowed]}) == ("calls", [listed, narrowed])
+    app.connectors = {"scripted": (scripted := ScriptedConnection({"kind": "calls", "calls": [listed, narrowed]}, {"kind": "text", "text": "Done."}))}
+    result = app.chat({"uid": "ROOT", "connector": "scripted", "model": "model-a", "effort": "low", "text": "Run the tests."})
+    runs = (tmp_path / "runner_stub.py.argv").read_text().splitlines()
+    assert [run.split(" --build-dir")[0] for run in runs] == ["test LEAF-002 LEAF-001", "test LEAF-001:two"]  # the list in one run, the next call in its own
+    first = "- LEAF-002: pass\n- LEAF-001:one: pass\n- LEAF-001:two: fail\nLEAF-001:two output:\nboom"
+    second = "- LEAF-001:two: fail\nLEAF-001:two output:\nboom"
+    assert scripted.prompts[1][0] == synthetic.RESULTS_PREAMBLE + first + "\n" + second
+    assert result["applied"] == [first, second] and result["reply"] == "Done."
+
+    with pytest.raises(synthetic.protocol_error, match="single UID"):  # `name` narrows one UID alone
+        synthetic.parse_reply({"kind": "calls", "calls": [{"tool": "test", "uid": ["LEAF-001", "LEAF-002"], "name": "two"}]})
+    with pytest.raises(synthetic.protocol_error):
+        synthetic.parse_reply({"kind": "calls", "calls": [{"tool": "test", "uid": []}]})
 
 
 class DelegatedConnection(ScriptedConnection):

@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import cc_transcript, wirelog
 from .synthetic import (PLUGIN_NAME, REFERENCE_RE, RUN_TAIL, agent_schema, answer_schema, claude_skill_calls, claude_skills, connection_error,
-                        is_verdict, part_kind, read_json, read_jsonl, read_library, uses_project_offer)
+                        is_user_chat, is_verdict, part_kind, read_json, read_jsonl, read_library)
 
 CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CLAUDE_MODEL_EFFORTS = {"fable": CLAUDE_EFFORTS, "opus": CLAUDE_EFFORTS, "sonnet": CLAUDE_EFFORTS, "haiku": CLAUDE_EFFORTS}
@@ -500,8 +500,8 @@ class claude_code_connector:
         Its events stream into `on_step` as steps while it runs; once it exits, the subagents' own turns are read from the
         session's transcript and the wall time, cost and token counts the result event reports close it as a usage step.
         The effort, which is what asks the model for its reasoning, goes only with a model that has effort levels.
-        A named subagent resumes only its own session and answers through `agent_schema`. Chats using the project offer
-        get the skill plugin and the CLI tools enabled by their modes. A specialist's prompt replaces the CLI's own,
+        An off-context agent resumes only its own session and answers through `agent_schema`. User chats
+        get the skill plugin and the CLI tools enabled by their modes. An agent's prompt replaces the CLI's own,
         with no plugin or built-in tools.
         Every call names the CLI its whole built-in tool set and is started without the machine's Claude Code configuration.
         A turn `stopped` before its process is spawned spawns none. `on_open` is called once the round takes mid-round input (`deliver`):
@@ -522,11 +522,11 @@ class claude_code_connector:
                 on_step(kept)
 
         library = read_library(library)
-        project_offer = uses_project_offer(agent)
-        aliases = {f"{PLUGIN_NAME}:{name}": name for name in claude_skills(library)} if project_offer else {}
+        user_chat = is_user_chat(agent)
+        aliases = {f"{PLUGIN_NAME}:{name}": name for name in claude_skills(library)} if user_chat else {}
         steps = turn_steps(hear if on_step else None,
                            (lambda calls: hear({"kind": "answer", "calls": claude_skill_calls(calls, aliases)})) if on_step else None)
-        if not project_offer:
+        if not user_chat:
             modes = ()
         permission = next((self.modes[mode][4] for mode in modes if self.modes[mode][4]), None)
         tools = list(dict.fromkeys(tool for mode in modes for tool in self.modes[mode][5]))
@@ -537,12 +537,12 @@ class claude_code_connector:
             seed.flush()
             argv = [*self.cli, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--forward-subagent-text",
                     "--json-schema", json.dumps(answer_schema(library, text=False) if agent is None else agent_schema(agent, library, text=False)),
-                    "--append-system-prompt-file" if project_offer else "--system-prompt-file", seed.name,
+                    "--append-system-prompt-file" if user_chat else "--system-prompt-file", seed.name,
                     "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--replay-user-messages", *self.isolation]
-            if project_offer and write_skill_plugin(plugin, library):
+            if user_chat and write_skill_plugin(plugin, library):
                 argv += ["--plugin-dir", plugin]
                 tools.append("Skill")
-            argv += ["--tools", ",".join((*self.own, *tools) if project_offer else ())]
+            argv += ["--tools", ",".join((*self.own, *tools) if user_chat else ())]
             for flag, value in (("--model", cli_model), ("--effort", effort), ("--resume", session), ("--permission-mode", permission),
                                 ("--allowedTools", ",".join(tools)), ("--disallowedTools", ",".join(self.denied))):
                 if value:

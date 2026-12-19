@@ -4,7 +4,7 @@ description: How a request for a change reaches the item whose statement it deta
 default: true
 ---
 # Delegation
-In an independent chat or `general` session, work from the request. For a separable task that needs no item, use `general` if offered. Give it a complete brief, including relevant facts, constraints and the result you need. Delegate only a distinct part of the work. Use an explicit item UID when the task needs that item's seed.
+In an independent chat, work from the request. Delegate a distinct part of it only by an explicit item UID, to the item whose statement and seed cover that part.
 
 In an item chat, follow the item rules below.
 A message asking for a change of the project — a feature, a requirement, a fix, a reworded behaviour — is a task for the item whose context fits it best: the narrowest item whose statement the task details, looked for among the anchored item, the items of its seed context and those the exchange names by `@UID`. Read an item with `query` or `context` if its view is missing. A question or a discussion asking for no change stays in this session.

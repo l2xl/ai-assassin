@@ -33,7 +33,7 @@ border, `.block-ai`).
 ## Subagents in the chat
 
 - **A subagent is a session of its own.** A session a turn began — delegated to an item through
-  the `agent` tool, or an off-context one — never writes into the session that began it nor into
+  the `agent` tool — never writes into the session that began it nor into
   the live session of its item. The starting session's log holds its agent step: the item or agent,
   the session's address, the prompt and, once it ended, the report — no transcript.
 - **Subagent links.** The agent step's line names the session and is a link opening it in a chat

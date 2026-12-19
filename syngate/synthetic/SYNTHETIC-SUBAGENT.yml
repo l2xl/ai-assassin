@@ -4,6 +4,6 @@ order: 36
 review: 6219f09d9279fd19ddebbaa438d3c61a0513f298c5e27d881cc6c5824a994364
 ---
 Subagent
-is an agent another chat delegates work to through the harness. It runs in its own context-bound or off-context chat and reports back to the caller.
+is a context-bound agent another chat delegates work to through the harness. It runs in a session of its own item, named by that item's UID and its number, and reports back to the caller.
 
 [design/synthetic/subagents.md](design/synthetic/subagents.md)

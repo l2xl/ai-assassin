@@ -4,6 +4,6 @@ order: 40
 review: 3469ae4f92adcdf4e66ee8abd82aa7c13a942c6a14aa82635582e9b954b7debb
 ---
 Off-context agent
-runs a task in its own chat from a named library prompt and the request, without a project DAG seed or the caller’s transcript.
+runs a task in its own chat from a named library prompt and the request, without a project DAG seed or the caller’s transcript. Only the harness starts one — the orchestrator's match or an explicit action of the page — never a model's call.
 
 [design/synthetic/agents.md](design/synthetic/agents.md)

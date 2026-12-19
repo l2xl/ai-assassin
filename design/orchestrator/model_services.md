@@ -12,8 +12,7 @@ from built-in connections and the `connections` section.
   said by `serves` (`chat`, `embedding`, `reranking`) on the model's entry, else on its connection's,
   chat without either: one connection may serve models of every kind, and a model serving no chat
   stays out of the chats' model menu.
-- **`commit` and `test`** — one role per visible off-context agent. Without an explicit setup,
-  the harness uses the first resolvable `chat` locator for that agent. If none resolves, the
+- **`commit` and `test`** — one role per visible off-context agent. The harness uses the first resolvable `chat` locator for that agent. If none resolves, the
   harness refuses the launch.
 
 The private **orchestrator agents** `match` and `scan` have no inventory routes. Only the

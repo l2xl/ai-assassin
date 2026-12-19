@@ -195,13 +195,13 @@ def test_agent_skill_lookup_is_limited_to_its_own_list_and_delivery(app):
     assert app.library["test_setup"].text in heard.heard[3]["text"]
 
 
-def _delegation(base, app, name, modes=(), behaviour="ask", uid="ROOT", parent=None, child=None):
-    """Start a turn of `uid`, its model calling the agent `name` once; the agent route is the `child` connection. -> (parent, child, the turn key)."""
-    parent = parent or Heard(_calls({"tool": "agent", "name": name, "prompt": "Do it."}), {"kind": "text", "text": "Parent done."})
-    child = child or Routed({"kind": "text", "text": "Child done."})
-    _routed(app, {"default": {"connection": "child", "model": "model-b"}}, parent=parent, child=child)
-    setup = {"connector": "parent", "model": "model-a", "effort": "low", "uid": uid, "text": "Go.", "modes": list(modes), "recommendations": behaviour}
-    return parent, child, call(base, app, "/api/turn", setup)[1]["turn"]
+def _started(base, app, name, modes=(), behaviour="ask", uid="ROOT"):
+    """Start the agent `name` from the page in the chat of `uid`, as its commit action does; the agent route is the `child` connection.
+    -> (child, the key of the agent's first turn)."""
+    child = Routed({"kind": "text", "text": "Child done."})
+    _routed(app, {"default": {"connection": "child", "model": "model-b"}}, child=child)
+    setup = {"connector": "child", "model": "model-a", "effort": "low", "uid": uid, "name": name, "text": "Do it.", "modes": list(modes), "recommendations": behaviour}
+    return child, call(base, app, "/api/turn", setup)[1]["turn"]
 
 
 def _ran(child, name):
@@ -213,6 +213,19 @@ def _finished(base, app, key):
     return call(base, app, f"/api/turn/{key}?wait=10")[1]
 
 
+@pytest.mark.syngate("SYNTHETIC-AGENT-COVER")
+def test_an_off_context_agent_runs_with_the_whole_of_its_lists_covered_or_not_at_all_never_cut_to_what_the_starting_session_has(server):
+    base, app = server
+    _library_agent(app, "mixed", "tools: [files, syngate_api]\n")
+    _library_agent(app, "needy", "tools: [files, syngate_api]\nskills: [ghost]\n")
+    child, key = _started(base, app, "mixed", modes=["tree"])
+    assert _finished(base, app, key)["reply"] == "Child done." and len(_ran(child, "mixed")) == 1  # both lists covered: it runs
+    assert set(synthetic.agent_calls(app.library["mixed"], app.library)) >= {"read", "add"}  # with the whole of its tools
+    child, key = _started(base, app, "needy", modes=["tree"])
+    outcome = _finished(base, app, key)
+    assert "the agent needy is forbidden here" in outcome["error"] and _ran(child, "needy") == []  # one entry uncovered: no run cut to the rest
+
+
 @pytest.mark.syngate("SYNTHETIC-AGENT-COVER-OFFER")
 def test_an_agent_listing_what_the_chat_does_not_offer_is_forbidden_to_run_no_turn_of_it_starting(server):
     base, app = server
@@ -220,28 +233,28 @@ def test_an_agent_listing_what_the_chat_does_not_offer_is_forbidden_to_run_no_tu
     _library_agent(app, "needy", "tools: [files]\nskills: [ghost]\n")
     _library_agent(app, "shelly", "tools: [shell]\n")  # needs `bash`, which the route's connection does not list
     for name, lacking in (("commit", "git"), ("needy", "ghost"), ("shelly", "bash")):
-        parent, child, key = _delegation(base, app, name)
+        child, key = _started(base, app, name)
         outcome = _finished(base, app, key)
-        assert outcome["reply"] == "Parent done." and _ran(child, name) == []  # the agent never ran
-        assert f"the agent {name} is forbidden here" in parent.heard[1]["text"] and lacking in parent.heard[1]["text"], parent.heard[1]["text"]
+        assert _ran(child, name) == []  # the agent never ran
+        assert f"the agent {name} is forbidden here" in outcome["error"] and lacking in outcome["error"], outcome
 
 
 @pytest.mark.syngate("SYNTHETIC-AGENT-COVER-ASK")
 def test_a_permission_the_agents_tools_need_that_the_chat_has_off_is_asked_as_a_recommendation_the_run_waiting_and_a_granted_one_staying_on(server):
     base, app = server
     _library_agent(app, "editor", "tools: [syngate_api]\n")
-    parent, child, key = _delegation(base, app, "editor")
+    child, key = _started(base, app, "editor")
     asked = recommend.asked_text(recommend.permission_recommendation("tree", "the agent editor needs it"))
-    held = held_turn(app, "ROOT")
+    held = held_turn(app, "editor/1")
     assert held is not None and held.held == asked and _ran(child, "editor") == []  # the run waits for the answer, the agent not started
     app.release(held.id, "accept")
     outcome = _finished(base, app, key)
-    assert outcome["reply"] == "Parent done." and "- agent editor (session editor/1): Child done." in parent.heard[1]["text"] and len(_ran(child, "editor")) == 1
-    assert app.chats["ROOT"].setup["modes"] == ["tree"]  # on for the chat from then on
+    assert outcome["reply"] == "Child done." and len(_ran(child, "editor")) == 1
+    assert app.chats["ROOT"].setup["modes"] == ["tree"]  # on for the chat it was started from, from then on
     assert asked == "recommendation permission → tree: the agent editor needs it"
-    parent, child, key = _delegation(base, app, "editor", uid="LEAF-001", behaviour="auto")  # applied at once, nothing asked: the turn is never held
+    child, key = _started(base, app, "editor", uid="LEAF-001", behaviour="auto")  # applied at once, nothing asked: the turn is never held
     outcome = _finished(base, app, key)
-    assert "- agent editor (session editor/2): Child done." in parent.heard[1]["text"] and app.chats["LEAF-001"].setup["modes"] == ["tree"]
+    assert outcome["reply"] == "Child done." and len(_ran(child, "editor")) == 1 and app.chats["LEAF-001"].setup["modes"] == ["tree"]
     assert any(step.get("text") == recommend.applied_line(recommend.permission_recommendation("tree", "the agent editor needs it")) for step in outcome["steps"])
 
 
@@ -249,14 +262,12 @@ def test_a_permission_the_agents_tools_need_that_the_chat_has_off_is_asked_as_a_
 def test_a_denied_permission_forbids_the_whole_run_of_the_agent_and_is_not_asked_again_in_the_conversation(server):
     base, app = server
     _library_agent(app, "editor", "tools: [syngate_api]\n")
-    parent = Heard(*[answer for _ in range(2) for answer in (_calls({"tool": "agent", "name": "editor", "prompt": "Do it."}), {"kind": "text", "text": "Not run."})])
-    threading.Thread(target=lambda: (held := held_turn(app, "ROOT")) and app.release(held.id, "deny"), daemon=True).start()
+    threading.Thread(target=lambda: (held := held_turn(app, "editor/1")) and app.release(held.id, "deny"), daemon=True).start()
     for _ in range(2):  # the second time nothing is asked: no one answers it, and the turn is not held
-        _, child, key = _delegation(base, app, "editor", parent=parent)
+        child, key = _started(base, app, "editor")
         outcome = _finished(base, app, key)
-        assert outcome["reply"] == "Not run." and _ran(child, "editor") == []
+        assert "the agent editor is forbidden here" in outcome["error"] and _ran(child, "editor") == []
     assert app.chats["ROOT"].denied == ["permission:tree"] and "tree" not in (app.chats["ROOT"].setup.get("modes") or ())
-    assert parent.heard[1]["text"].count("the agent editor is forbidden here") == 1 and "the agent editor is forbidden here" in parent.heard[3]["text"]
 
 
 @pytest.mark.syngate("SYNTHETIC-AGENT-COMMIT")
@@ -292,14 +303,12 @@ def test_the_test_agent_has_the_tree_calls_alone_and_runs_the_routines_under_the
 def test_only_the_harness_can_call_an_orchestrator_agent_and_read_its_answer(tmp_path):
     shipped = synthetic.read_library()
     tool = next(entry["function"] for entry in synthetic.function_tools(shipped) if entry["function"]["name"] == "agent")
-    offered = tool["parameters"]["properties"]["name"]["description"]
     native = next(shape for shape in synthetic.claude_call_shapes(shipped) if shape["properties"]["tool"]["const"] == "agent")
-    names = native["properties"]["name"]["enum"]
-    assert "off-context" in offered and all(f"{name}: " in offered for name in ("commit", "test"))
-    assert {"commit", "test"} <= set(names)
+    offered = json.dumps([tool, native])
+    assert "name" not in tool["parameters"]["properties"] and "name" not in native["properties"]  # the call names no agent at all
     default = synthetic.default_prompt(shipped)
     for name in ("match", "scan"):
-        assert name not in names and f"{name}: " not in offered
+        assert f"{name}: " not in offered
         assert shipped[name].text not in default and shipped[name].description not in default
         assert not synthetic.agent_library(shipped[name], shipped)
 
@@ -349,8 +358,7 @@ def test_a_dag_bound_subagent_runs_above_its_items_seed_context_its_start_messag
     assert heard.heard[0]["text"] == brief and "@LEAF-001" in brief and "carries a tag" not in brief  # the statement stays in the seed
 
 
-@pytest.mark.syngate("SYNTHETIC-SUBAGENT-OFF-CONTEXT")
-def test_an_off_context_subagent_runs_above_its_agents_prompt_alone_without_seed_context(tmp_path, syngate_tree):
+def test_an_off_context_agent_runs_above_its_agents_prompt_alone_without_seed_context(tmp_path, syngate_tree):
     items = _subagent_tree(*syngate_tree)
     agent, request = _shipped("test"), "Run the tests under @ROOT."
     synthetic.query({"heard": (heard := Heard())}, items, "LEAF-001", request, "heard", "model-a", "low", root=tmp_path, agent=agent)
@@ -495,7 +503,7 @@ def test_independent_chat_has_the_native_user_tools_and_skill_plugin_without_an_
     shapes = {s["properties"]["tool"]["const"]: s["properties"] for s in schema["properties"]["calls"]["items"]["anyOf"]}
     assert set(shapes) == set(synthetic.call_schemas(library, "native"))
     assert f"{synthetic.PLUGIN_NAME}:test_setup" in shapes["skill"]["name"]["enum"]
-    assert set(shapes["agent"]["name"]["enum"]) == {"commit", "general", "test"}
+    assert "name" not in shapes["agent"] and {"uid", "session"} <= shapes["agent"].keys()
 
 
 @pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "agent")
@@ -563,29 +571,34 @@ def test_an_agent_uses_its_first_resolvable_locator_else_the_default_one(app):
         app.run_agent("commit", {"uid": "ROOT", "text": "Commit."})
 
 
-@pytest.mark.syngate("SYNTHETIC-TOOL-AGENT-NAMED")
-def test_a_named_agent_call_runs_the_off_context_agent_of_the_library_and_its_report_comes_back_as_the_next_prompt(app):
-    with pytest.raises(synthetic.protocol_error, match="uid, name or session"):
+@pytest.mark.syngate("SYNTHETIC-TOOL-AGENT-BOUND")
+def test_the_agent_call_declares_no_name_lists_no_library_agent_and_one_carrying_a_name_is_refused_in_every_chat(app):
+    shipped = synthetic.read_library()
+    function = next(entry["function"] for entry in synthetic.function_tools(shipped) if entry["function"]["name"] == "agent")
+    native = next(shape for shape in synthetic.claude_call_shapes(shipped) if shape["properties"]["tool"]["const"] == "agent")
+    for properties in (function["parameters"]["properties"], native["properties"], synthetic.call_schemas(shipped)["agent"]["properties"]):
+        assert "name" not in properties and {"uid", "session"} <= properties.keys()
+    listed = json.dumps([function, native]) + synthetic.agent_prompt(shipped["chat"], shipped) + synthetic.default_prompt(shipped)
+    assert "# Callable agents" not in listed and not any(shipped[name].description in listed for name in ("commit", "test"))
+    with pytest.raises(synthetic.protocol_error, match="uid or session"):
         synthetic.parse_reply(_calls({"tool": "agent", "prompt": "Who?"}))
-    assert synthetic.parse_reply(_calls({"tool": "agent", "name": "test", "prompt": "Run the tests."}))[0] == "calls"
-    _library_agent(app, "reader", "tools: [files]\n")
-    (app.root / "notes.txt").write_text("one\n")
-    parent = Heard(_calls({"tool": "agent", "name": "reader", "prompt": "Read the notes."}), {"kind": "text", "text": "Reported."})
-    child = Heard(_calls({"tool": "read", "path": "notes.txt"}), {"kind": "text", "text": "The notes say one."})
-    _routed(app, {"default": {"connection": "child", "model": "model-b"}}, parent=parent, child=child)
-    outcome = app.chat({"uid": "ROOT", "text": "What do the notes say?", "connector": "parent", "model": "model-a", "modes": ["tree"]})
-    assert outcome["reply"] == "Reported." and "- agent reader (session reader/1): The notes say one." in parent.heard[1]["text"]
-    assert child.heard[0]["context"] == synthetic.agent_prompt(synthetic.load_agents(app.library)["reader"], app.library)
-    assert (child.heard[0]["agent"], child.heard[0]["model"], child.heard[0]["text"]) == ("reader", "model-b", "Read the notes.") and "one" in child.heard[1]["text"]
+    for attempt in ({"name": "test"}, {"name": "test", "uid": "LEAF-001"}):  # refused with and without the fields of the call
+        for known in (None, {"agent": ()}):
+            with pytest.raises(synthetic.protocol_error, match="`name` is no field"):
+                synthetic.parse_reply(_calls({"tool": "agent", "prompt": "Run the tests.", **attempt}), known)
 
-    # A guessed name must fail even with a valid explicit model. No child is started.
-    sessions = set(app.chats)
-    for name in ("match", "scan"):
-        attempt = {"tool": "agent", "name": name, "prompt": "Review this.", "connection": "child", "model": "model-b"}
-        parent.answers.extend([_calls(attempt), {"kind": "text", "text": "Understood."}])
-        result = app.chat({"uid": "ROOT", "text": "Delegate.", "connector": "parent", "model": "model-a", "modes": ["tree"]})
-        assert result["reply"] == "Understood." and "only the harness" in parent.heard[-1]["text"]
-        assert set(app.chats) == sessions and len(child.heard) == 2
+    _library_agent(app, "reader", "tools: [files]\n")
+    attempt = _calls({"tool": "agent", "name": "reader", "prompt": "Read the notes."})
+    parent, child = Routed(), Routed()
+    _routed(app, {"default": {"connection": "child", "model": "model-b"}}, parent=parent, child=child)
+    setup = {"text": "What do the notes say?", "connector": "parent", "model": "model-a", "modes": ["tree"]}
+    for start in ({"uid": "ROOT"}, {"independent": True}):  # an item chat and an independent one alike
+        parent.answers[:] = [attempt, {"kind": "text", "text": "Understood."}]
+        outcome = app._turn(app.start_turn({**setup, **start})["turn"]).snapshot(wait=None)
+        assert outcome["reply"] == "Understood.", outcome
+        refused = parent.heard[-1]["text"]
+        assert "No calls ran" in refused and "`name` is no field" in refused and "by `uid`" in refused
+    assert not _ran(child, "reader") and not any(chat.agent == "reader" for chat in app.chats.values())  # no off-context session started
 
 
 @pytest.mark.syngate("SYNTHETIC-TOOL-AGENT-SETUP")
@@ -601,21 +614,3 @@ def test_an_agent_call_may_name_a_connection_and_model_of_the_listing_for_its_su
     assert outcome["reply"] == "ok" and [(entry["text"], entry["model"]) for entry in second.heard] == [(brief, "model-b")]
     assert "not in the models listing" in first.heard[2]["text"]
     assert [entry["model"] for entry in first.heard if entry["text"].endswith(brief)] == ["model-a"]
-
-    class ShellRoute(Heard):
-        modes = ("bash",)
-
-        def settings(self):
-            return {**super().settings(), "modes": [synthetic.BASH_MODE]}
-
-    _library_agent(app, "reader", "tools: [files, shell]\n")
-    launch = {"tool": "agent", "name": "reader", "prompt": "Read.", "connection": "requested", "model": "model-b"}
-    parent = ShellRoute(_calls(launch), _calls({"tool": "agent", "session": "reader/1", "prompt": "Again."}),
-                   _calls({**launch, "model": "unlisted"}), {"kind": "text", "text": "finished"})
-    requested, default = ShellRoute(_calls({"tool": "list"})), Routed()
-    _routed(app, {"default": {"connection": "default", "model": "model-a"}}, caller=parent, requested=requested, default=default)
-    key = app.start_turn({"uid": "ROOT", "text": "Delegate.", "connector": "caller", "model": "model-a", "modes": ["tree", "bash"]})["turn"]
-    assert app._turn(key).snapshot(wait=None)["reply"] == "finished"
-    assert [(r["agent"], r["model"], r.get("session")) for r in requested.heard] == [("reader", "model-b", s) for s in (None, "session-h", "session-h")]
-    assert not any(r["agent"] == "reader" for r in default.heard)
-    assert "not in the models listing" in parent.heard[-1]["text"]

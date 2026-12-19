@@ -37,7 +37,7 @@ class prompt(NamedTuple):
     """One Markdown prompt named by file stem, with front matter and body text. Its `kind` is skill, tool or agent.
     Default skills enter the default prompt and default tools reach both kinds of chat. A skill's `delivery` limits it
     to matching connections. A tool's `calls` specify required strings and optional JSON schema properties.
-    Off-context agents list `tools` and `skills` or use the `project_offer`, with optional matching `examples` and startup `prefill`.
+    Off-context agents list `tools` and `skills`, with optional matching `examples` and startup `prefill`.
     Orchestrator agents declare their answer `schema`. The offer checks `requires` and uses `rank` to choose
     among alternatives for a `feature`."""
     name: str
@@ -56,7 +56,6 @@ class prompt(NamedTuple):
     rank: int | None = None
     prefill: str | None = None
     user_only: bool = False
-    project_offer: bool = False
 
 
 def names_of(value):
@@ -83,7 +82,7 @@ def read_prompt(path):
                   meta["delivery"] if meta.get("delivery") in DELIVERIES else None, requirements_of(meta.get("requires")),
                   str(meta["feature"]) if meta.get("feature") else None, rank_of(meta.get("rank")),
                   meta.get("prefill") if meta.get("kind") == "agent" and meta.get("prefill") == "git-status" else None,
-                  meta.get("user_only") is True, meta.get("kind") == "agent" and meta.get("project_offer") is True)
+                  meta.get("user_only") is True)
 
 
 def load_prompts(prompts_dir=None):
@@ -170,7 +169,7 @@ def library_calls(library):
 
 
 def load_agents(library=None):
-    """The agents available to the harness by name. A user-only prompt has no service route and cannot be matched or delegated."""
+    """The agents available to the harness by name. A user-only prompt has no service route and cannot be matched."""
     return {name: entry for name, entry in read_library(library).items() if entry.kind == "agent" and not entry.user_only}
 
 
@@ -180,22 +179,17 @@ def is_verdict(agent):
 
 
 def is_user_chat(agent):
-    """Only item chats and independent user chats manage their own setup and request permissions."""
+    """Only item chats and independent user chats take the whole offered library, manage their own setup and request permissions."""
     return agent is None or (agent.user_only and not is_verdict(agent))
 
 
-def uses_project_offer(agent):
-    """User chats and general-purpose agents share the project library, independently of setup authority."""
-    return agent is None or (not is_verdict(agent) and (agent.user_only or agent.project_offer))
-
-
 def agent_library(agent, library=None, delivery=None):
-    """The project offer or a specialist's listed skills and tools plus missing default tools.
+    """The whole library for a user chat, else the agent's listed skills and tools plus missing default tools.
     Orchestrator agents get neither skills nor tools."""
     library = read_library(library)
     if is_verdict(agent):
         return {}
-    if uses_project_offer(agent):
+    if is_user_chat(agent):
         return library
     listed = {**{name: library[name] for name in agent.skills if name in library and library[name].kind == "skill"
                  and (delivery is None or delivers(library[name], delivery))},
@@ -204,14 +198,10 @@ def agent_library(agent, library=None, delivery=None):
 
 
 def agent_prompt(agent, library=None, delivery="text"):
-    """Compose instructions without a DAG seed. The project offer includes callable agents' descriptions only."""
+    """Compose instructions without a DAG seed: a user chat's above the default prompt of its delivery, an agent's above its listed prompts."""
     offered = agent_library(agent, library, delivery)
-    if uses_project_offer(agent):
-        compose = native_prompt if delivery == "native" else default_prompt
-        # Plain text connections have no function declarations naming the available agents.
-        names = [f"- `{name}`: {entry.description}" for name, entry in load_agents(offered).items() if not is_verdict(entry)]
-        listing = "\n# Callable agents\n" + "\n".join(names) if names and "agent" in library_calls(offered) else ""
-        return agent.text + "\n" + compose(offered) + listing
+    if is_user_chat(agent):
+        return agent.text + "\n" + (native_prompt if delivery == "native" else default_prompt)(offered)
     return "\n".join([agent.text, *(entry.text for entry in offered.values())])
 
 
@@ -221,11 +211,11 @@ def agent_calls(agent, library=None):
 
 
 def agent_schema(agent, library=None, text=True):
-    """A private agent supplies its own schema. The CLI skill plugin accompanies the project offer."""
+    """A private agent supplies its own schema. The CLI skill plugin accompanies a user chat alone."""
     if is_verdict(agent):
         return agent.schema
     offered = agent_library(agent, library, "text" if text else "native")
-    return answer_schema(offered, text, plugin=uses_project_offer(agent))
+    return answer_schema(offered, text, plugin=is_user_chat(agent))
 
 
 # The shipped library and what derives from it, each re-read from the prompt files whenever it is read: an edit of a prompt reaches the
@@ -239,16 +229,20 @@ QUERIES = {"query": ("uid",), "context": ("uid",), "skill": ("name",)}
 # The mark of the statement a seed context is formed for, the exchange's own item; a `context` call of another item names its own label instead.
 ACTIVE_LABEL = "active item"
 RUNS = {"test": ("uid",)}
+# Why a test call naming a list of UIDs is refused its `name`: a binding name narrows one leaf.
+TEST_LIST_NAMED = "test: `name` goes only with a single UID -- give the list without it, or a call of its own to the UID it narrows"
 # Why a `query` of `@` is refused: the anchored item is in the seed context already, and the changes of the tree reach it at the start of a turn.
 QUERY_ANCHOR_REFUSED = ("query refuses `@`: the anchored item is already in the seed context, where every change of the tree arrives at the start of a turn "
                         "-- name another item by its UID")
-# An agent call names the item it delegates to by `uid`, the off-context agent of the library it runs by `name`, or by `session` a session
-# the calling session began: one of the three.
+# An agent call names the item it delegates to by `uid`, or by `session` a session the calling session began: one of the two. It names
+# no agent of the library: no model's call starts an off-context session.
 DELEGATIONS = {"agent": ()}
 # The message a delegated turn starts with when its agent call names no prompt: the item's statement, in the seed context it is anchored
 # at, is the task, so the parent need not restate it.
 DELEGATION_TEXT = ("Carry out @{uid}: its statement, with the context this chat is seeded with, is your task. Bring the project to what it "
                    "states, then report what you did and what still blocks it.")
+# Why an agent call carrying `name` is refused in every chat, an independent one included (SYNTHETIC-TOOL-AGENT-BOUND).
+AGENT_NAME_REFUSED = "agent: `name` is no field of the call -- delegation is context-bound alone: name the item by `uid`, or a session you started by `session`"
 GITS = {"git": ("command",)}
 GREPS = {"grep": ("command",)}
 SURFS = {"websurf": ("action",)}
@@ -329,9 +323,8 @@ def function_tools(library):
     """The calls of the tools of `library` as the `tools` of an OpenAI chat completion, for a carrier whose model is trained to call
     functions: one function per call, named as the call, with the call's own `description` -- the tool's where it gives none --, its fields
     as the parameters, each with the text of the call's `describe` map, and its required ones listed. The `skill` function enumerates the
-    skills on request and the `agent` function names the agents of the library it may run, so a model reads both where it calls them."""
+    skills on request, so a model reads them where it calls them; the `agent` function names no agent of the library."""
     skills = [entry for entry in library.values() if entry.kind == "skill" and not entry.default]
-    agents = [entry for entry in load_agents(library).values() if not is_verdict(entry)]
     functions, named = [], set()  # the alternatives of one feature -- three grep tools -- share a call name: the first declares it
     for entry in (entry for entry in library.values() if entry.kind == "tool"):
         for name, spec in (entry.calls or {}).items():
@@ -342,8 +335,6 @@ def function_tools(library):
             fields = {**{field: dict(STRING) for field in required}, **(spec.get("optional") or {})}
             if name == "skill" and skills:
                 fields["name"] = {**STRING, "enum": [skill.name for skill in skills], "description": "; ".join(f"{skill.name}: {skill.description}" for skill in skills)}
-            if name == "agent" and agents:
-                fields["name"] = {**STRING, "description": "Choose an off-context agent from this list. Give the full request in `prompt`. " + "; ".join(f"{agent.name}: {agent.description}" for agent in agents)}
             for field, text in (spec.get("describe") or {}).items():
                 if field in fields and "description" not in fields[field]:
                     fields[field] = {**fields[field], "description": str(text)}
@@ -361,7 +352,6 @@ def claude_skills(library):
 def claude_call_shapes(library, *, plugin=True):
     """Claude's answer variants, with the same call and parameter descriptions as the function declarations."""
     skills = claude_skills(library)
-    agents = [entry.name for entry in load_agents(library).values() if not is_verdict(entry)]
     shapes = []
     for declaration in function_tools(library):
         function = declaration["function"]
@@ -374,11 +364,6 @@ def claude_call_shapes(library, *, plugin=True):
             if plugin:
                 names.extend(f"{PLUGIN_NAME}:{skill}" for skill in skills)
             fields["name"] = {**STRING, "enum": names, "description": "; ".join(f"{s.name}: {s.description}" for s in skills.values())}
-        if name == "agent":
-            if agents:
-                fields["name"] = {**fields["name"], "enum": agents}
-            else:
-                fields.pop("name", None)
         shapes.append({**parameters, **({"description": function["description"]} if function["description"] else {}),
                        "properties": {"tool": {"const": name}, **fields}, "required": ["tool", *parameters["required"]]})
     return shapes
@@ -822,6 +807,10 @@ def call_target(anchor, call):
         return call["name"]
     return anchor if call["uid"] == "@" else call["uid"]
 
+def run_targets(anchor, call):
+    """The items a test call addresses, each once in order: its `uid` or every one of a list of them, `@` standing for the anchored item."""
+    return list(dict.fromkeys(anchor if uid == "@" else uid for uid in (call["uid"] if isinstance(call["uid"], list) else [call["uid"]])))
+
 
 FENCE_LINE_RE = re.compile(r'^ {0,3}(`{3,}|~{3,})([^\n]*)$', re.MULTILINE)
 
@@ -968,11 +957,18 @@ def parse_reply(reply, known=None, *, schemas=None, has_media=False):
         tool = call.get("tool")
         if not isinstance(tool, str) or tool not in known:
             raise protocol_error(f"unknown tree call {tool!r}")
-        missing = [name for name in known[tool] if not (isinstance(call.get(name), str) and call[name].strip())]
+        listed = tool in RUNS and isinstance(call.get("uid"), list)
+        missing = [name for name in known[tool] if not (isinstance(call.get(name), str) and call[name].strip() or listed and name == "uid")]
         if missing:
             raise protocol_error(f"{tool}: missing {', '.join(missing)}")
-        if tool == "agent" and not any(isinstance(call.get(field), str) and call[field].strip() for field in ("uid", "name", "session")):
-            raise protocol_error("agent: missing uid, name or session")
+        if listed and not (call["uid"] and all(isinstance(uid, str) and uid.strip() for uid in call["uid"])):
+            raise protocol_error("test: uid must be a UID, a glob or a non-empty list of them")
+        if listed and "name" in call:
+            raise protocol_error(TEST_LIST_NAMED)
+        if tool == "agent" and "name" in call:
+            raise protocol_error(AGENT_NAME_REFUSED)
+        if tool == "agent" and not any(isinstance(call.get(field), str) and call[field].strip() for field in ("uid", "session")):
+            raise protocol_error("agent: missing uid or session")
         if "wait" in call and not isinstance(call["wait"], bool):
             raise protocol_error(f"{tool}: wait must be true or false")
         if "background" in call and not isinstance(call["background"], bool):

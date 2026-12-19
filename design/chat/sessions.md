@@ -92,8 +92,6 @@ any other session is refused:
   otherwise. It is awaited and answered as a delegation is — the report of the turn that took the
   message — or, marked `background`, at once.
 
-An off-context session is addressed the same way (`"session": "commit/7"`).
-
 ## Off-context sessions
 
 Every run of a non-verdict agent of the prompt library is a session `<agent>/<s>`. Its seed context
@@ -104,7 +102,7 @@ are asked.
 - **Started independently.** The main panel's `＋` opens a local draft. Its first message starts
   `chat/<s>` with origin `user`, using the draft's setup and the next project-wide off-context
   number. It has no item, anchor or source session (`from: null`), and leaves no link in any chat.
-  The chat has the project's offered tools, skills and callable agents under its own permissions.
+  The chat has the project's offered tools and skills under its own permissions.
   No item view enters the starting prompt. Calls can read or delegate to an item by explicit UID;
   `@` has no referent, and adding an item requires an explicit parent.
 - **Started by a call.** The calling session's log holds the agent step as a link, as for a

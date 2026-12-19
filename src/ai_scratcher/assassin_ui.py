@@ -447,7 +447,6 @@ class Turn:
 
 SETUP_KEYS = ("connector", "model", "effort", "modes", recommend.BEHAVIOUR_KEY)
 INDEPENDENT_AGENT = "chat"  # user-only prompt; the conversation's own setup selects the model
-GENERAL_AGENT = "general"  # callable, but takes its initial model from the calling chat
 # The state of a chat is exactly one of these, the first that holds. The server tells every one but `unread` -- a reply this tab has not shown --
 # which is the tab's own and takes the place of `waiting` alone.
 CHAT_STATES = ("blocked", "working", "agents", "failed", "stopped", "unread", "waiting")
@@ -1879,7 +1878,7 @@ class AssassinApp:
         item = self._load().get(uid) if uid is not None else None
         current = item.description.strip() if item else None
         references = (current or text) if data.get("statement") and not data.get("retry") else text
-        resolved = self.agent_of(chat.agent, chat.setup.get("agent_route"), setup=chat.setup) if chat.agent and chat.agent != INDEPENDENT_AGENT else None
+        resolved = self.agent_of(chat.agent, chat.setup.get("agent_route")) if chat.agent and chat.agent != INDEPENDENT_AGENT else None
         parts = self._parts(data.get("media"))  # the parts of this turn's messages, which go with its first round
         with self._chat_lock:
             if new and chat.agent == INDEPENDENT_AGENT:
@@ -2073,12 +2072,7 @@ class AssassinApp:
         keeping the link line and covering the agent's lists. -> `{"turn": …, "chat": the off-context session, "session": its address,
         "from": the session it was started from}`."""
         text, uid = str(data.get("text") or ""), str(data.get("uid") or "")
-        setup = None
-        if name == GENERAL_AGENT:
-            with self._chat_lock:
-                source = self._session(str(data["session"])) if data.get("session") else self.live.get(uid)
-                setup = {**(source.setup if source else {}), **data}
-        agent, route = self.agent_of(name, setup=setup)
+        agent, route = self.agent_of(name)
         if synthetic.is_verdict(agent):
             raise ApiError(400, f"only the harness can start the orchestrator agent '{name}'")
         if not text.strip():
@@ -2093,8 +2087,6 @@ class AssassinApp:
             if source.started is None:
                 source.started = time.time()
             off = self._off(name, "user", source)
-            if name == GENERAL_AGENT:
-                off.setup.update(connector=route["connection"], model=route["model"], effort=route["effort"])
             source.log.append(link_line(off))
             modes = list(source.setup.get("modes") or ())
             self._bump()
@@ -2340,7 +2332,7 @@ class AssassinApp:
         if data.get("agent_name") == INDEPENDENT_AGENT:
             agent = self.library[INDEPENDENT_AGENT]
         elif data.get("agent_name"):
-            agent, route = self.agent_of(str(data["agent_name"]), data.get("agent_route"), setup=data)
+            agent, route = self.agent_of(str(data["agent_name"]), data.get("agent_route"))
             connector, model, effort = route["connection"], route["model"], route["effort"]
             if agent.prefill == "git-status" and data.get("agent_start", not session and not history):
                 try:
@@ -2508,6 +2500,7 @@ class AssassinApp:
             for call in payload:
                 batch_step(results, payload, inputs, final=False)  # the calls answered so far, then those waiting
                 if uid is None and (any(call.get(key) == "@" for key in ("uid", "parent", "from", "to", "before"))
+                                    or isinstance(call.get("uid"), list) and "@" in call["uid"]
                                     or call["tool"] == "add" and not call.get("parent")):
                     refusal, refused = denied(call["tool"], "this chat has no anchored item; give explicit item UIDs"), call
                     break
@@ -2668,16 +2661,18 @@ class AssassinApp:
                     uid = call["new_uid"]
                 if not synthetic.is_query(call):
                     shown.append(results[-1])
-            if runs and refusal is None:
+            for call in runs if refusal is None else ():  # one after another, each a run of its own reported against it alone
                 if halted():
                     raise stopped(results, payload, shown, inputs)
                 batch_step(results, payload, inputs, final=False)
+                targets = synthetic.run_targets(uid, call)
                 try:
-                    results.append(self._run_calls(items, [(named(call), call.get("name") or None) for call in runs], turn))
-                    inputs.append(runs[0] if len(runs) == 1 else runs)
-                    shown.append(results[-1])
+                    results.append(self._run_calls(items, [(target, call.get("name") or None) for target in targets], turn))
                 except ApiError as err:
-                    refusal, refused = denied(f"test {' '.join(dict.fromkeys(named(call) for call in runs))}", err), runs[0] if len(runs) == 1 else runs
+                    refusal, refused = denied(f"test {' '.join(targets)}", err), call
+                    break
+                inputs.append(call)
+                shown.append(results[-1])
             if delegations and refusal is None:
                 batch_step(results, payload, inputs, final=False)
                 reported = len(results)
@@ -2705,16 +2700,14 @@ class AssassinApp:
             if handover:
                 text, handover = delivered(handover(applied)), None
 
-    def agent_of(self, name, override=None, *, setup=None):
-        """Use a validated override first, then general's inherited setup, otherwise the first resolvable role locator."""
+    def agent_of(self, name, override=None):
+        """Use a validated override first, otherwise the first resolvable role locator."""
         agent = synthetic.load_agents(self.library).get(name)
         if agent is None:
             raise ApiError(404, f"unknown agent '{name}'")
         if override is not None:
             self._recommend({**override, "reason": "subagent setup"}, None, None)
             return agent, override
-        if name == GENERAL_AGENT and setup and setup.get("connector") and setup.get("model"):
-            return agent, {"connection": setup["connector"], "model": setup["model"], "effort": setup.get("effort")}
         listed, tried = self.role_locators(name), []
         for locator in listed:
             try:
@@ -2746,7 +2739,7 @@ class AssassinApp:
         except (ApiError, services.service_failure, services.service_error, ValueError, synthetic.connection_error, synthetic.query_error) as err:
             raise synthetic.turn_failure(synthetic.MATCH, err) from None
 
-    def _cover(self, turn, name, modes, chat=None, resolved=None, *, caller=None):
+    def _cover(self, turn, name, modes, chat=None, resolved=None):
         """Check the off-context agent's tools, skills and required permissions against the source chat and route.
         Only a user chat can request missing permissions. Denied or unavailable
         requirements raise `ApiError` before the agent starts."""
@@ -2761,7 +2754,7 @@ class AssassinApp:
                 raise ApiError(403, f"the agent {name} is forbidden here: its tools need {mode}, which this chat's connection does not offer")
             if mode in covered:
                 continue
-            granted = self._permit(turn, caller, mode, {"tool": "agent"}, covered, shown, reason=f"the agent {name} needs it", chat=chat)
+            granted = self._permit(turn, None, mode, {"tool": "agent"}, covered, shown, reason=f"the agent {name} needs it", chat=chat)
             if granted is not True:
                 raise ApiError(403, f"the agent {name} is forbidden here: {granted or f'its tools need {mode}, which is off for this chat'}")
         if turn is not None:
@@ -3120,7 +3113,7 @@ class AssassinApp:
 
     def _delegate(self, items, anchor, data, calls, turn, results, change=None, inputs=None, *, caller=None, message=None):
         """Every agent call of a batch (SYNTHETIC-TOOL-AGENT), each on a session of its own: one naming an item begins a new session of it
-        (`_delegated`), one naming an agent of the library an off-context session of that agent (`_named`), and one naming by `session` a
+        (`_delegated`) and one naming by `session` a
         session the calling session began tells its status or sends it the prompt as its next message (`_addressed`). The sessions run in
         parallel and are awaited unless newer input takes the parent back to its conversation; `_watch` then delivers the report. A stop of the parent `turn` starts none more and stops the running ones, each answered with its
         delegation report naming the session, its cumulative change joining the parent's `change`, and told in the parent's steps by an
@@ -3139,7 +3132,7 @@ class AssassinApp:
         for call in calls:
             prompt = call["prompt"] if isinstance(call.get("prompt"), str) and call["prompt"].strip() else None
             label = (f"setup {call['model']}" if call["tool"] == "setup" else
-                     f"agent {call['session'] if call.get('session') else call['name'] if call.get('name') else synthetic.call_target(anchor, call)}")
+                     f"agent {call['session'] if call.get('session') else synthetic.call_target(anchor, call)}")
             try:
                 if turn and turn.stopped:
                     raise ApiError(409, "turn stopped")
@@ -3148,11 +3141,9 @@ class AssassinApp:
                     chat, taker, text, status = self._media_child(items, own, anchor, call, prompt or message, data, turn, withheld, current)
                 elif call.get("session"):
                     chat, taker, text, status = self._addressed(own, call, prompt, turn, data["modes"], caller)
-                elif call.get("name"):
-                    chat, taker, text, status = self._named(own, anchor, call, prompt, data, turn, caller)
                 else:
                     if not synthetic.is_user_chat(caller) and "modes" in call:
-                        # A named agent may narrow its inherited connector permissions, never add one.
+                        # An off-context agent may narrow its inherited connector permissions, never add one.
                         call = {**call, "modes": [mode for mode in call["modes"] if mode in data["modes"]]}
                     chat, taker, text, status = self._delegated(items, own, anchor, call, prompt, data, turn, withheld)
             except ApiError as err:
@@ -3241,33 +3232,12 @@ class AssassinApp:
             raise
         return chat, self._turn(key), text, None
 
-    def _named(self, own, anchor, call, prompt, data, turn, caller):
-        """Begin the off-context session a named agent call runs (SYNTHETIC-TOOL-AGENT-NAMED), started from the calling session `own`, which
-        covers the agent's lists before any turn of the agent starts, and start its first turn with the call's `prompt`, the request.
-        -> (session, its first turn, the request, None)."""
-        name = str(call["name"])
-        if prompt is None:
-            raise ApiError(400, f"a named agent call carries the request for the agent {name} as its prompt")
-        override = {key: call.get(key) for key in ("connection", "model", "effort")} if "connection" in call or "model" in call else None
-        agent, route = self.agent_of(name, override, setup=data)
-        if synthetic.is_verdict(agent):
-            raise ApiError(400, f"only the harness can start the orchestrator agent '{name}'")
-        covered = self._cover(turn, name, data["modes"], resolved=(agent, route), caller=caller)
-        with self._chat_lock:
-            chat = self._off(name, turn.id if turn else "user", own or self._chat(anchor))
-            if override is not None:
-                chat.setup["agent_route"] = route
-            elif name == GENERAL_AGENT:
-                chat.setup.update(connector=route["connection"], model=route["model"], effort=route["effort"])
-        key = self.start_turn({"text": prompt, "modes": covered, "agent": turn.id if turn else anchor}, parent=turn, chat=chat)["turn"]
-        return chat, self._turn(key), prompt, None
-
     def _addressed(self, own, call, prompt, turn, modes, caller):
         """What an agent call naming a session by its address gets of it -- a session the calling session `own` began, any other refused:
         with a `prompt`, the prompt sent as its next message (SYNTHETIC-TOOL-AGENT-MESSAGE) -- its next turn where none runs, else a message
         offered to the running one's round in flight as `start_turn` offers the user's (`_deliver`), else queued into it, whose box tells the turn
         that takes it; without one, its status (SYNTHETIC-TOOL-AGENT-STATUS), or the turn it runs where the call asks to `wait` for it.
-        A follow-up to or from a named agent must wait for a fresh turn if the current one has permissions the caller lacks.
+        A follow-up to or from an off-context agent must wait for a fresh turn if the current one has permissions the caller lacks.
         -> (session, the turn or box to await or None, the message, the status or None)."""
         address, sender = str(call["session"]).strip().removeprefix("@"), turn.id if turn else own.address if own else None
 
@@ -3369,7 +3339,7 @@ class AssassinApp:
         threading.Thread(target=report, daemon=True).start()
 
     def _run_calls(self, items, addressed, turn=None):
-        """Every test call of a batch -- `addressed` being (uid, binding|None) -- as one run of the page's runner, awaited and held
+        """One test call -- `addressed` being the (uid, binding|None) of its UIDs -- as one run of the page's runner, awaited and held
         by the `turn` so its stop cancels it; -> its outcome as the AI reads it back. The run records apart and its records are then folded
         into the page's, so the outcome tells of this run alone, never of a binding's record left by an earlier one."""
         targets = list(dict.fromkeys((leaf, name) for uid, name in addressed for leaf in syngatelib.leaves_under(items, uid)))

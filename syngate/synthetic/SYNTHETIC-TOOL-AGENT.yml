@@ -6,6 +6,6 @@ test: b9b88d6aed4ea7bc8ac29ca2d14201d545ac1a3dcb016ec6fd6f629142e2d132
 review: e81607c43495403c188179db05fc577f1b440bbdb0d522bbae1e7fb47b266662
 ---
 Agent tool
-starts an independent child session and identifies it to the parent; a foreground delegation awaits the outcome for the task, not for the conversation: the parent can answer new user input before the child finishes, then automatically takes its report once, in the current conversation.
+starts a context-bound child session of an item and identifies it to the parent; a foreground delegation awaits the outcome for the task, not for the conversation: the parent can answer new user input before the child finishes, then automatically takes its report once, in the current conversation.
 
 Parent requests run one at a time without cancelling an in-flight request. A report arriving meanwhile waits for the next request, identified by its delegation rather than attributed to the user; newer user instructions still govern the task.

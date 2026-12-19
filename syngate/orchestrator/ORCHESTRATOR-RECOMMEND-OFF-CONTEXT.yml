@@ -5,4 +5,4 @@ test: 01f996b5087cc2ea46193755fd7f29b1e60098d22ecaff5debc547ef098a4d24
 review: 7515488dbfb550966dc228eb1fc4aad50c360f86a3c4574fad7b81d95bb83fdc
 ---
 Off-context agent setup
-uses the requested model or the agent’s route. The harness checks required permissions in the source chat and refuses the agent’s own `setup` calls.
+uses the agent’s route. The harness checks required permissions in the source chat and refuses the agent’s own `setup` calls.

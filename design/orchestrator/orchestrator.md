@@ -59,7 +59,7 @@ have no chat turn of their own.
 | a retry | no — as the retried turn | kept | kept | yes | yes |
 | a message queued into a running turn | no | promotes files if context-bound | no | yes | yes |
 | a context-bound subagent (delegation by item) | no | yes, against its statement | yes — on its starting setup | yes | yes |
-| other off-context turns, including delegation by name | no | none (no seed context) | no | yes | yes |
+| other off-context turns, started from the page | no | none (no seed context) | no | yes | yes |
 
 Text the harness composes itself — an agent's report header, `statement changed`, an extraction
 mark — is never a message to match or estimate against.

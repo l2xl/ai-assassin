@@ -32,8 +32,8 @@ optional in every transcript, never promised. It closes the turn with a `usage` 
 ## Delegation
 
 The connector denies `Agent` and `Task` in every mode. A chat delegates through the harness's
-`agent` call. The subagent runs in its own session, context-bound when addressed by item and
-off-context when addressed by name.
+`agent` call. The subagent runs in its own context-bound session, addressed by item;
+the call names no off-context agent.
 
 With `--output-format stream-json --verbose`, every message, tool call and result arrives as
 an event. If the CLI still reports a delegation, the connector records the prompt and report

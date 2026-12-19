@@ -44,10 +44,10 @@ def test_served_kinds_in_chat_settings_and_inventory():
 def test_the_roles_are_embed_rerank_and_every_off_context_agent():
     import synthetic
     agents = synthetic.load_agents()
-    assert not {"rank", "chat"} & agents.keys() and {"match", "scan", "commit", "general", "test"} <= agents.keys()
+    assert not {"rank", "chat"} & agents.keys() and {"match", "scan", "commit", "test"} <= agents.keys()
     assert services.roles_of(agents) == [
         {"role": "embed", "needs": "embedding"}, {"role": "rerank", "needs": "reranking"},
-        {"role": "commit", "needs": "chat"}, {"role": "general", "needs": "chat"}, {"role": "test", "needs": "chat"},
+        {"role": "commit", "needs": "chat"}, {"role": "test", "needs": "chat"},
     ]
 
 
@@ -55,9 +55,9 @@ def test_the_roles_are_embed_rerank_and_every_off_context_agent():
 def test_inventory_routes_reflect_configuration_changes_without_dispatch(app):
     app.connectors = {"first": (first := Heard())}
     initial = [{"connection": "first", "model": "model-a"}, {"connection": "first", "model": "model-b"}]
-    assert app.role_locators("general") == app.role_locators("commit") == app.role_locators("test") == initial
+    assert app.role_locators("commit") == app.role_locators("test") == initial
     app.connectors = {"second": (second := Heard()), "first": first}
-    assert app.role_locators("general") == app.role_locators("commit") == app.role_locators("test") == [
+    assert app.role_locators("commit") == app.role_locators("test") == [
         {"connection": "second", "model": "model-a"}, {"connection": "second", "model": "model-b"}, *initial,
     ]
     assert app.role_locators("chat") == app.role_locators("match") == app.role_locators("scan") == []
@@ -210,7 +210,7 @@ def test_the_diagnosis_names_current_routes_and_every_chat_not_idle(app):
     chat.queue.append({"text": "Meanwhile."})
     found = app.services_state()
     assert set(found) == {"roles", "unserved", "chats"}
-    assert set(found["roles"]) == {"embed", "rerank", "commit", "general", "test"}
+    assert set(found["roles"]) == {"embed", "rerank", "commit", "test"}
     assert found["roles"]["embed"] == [EMBED]
     assert set(found["unserved"]) == {"rerank"}
     assert found["chats"]["ROOT/1"]["queue"] == ["Meanwhile."]
@@ -218,7 +218,7 @@ def test_the_diagnosis_names_current_routes_and_every_chat_not_idle(app):
     assassin_status.report(found, out)
     text = out.getvalue()
     assert "model services:" in text and "✓ embed → emb/bge-m3" in text and "queued: Meanwhile." in text
-    assert all(f"✓ {name} → emb/model-a, emb/model-b" in text for name in ("commit", "general", "test"))
+    assert all(f"✓ {name} → emb/model-a, emb/model-b" in text for name in ("commit", "test"))
     assert "✗ rerank: unserved" in text
     assert "match" not in text and "scan" not in text
     assert not mixed.heard

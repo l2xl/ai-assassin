@@ -5,15 +5,15 @@ message to the model — a person, a tool, the harness or another model.
 
 A **context-bound agent** starts with a seed context drawn from the project DAG and focused
 on one item, its **anchor**. An **off-context agent** runs an ordinary chat from a named
-library prompt and a request, without a DAG seed or the caller’s transcript.
+library prompt and a request, without a DAG seed or the transcript of the chat it was started from.
 
-Either becomes a **subagent** when another chat delegates work to it. The `agent` tool takes
-an item `uid` for a context-bound agent or a `name` such as `commit` or `test` for an
-off-context agent. Both report back to the caller.
+A context-bound agent becomes a **subagent** when another chat delegates work to it: the `agent`
+tool takes an item `uid` and no agent name. Only the harness starts an off-context agent such as
+`commit` or `test` — the orchestrator's match or an explicit action of the page — never a model's call.
 
 ## Off-context agents
 
-The prompt’s file stem supplies the name. The call’s `prompt` supplies the full request.
+The prompt’s file stem supplies the name. The message that starts the session supplies the full request.
 
 ```yaml
 ---
@@ -36,11 +36,10 @@ skills: [call_tool, call_tool_structured, call_tool_text]
 - **Startup.** `prefill` selects read-only data for the first request of a new detached session.
   `git-status` supplies the guarded `git status --short` result or its failure, once only.
   It grants no tool, accepts no command and leaves the system prompt unchanged.
-- **Routing.** The harness refuses an explicit connection and model unless the pair is listed.
-  Without an override, the orchestrator uses the first chat locator for the role that resolves
+- **Routing.** The orchestrator uses the first chat locator for the role that resolves
   in the current inventory. If none resolves, launch is refused.
 - **Matching.** The orchestrator uses `examples` to shortlist agents for a message. An agent
-  without examples remains callable by name but never enters the shortlist.
+  without examples never enters the shortlist and starts from the page alone.
 
 The shipped **`commit`** agent uses the guarded Git tool to check status, read staged and
 unstaged diffs and commit related changes together. It follows the log’s style with one-line
@@ -52,8 +51,8 @@ in the request and reports failed routines with their output. It has no file edi
 ## Orchestrator agents
 
 Only the harness invokes an **orchestrator agent** and reads its result to guide a chat.
-The exchange stays out of chat history. The `agent` tool never offers these agents to the
-chat model or accepts their names.
+The exchange stays out of chat history. No chat model can call them: the `agent` tool
+accepts no agent name.
 
 The shipped `kind: agent` prompts for this role declare a JSON answer `schema` and use no
 tools or skills. Both receive fenced data on the originating chat’s connection, model and effort.

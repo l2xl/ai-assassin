@@ -30,12 +30,12 @@ requires:
   already probed is not run again; installing a program while the server runs takes a restart.
 - **Chat prompts.** Item chats and independent user chats use the same offered library for
   the default instructions, native skills and tools, answer schema and call validation.
-  Only item chats receive a DAG seed. A named agent’s
+  Only item chats receive a DAG seed. An off-context agent’s
   `skills` and `tools` must also come from this selection. A missing entry prevents launch.
   Readers outside chats retain the full `synthetic.LIBRARY`.
-- **Agent names.** The `agent` tool offers only callable off-context agents such as `commit`
-  and `test` by `name`. Only the harness can invoke orchestrator agents such as `match` and
-  `scan` or use their results.
+- **Agent names.** The `agent` tool offers no agent of the library by name: a chat delegates
+  by item `uid` alone. Only the harness starts off-context agents such as `commit` and `test`,
+  and only it invokes orchestrator agents such as `match` and `scan` or uses their results.
 - **Default tools.** A tool marked `default: true` still goes through the same selection.
   The selected read-only grep alternative reaches both context-bound and off-context chats,
   even when unlisted. If no alternative qualifies, no chat gets grep. Orchestrator agents

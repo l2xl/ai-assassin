@@ -146,23 +146,19 @@ def test_an_off_context_chat_leaves_a_link_in_the_source_chat_without_copying_it
     base, app = server
     _library_agent(app, "reader", "tools: [files]\n")
     (app.root / "notes.txt").write_text("one\n")
-    parent = Heard(_calls({"tool": "agent", "name": "reader", "prompt": "Read the notes."}), {"kind": "text", "text": "Reported."})
     child = Routed(_calls({"tool": "read", "path": "notes.txt"}), {"kind": "text", "text": "The notes say one."}, {"kind": "text", "text": "Read again."}, {"kind": "text", "text": "Still one."})
-    _routed(app, {"default": {"connection": "child", "model": "model-b"}}, parent=parent, child=child)
-    setup = {"connector": "parent", "model": "model-a", "effort": "low", "modes": ["tree"]}
+    _routed(app, {"default": {"connection": "child", "model": "model-b"}}, child=child)
+    setup = {"connector": "child", "model": "model-a", "effort": "low", "modes": ["tree"]}
     ran = lambda: [entry for entry in child.heard if entry["agent"] == "reader"]
     prompt = synthetic.agent_prompt(synthetic.load_agents(app.library)["reader"], app.library)
 
-    started = call(base, app, "/api/turn", {**setup, "uid": "ROOT", "text": "What do the notes say?"})[1]  # by an agent call
+    started = call(base, app, "/api/turn", {**setup, "uid": "ROOT", "name": "reader", "text": "Read the notes."})[1]  # by the page, from the root's chat
     outcome = call(base, app, f"/api/turn/{started['turn']}?wait=10")[1]
-    assert outcome["reply"] == "Reported." and outcome["applied"] == ["- agent reader (session reader/1): The notes say one."]
+    assert outcome["reply"] == "The notes say one."
     off, root = app.chats["reader/1"], app.chats["ROOT/1"]
-    assert (off.uid, off.agent, off.origin, off.source, off.turns) == (None, "reader", "ROOT/1:1", "ROOT/1", 1)
+    assert (off.uid, off.agent, off.origin, off.source, off.turns) == (None, "reader", "user", "ROOT/1", 1)
     assert [(m["role"], m["text"]) for m in off.log] == [("user", "Read the notes."), ("ai", "The notes say one.")] and [step["kind"] for step in off.log[1]["steps"]] == ["calls"]
-    assert [(m["role"], m["text"]) for m in root.log] == [("user", "What do the notes say?"), ("ai", "Reported.")]
-    link = [{key: value for key, value in step.items() if key != "at"} for step in root.log[1]["steps"] if step["kind"] == "agent"]
-    assert link == [{"kind": "agent", "uid": None, "name": "reader", "session": "reader/1", "prompt": "Read the notes.", "report": "The notes say one."}]
-    assert "notes.txt" not in json.dumps(root.log)  # none of its steps
+    assert root.log == [{"role": "link", "agent": "reader", "session": "reader/1", "text": "→ reader/1"}]  # the link alone: none of its messages or steps
     assert [(entry["context"], entry["text"]) for entry in ran()[:1]] == [(prompt, "Read the notes.")]  # above the agent's prompt alone
 
     started = call(base, app, "/api/turn", {**setup, "uid": "LEAF-001", "name": "reader", "text": "Read them again."})[1]  # by the page, as its commit action does

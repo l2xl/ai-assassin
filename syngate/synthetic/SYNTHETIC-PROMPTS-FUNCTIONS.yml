@@ -3,4 +3,4 @@ parents: [SYNTHETIC-PROMPTS]
 test: ~
 ---
 Function declarations
-are built from the library by `function_tools`: one function per call of every tool, named as the call, its description the call's own, its fields typed with the descriptions the front matter gives them and its required ones listed. The `skill` function lists the skills on request as its `name` values and the `agent` function the agents of the library it may run.
+are built from the library by `function_tools`: one function per call of every tool, named as the call, its description the call's own, its fields typed with the descriptions the front matter gives them and its required ones listed. The `skill` function lists the skills on request as its `name` values.

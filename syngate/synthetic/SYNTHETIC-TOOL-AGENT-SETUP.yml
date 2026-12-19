@@ -4,4 +4,4 @@ test: 5598689f5dec4488b87e1d602ecaf25c45dcc5b4bd51ed5a1ad7dc6047ae4f97
 review: 02a0fb3aef00bbd7c092dd5c8dcfddae7a250815766f53599c80c351e59d948f
 ---
 Subagent setup
-uses the requested connection and model for permission checks and dispatch. An unlisted pair is refused without fallback. By default, context-bound subagents inherit the caller’s setup and off-context subagents use their own routes.
+uses the requested connection and model for permission checks and dispatch. An unlisted pair is refused without fallback. By default the subagent inherits the caller’s setup.

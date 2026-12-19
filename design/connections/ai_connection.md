@@ -9,8 +9,8 @@ An AI connection carries a request to a provider and its reply back.
   exchanges stay out of chat history.
 
 A chat resumes its own connection session. Without one, the kept messages precede the new
-message as a transcript. An agent is a **subagent** only when another chat delegates work
-to it by item or by name.
+message as a transcript. A context-bound agent is a **subagent** when another chat delegates
+work to it by item.
 
 Every connection reports in its settings its models with their efforts and, where the configuration gives them, their family and tier — the line of models a model belongs to and its place within it — and their strengths — one line telling what the model is the right choice for — its call modes — each
 listed with its label, hint, default and whether it is advanced, for the page's permission

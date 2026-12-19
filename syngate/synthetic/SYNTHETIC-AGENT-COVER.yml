@@ -1,0 +1,8 @@
+---
+parents: [SYNTHETIC-OFF-CONTEXT-AGENT]
+order: 90
+test: ~
+review: e724094adbe5f89d55c7cc79b3bd4ef4515a4ddca6174395a367c517947ee21e
+---
+Agent cover
+runs an off-context agent only with the whole of its lists covered by the session it is started from, never cut to what that session has.

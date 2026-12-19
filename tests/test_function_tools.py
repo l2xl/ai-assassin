@@ -50,13 +50,11 @@ def test_function_declarations_give_every_call_of_the_library_its_own_function_w
     skills = [entry for entry in library.values() if entry.kind == "skill" and not entry.default]
     name = functions["skill"]["parameters"]["properties"]["name"]
     assert name["enum"] == [entry.name for entry in skills] and all(entry.description in name["description"] for entry in skills)
-    agents = [entry for entry in library.values() if entry.kind == "agent" and entry.schema is None and not entry.user_only]
-    offered = functions["agent"]["parameters"]["properties"]["name"]["description"]
-    assert agents and all(f"{entry.name}: " in offered for entry in agents)
-    assert library["chat"].user_only
-    assert not any(f"{entry.name}: " in json.dumps(functions["agent"]) for entry in library.values() if entry.kind == "agent" and entry not in agents)
+    agent = functions["agent"]["parameters"]["properties"]
     native = next(shape for shape in synthetic.claude_call_shapes(library) if shape["properties"]["tool"]["const"] == "agent")
-    assert set(native["properties"]["name"]["enum"]) == {entry.name for entry in agents}
+    assert "name" not in agent and "name" not in native["properties"] and {"uid", "session"} <= agent.keys()  # delegation is by item alone
+    assert library["chat"].user_only
+    assert not any(f"{entry.name}: " in json.dumps([functions["agent"], native]) for entry in library.values() if entry.kind == "agent")
     commit = synthetic.agent_library(library["commit"], library)
     assert sorted(tool["function"]["name"] for tool in synthetic.function_tools(commit)) == sorted(synthetic.library_calls(commit))
 

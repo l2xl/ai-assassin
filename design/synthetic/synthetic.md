@@ -9,10 +9,10 @@ the agent is the conversation. Synthetic supplies the prompts, connections and t
   system prompt with a projection of the project DAG focused on one item, the **anchor**.
   The model can continue the conversation or record what it learns through tree calls.
 - An **orchestrator agent** works privately for the harness. Only the harness can invoke it.
-  Its result guides the chat, while the exchange stays out of chat history and the agent
-  stays off the chat model’s list of callable agents.
+  Its result guides the chat, while the exchange stays out of chat history and no chat
+  model can call the agent.
 
-A **subagent** is a context-bound or off-context agent working on another chat’s behalf.
-When the harness consults `match` and routes a request to `commit`, it opens an off-context
-chat. When another chat delegates to `commit` through the `agent` tool, `commit` runs as
-its subagent and reports back.
+A **subagent** is a context-bound agent working on another chat’s behalf: a chat delegates to
+an item through the `agent` tool and the child reports back. Only the harness starts an
+off-context agent: when it consults `match` and routes a request to `commit`, it opens an
+off-context chat.

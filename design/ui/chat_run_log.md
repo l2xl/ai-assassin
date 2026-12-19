@@ -17,7 +17,7 @@ too large to travel inline.
 - **Opening.** The tab opens by itself, selected and shown (the bottom panel unfolded where it was
   folded), when a turn of the session starts from this page and when the page finds a turn of a
   session it shows running, at load or in the chats it follows. Where the tab is already open, it
-  is only selected. When a turn starts a subagent, whether context-bound or off-context, its log
+  is only selected. When a turn starts a subagent, its log
   opens on demand from the subagent's chat setup menu (see *Menu entry*).
 - **Mark.** The tab carries a spinner while a turn of the session runs and no mark otherwise. A turn
   that ended on a failure leaves `✗` until the next turn starts.

@@ -27,10 +27,10 @@ the requested skill as the next prompt. For `native` delivery the seed contains 
 default skills and the connector supplies tool definitions and on-request skills.
 
 An independent user chat receives the same offer as an item chat, without the item seed.
-Its `chat` instructions precede the default prompt for the connection. Callable agents are
-listed by name and description; their instructions stay in their own sessions.
+Its `chat` instructions precede the default prompt for the connection. No agent of the
+library is listed to it.
 
-A named subagent lists every skill it needs, even those marked `default: true`.
+An off-context agent lists every skill it needs, even those marked `default: true`.
 Available default tools such as read-only grep reach both context-bound and off-context
 chats even when unlisted. Orchestrator agents receive no tools or skills.
 
@@ -47,13 +47,12 @@ parameters with text from `describe`, and the `required` list. Extra fields are 
 When alternatives share a call name, as the three grep tools do, only the first declares it.
 
 The `skill` function lists on-request skills as `name` values with their descriptions.
-The `agent` function lists only off-context agents as `name` values. A chat can also delegate
-by `uid` to a context-bound agent whose DAG seed is anchored at that item. Either agent is a
-**subagent** when another chat delegates work to it.
+The `agent` function declares no `name` and lists no agent of the library. A chat delegates
+by `uid` to a context-bound agent whose DAG seed is anchored at that item, its **subagent**.
 
 ## Prompt authoring
 
-Start a tool, skill or callable off-context agent from `tool.md`, `skill.md` or `subagent.md`
+Start a tool, skill or off-context agent from `tool.md`, `skill.md` or `subagent.md`
 under `src/ai_scratcher/prompt_templates/`. Only `prompts/` is read at runtime. Before publishing,
 check the prompt against the library parser and its handler or connector. Give each call a
 `description` and each field a `describe` entry. Keep instructions short, technical and free of repetition.

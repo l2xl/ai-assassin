@@ -137,7 +137,7 @@ def test_the_answer_schema_is_built_from_the_call_definitions_of_the_library_too
 
 
 @pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "schema")
-def test_native_schema_describes_the_offered_calls_skills_and_callable_agents(tmp_path):
+def test_native_schema_describes_the_offered_calls_and_skills_and_names_no_agent(tmp_path):
     library = synthetic.load_prompts()
     library.pop("commit")
     library["helper"] = synthetic.prompt("helper", "agent", "Explain a test", False, "Private agent instructions.\n")
@@ -147,8 +147,7 @@ def test_native_schema_describes_the_offered_calls_skills_and_callable_agents(tm
     assert calls["read"]["description"] == library["files"].calls["read"]["description"]
     for field, description in library["files"].calls["read"]["describe"].items():
         assert calls["read"]["properties"][field]["description"] == description
-    agent = calls["agent"]["properties"]["name"]
-    assert set(agent["enum"]) == {"general", "test", "helper"} and "helper: Explain a test" in agent["description"]
+    assert "name" not in calls["agent"]["properties"] and "Explain a test" not in json.dumps(schema)
     assert library["helper"].text not in schema["description"]
     skill = calls["skill"]["properties"]["name"]
     assert "test_setup" in skill["enum"] and library["test_setup"].description in skill["description"]
@@ -228,7 +227,7 @@ import json, sys
 argv = sys.argv[1:]
 option = lambda name: argv[argv.index(name) + 1] if name in argv else None
 prompt = json.loads(sys.stdin.readline())["message"]["content"]
-child = "--system-prompt-file" in argv
+child = option("--resume") == "child" or "Carry out @LEAF-001" in prompt
 session = "child" if child else "parent"
 schema = json.loads(option("--json-schema"))
 tools = [shape["properties"]["tool"]["const"] for shape in schema["properties"]["calls"]["items"]["anyOf"]]
@@ -236,11 +235,11 @@ with open("rounds.jsonl", "a") as log:
     print(json.dumps({"resume": option("--resume"), "tools": option("--tools"), "plugin": bool(option("--plugin-dir")),
                       "calls": tools, "prompt": prompt}), file=log)
 if child:
-    calls = [{"tool": "query", "uid": "ROOT"}] if prompt == "Inspect ROOT." else []
+    calls = [{"tool": "query", "uid": "ROOT"}] if "Carry out @LEAF-001" in prompt else []
 elif prompt == "Start.":
     calls = [{"tool": "skill", "name": "synthetic:test_setup"}]
 elif "# Test setup" in prompt:
-    calls = [{"tool": "agent", "name": "test", "prompt": "Inspect ROOT."}]
+    calls = [{"tool": "agent", "uid": "LEAF-001"}]
 else:
     calls = []
 print(json.dumps({"type": "result", "session_id": session, "result": "Inspected." if child else "Finished.",
@@ -249,25 +248,20 @@ print(json.dumps({"type": "result", "session_id": session, "result": "Inspected.
 
 
 @pytest.mark.syngate("CLAUDE_CODE-NATIVE-OFFER", "sessions")
-def test_native_skill_result_and_named_agent_rounds_resume_their_own_sessions(tmp_path, syngate_tree):
-    from conftest import ranked
-
+def test_native_skill_result_and_delegated_item_rounds_resume_their_own_sessions(tmp_path, syngate_tree):
     folder, make_item = syngate_tree
     make_item(folder, "ROOT", "A private query result.\n")
+    make_item(folder, "LEAF-001", "Leaf\nis delegated.\n", parents=("ROOT",))
     app = assassin_ui.AssassinApp(root=tmp_path, syngate_dir=folder)
     app.connectors = {"claude_code": synthetic.claude_code_connector(cli=(sys.executable, "-c", STUB_EXCHANGE), cwd=tmp_path)}
-    ranked(app, {"test": {"connection": "claude_code", "model": "haiku"}})
     result = app.chat({"uid": "ROOT", "text": "Start.", "connector": "claude_code", "model": "sonnet", "modes": ["tree"]})
     rounds = synthetic.read_jsonl(tmp_path / "rounds.jsonl")
     assert synthetic.SKILLS["test_setup"].text in rounds[1]["prompt"]
     assert [row["resume"] for row in rounds] == [None, "parent", None, "child", "parent"]
-    for row in rounds[2:4]:
-        assert row["tools"] == "" and not row["plugin"]
-        assert set(row["calls"]) == set(synthetic.agent_calls(app.library["test"], app.library))
-    for row in (rounds[0], rounds[1], rounds[4]):
+    for row in rounds:  # the context-bound child is offered what its parent is
         assert row["plugin"] and "Skill" in row["tools"].split(",") and "agent" in row["calls"]
     assert "A private query result." in rounds[3]["prompt"] and "A private query result." not in rounds[4]["prompt"]
-    assert "- agent test (session test/1): Inspected." in rounds[4]["prompt"] and result["reply"] == "Finished."
+    assert "- agent LEAF-001 (session LEAF-001/1): Inspected." in rounds[4]["prompt"] and result["reply"] == "Finished."
 
 
 @pytest.mark.syngate("CLAUDE_CODE-LIVE-CHECKS")

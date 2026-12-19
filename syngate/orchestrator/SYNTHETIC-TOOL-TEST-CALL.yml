@@ -1,0 +1,10 @@
+---
+parents: [SYNTHETIC-TOOL-SYNGATE]
+order: 150
+sources: [src/ai_scratcher/prompts/syngate_api.md, src/ai_scratcher/prompts/test.md, src/ai_scratcher/synthetic.py, src/ai_scratcher/assassin_ui.py]
+test: ~
+---
+Test call
+runs, as one run answered by one result, the routines bound under every UID or glob its `uid` names — one, or a list of them — while the test calls of one batch run one after another, each in a run of its own reported against that call alone.
+
+`name`, narrowing a leaf to one binding, goes only with a single UID; a list with `name` is refused.

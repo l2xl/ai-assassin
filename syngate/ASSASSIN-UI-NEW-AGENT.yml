@@ -4,4 +4,4 @@ order: 10
 test: {draft: ~, tools: ~}
 ---
 New off-context agent button
-immediately left of `?` opens and selects a separate blank chat tab on every click. Its first send starts a user session with the project's offered tools, skills and callable agents, without a DAG seed, source item or link in another chat.
+immediately left of `?` opens and selects a separate blank chat tab on every click. Its first send starts a user session with the project's offered tools and skills, without a DAG seed, source item or link in another chat.

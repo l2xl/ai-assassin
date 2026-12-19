@@ -1,0 +1,8 @@
+---
+parents: [SYNTHETIC-TOOL-AGENT]
+order: 20
+test: 4b919e24f040ebd97227f6fdc026fab517371088e2c8cd903ff7e5784db170db
+review: 4318511034eeaf42f762d34cdc05fd4947d7592f81157f38ede30a4d0bef297f
+---
+Context-bound delegation alone
+is all the agent call offers a model: it declares no `name`, lists no agent of the library, and a call carrying `name` is refused in every chat, an independent one included, which delegates by explicit item `uid`. No model's call starts an off-context session.

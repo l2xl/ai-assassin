@@ -109,18 +109,15 @@ def test_new_agent_opens_independent_drafts_numbered_on_first_send_without_an_it
 
 
 @pytest.mark.syngate("ASSASSIN-UI-NEW-AGENT", "tools")
-def test_independent_chat_offers_and_runs_the_projects_tools_skills_and_agents_without_a_seed(server, chrome, connection):
+def test_independent_chat_offers_and_runs_the_projects_tools_and_skills_without_a_seed(server, chrome, connection):
     _, app = server
     gateway, api, _ = connection
     api.builtin = True
     (app.root / "sample.txt").write_text("File marker 712.")
-    _library_agent(app, "reader", "tools: [files]\n", "# Reader\nCheck the file.\n")
-    ranked(app, {"reader": {"connection": "gpt", "model": "gpt-5.5"}})
     gateway.answers = [[tool_chunk(0, "c1", "read", '{"path":"sample.txt"}'),
                         tool_chunk(1, "c2", "skill", '{"name":"test_setup"}'),
-                        tool_chunk(2, "c3", "query", '{"uid":"LEAF-001"}'),
-                        tool_chunk(3, "c4", "agent", '{"name":"reader","prompt":"Check sample.txt"}')],
-                       [chunk(content="Reader finished.")], [chunk(content="All checked.")]]
+                        tool_chunk(2, "c3", "query", '{"uid":"LEAF-001"}')],
+                       [chunk(content="All checked.")]]
     page = item_page(server, chrome, gpt=api)
     page.tab.locator("#new-agent").click()
     line = page.tab.locator(".chat-pane:not([hidden]) .chat-input")
@@ -132,16 +129,15 @@ def test_independent_chat_offers_and_runs_the_projects_tools_skills_and_agents_w
     tools = {tool["function"]["name"]: tool["function"]["parameters"]["properties"] for tool in first["tools"]}
     assert {"agent", "skill", "read", "query", "patch", "models", "log", "websurf"} <= tools.keys()
     assert first["tools"] == synthetic.function_tools(app.library)
-    assert "reader: " in tools["agent"]["name"]["description"] and "test_setup" in tools["skill"]["name"]["enum"]
+    assert "name" not in tools["agent"] and "uid" in tools["agent"] and "test_setup" in tools["skill"]["name"]["enum"]  # delegation by explicit item alone
     system, user = first["messages"]
     assert user["content"].endswith("Check the sample.")
-    assert not any(text in system["content"] for text in ("Root branch", "It shall leaf.", "File marker 712.", "# Reader\n"))
-    _, child, continued = [request["body"] for request in gateway.chats()]
-    assert {tool["function"]["name"] for tool in child["tools"]} == set(synthetic.agent_calls(app.library["reader"], app.library))
+    assert not any(text in system["content"] for text in ("Root branch", "It shall leaf.", "File marker 712.", "# Callable agents"))
+    _, continued = [request["body"] for request in gateway.chats()]
     assert continued["tools"] == first["tools"]
     result = continued["messages"][-1]["content"]
-    assert all(text in result for text in ("File marker 712.", "- skill test_setup:", "It shall leaf.", "reader/2", "Reader finished."))
-    assert app.chats["reader/2"].source == "chat/1" and not app.live
+    assert all(text in result for text in ("File marker 712.", "- skill test_setup:", "It shall leaf."))
+    assert set(app.chats) == {"chat/1"} and not app.live
     assert page.eval(TABS) == ["chat/1"] and "All checked." in page.eval(f"{VISIBLE}.querySelector('.chat-msg.ai').textContent")
 
 
@@ -239,12 +235,11 @@ def test_an_off_context_session_the_user_starts_opens_its_selected_tab_at_once_a
 def test_an_off_context_session_a_turn_started_opens_by_its_link(server, chrome):
     base, app = server
     _library_agent(app, "explore", "tools: [files]\n")
-    app.connectors = {"echo": (scripted := Heard({"kind": "calls", "calls": [{"tool": "agent", "name": "explore", "prompt": "Read the tree."}]},
-                                                  {"kind": "text", "text": "Explored."}))}
+    app.connectors = {"echo": (scripted := Heard({"kind": "text", "text": "Explored."}))}
     ranked(app, {"default": {"connection": "echo", "model": "model-a"}})
     page = item_page(server, chrome, echo=scripted)
     enter_reply(page, "LEAF-001")
-    send(page, "LEAF-001", "Look around")
+    app.start_agent("explore", {"uid": "LEAF-001", "text": "Read the tree."})  # started from the item's chat, not by this page
     page.wait("[...state.chats.keys()].some((address) => address.startsWith('explore/'))")
     address = next(address for address in app.chats if address.startswith("explore/"))
     assert page.eval(TABS) == [] and page.eval("state.tab") is None  # the turn's session opens no tab by itself
@@ -256,7 +251,7 @@ def test_an_off_context_session_a_turn_started_opens_by_its_link(server, chrome)
     assert page.eval(f"{pane(address)}.querySelector('.chat-tab-head').textContent").startswith(f"{address}by ")
     assert page.eval(f"{pane(address)}.querySelector('.chat-tab-head a.session-link').dataset.session") == "LEAF-001/1"  # the link to the turn's session that began it
     users = f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent.trim())"
-    assert page.eval(users) == ["Look around"]  # the block shows its own session, not the one the turn began
+    assert page.eval(users) == []  # the block shows its own session, not the one started from it
     assert [m["text"] for m in app.chats[address].log if m["role"] == "user"] == ["Read the tree."]
 
 

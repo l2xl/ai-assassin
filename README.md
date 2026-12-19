@@ -13,8 +13,8 @@ AI Assassin is the synergy of four parts:
 - **[Synthetic](design/synthetic/synthetic.md)** (`synthetic`) runs agents and executes tool calls
   across AI connections. Its prompt library includes the [DAG rules](src/ai_scratcher/prompts/syngate.md).
   Context-bound agents start with an item's DAG view. Off-context agents such as `commit` and
-  `test` start with a task prompt. Either can be a [subagent](design/synthetic/subagents.md)
-  when another chat delegates work. The [orchestrator](design/orchestrator/orchestrator.md)
+  `test` start with a task prompt and are started by the harness alone. A context-bound agent is a
+  [subagent](design/synthetic/subagents.md) when another chat delegates work to its item. The [orchestrator](design/orchestrator/orchestrator.md)
   selects the agent, context and setup for each turn and decides what stays in the session.
   Only the harness can call its private agents for routing and security checks.
 - **Local models** (`local_models`, the `assassin-models` command,

@@ -81,10 +81,14 @@ calls:
   test:
     description: "Run the routines bound to the leaves under an item"
     describe:
-      uid: "An item UID or glob, `@` for the anchored one"
-      name: "Narrow a leaf to one named binding"
+      uid: "An item UID or glob, `@` for the anchored one, or a list of them run together"
+      name: "Narrow a leaf to one named binding; only with a single UID"
     required: [uid]
     optional:
+      uid:
+        anyOf:
+          - type: string
+          - {type: array, items: {type: string}}
       name: {type: string}
 ---
 # Syngate API
@@ -108,7 +112,7 @@ The chat's Tree edit permission decides whether add, edit, move, rename and remo
 - remove: a childless item.
 - move: under parent `to`, in front of sibling `before` (default last). `from` names the parent link to re-point when the item has several; `link` true adds `to` as one more parent instead of re-pointing, and a `from` that is a parent while `to` already is another drops the `from` link.
 - rename: give the item the UID `new_uid`; its file and every child's parent link follow it, while test tags and statements naming the old UID stay as they are.
-- test: run the routines bound to the leaves under the item, `name` narrowing a leaf to one binding. Every test call of a batch joins one run, performed after the other calls. The outcome comes back as one line per leaf binding with pass/fail, then the output of every failed routine or, for a binding the runner could not run, its reason. Review stamping is the user's act: there is no review call.
+- test: run the routines bound to the leaves under the item — or under every item of a `uid` list, in one run — `name` narrowing a leaf to one binding, with a single UID only. The test calls of a batch run after the other calls, one after another, each a run of its own whose outcome is reported against it alone. The outcome comes back as one line per leaf binding with pass/fail, then the output of every failed routine or, for a binding the runner could not run, its reason. Review stamping is the user's act: there is no review call.
   - A UID addresses the item and every leaf below it, each run by the setup it stands under: `@` runs your own item's, and the narrowest item holding what you changed is the call to make — an item above it runs every suite under it, the slow ones included. A glob matches UIDs by their text over the whole tree, never a subtree: `AREA-*` also takes the items elsewhere named so, those awaiting no tests among them, which fail for want of a routine. Use a glob only for leaves no one item holds.
   - The runner is one for the server: a run live elsewhere — the user's in the page, a subagent's beside yours — refuses the call. That is no result of the tests: send the call again in a later round, and where you delegate in parallel, tell which turn runs the tests.
   - Read a failure by its reason before changing anything. `must match exactly one routine, found: none` is a tag missing or not in the form its file takes, `no result` a run line or a report that does not reach the routine: the `test_setup` skill states both forms, so load it rather than trying tag spellings, and never rename an item or a routine to make a binding resolve. A failure every binding of a run shares — a command not found, a dependency not installed, a build missing — is the environment's, not the leaves': report it, with the command that would mend it, instead of reworking the tests.

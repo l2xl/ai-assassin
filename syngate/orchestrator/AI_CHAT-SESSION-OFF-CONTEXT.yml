@@ -5,4 +5,4 @@ test: d08712274dc2a5d24d0c26bcc06702c38b7f6d81b7a707f4edc5ee2c94b2037f
 review: a4bf98f7238fb34032d46d41a09b3d0a1988e74d536eb4994808e7c84b8f739f
 ---
 Off-context session
-opens a separate chat for a named delegation, a matched request or the page’s commit action. The source chat links to it without copying its messages or steps.
+opens a separate chat for a matched request or the page’s commit action. The source chat links to it without copying its messages or steps.

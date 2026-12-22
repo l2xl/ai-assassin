@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-TABBAR]
+order: 40
+test: ~
+---
+Tab strip wheel scrolling
+turns the mouse wheel's vertical turn over a strip wider than its panel into the strip's sideways scroll.

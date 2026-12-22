@@ -5,4 +5,6 @@ test: 9e02d9d545fcec02254171e0af93fd611a4b2fe3c740531c468abaafc5e861ca
 review: 4bca4fcd1b34746b6ab66ad98212c0f9300a316738424ed516d3c84c4d3a0d93
 ---
 Bottom hide mark
-▾, a round mark centred over the bottom splitter near its right end, folds the panel to its strip with every tab still shown, a click on a tab or on the mark showing it again.
+▾, a round mark centred over the bottom splitter near its right end, folds the panel to a triple-stripe handle at the window's bottom-left corner, whose click unfolds the tab strip; the strip stays while the pointer hovers it, and a click on a tab there shows the panel with that tab.
+
+The panel is folded by default: until the user shows it, its first tab and every later one join the strip behind the handle. A tab opened while the panel is folded — a run or a turn starting — joins the strip in place, selected, the panel staying folded until it is shown by hand.

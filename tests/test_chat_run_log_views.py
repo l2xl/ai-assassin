@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from test_assassin_ui import RUN_TABS, WIRE_COUNT, app, chrome, held_session, page, reload, server  # noqa: F401 -- the page fixtures
+from test_assassin_ui import RUN_TABS, WIRE_COUNT, app, chrome, held_session, page, reload, server, show_bottom  # noqa: F401 -- the page fixtures
 
 PANEL = "document.querySelector('#bottom-body .wire-panel')"
 VIEW = f"[[...{PANEL}.querySelectorAll('.wire-views input[type=radio]')].map((el) => [el.value, el.checked]), {PANEL}.querySelector('.wire-log').classList.contains('wire-chat')]"
@@ -30,9 +30,10 @@ WIRE_TREE = ROW + ".querySelector('.wire-tree')"
 
 
 def opened(page, address, view="formatted", count=1):
-    """Open the log tab of `address` in `view`, waited until it shows `count` entries."""
+    """Open the log tab of `address` in `view`, waited until it shows `count` entries, the folded panel shown."""
     page.eval(f"reloadChats().then(() => attachWire('{address}', {{ view: '{view}' }})).then(() => null)")
     page.wait(f"{WIRE_COUNT} === {count}" if view != "chat" else f"document.querySelectorAll('#bottom-body .wire-piece').length === {count}")
+    show_bottom(page)
 
 
 def unfolded(page, n):
@@ -297,6 +298,8 @@ def test_the_chat_view_reads_the_log_as_the_dialog_it_records_each_message_and_s
     add(two, "failure", "connection mix", "orchestrator", {"message": "HTTP 500\nupstream"}, stage="connection mix")  # 23
     add(two, "reply", "orchestrator", "user", {"error": "the connection failed", "status": 502})  # 24
     page.eval(f"reloadChats().then(() => attachWire('{address}', {{ view: 'chat' }})).then(() => null)")
+    page.wait("document.querySelector('#bottom-tabs [data-wire]')")
+    show_bottom(page)  # folded by default: its pieces fill once shown
     END = f"(() => {{ const log = {PANEL}.querySelector('.wire-log'); return log.scrollTop + log.clientHeight >= log.scrollHeight - 4; }})()"
     page.wait(f"document.querySelector('#bottom-body .wire-piece[data-entry=\"24\"] .chat-msg') && {END}", timeout=15)
     assert page.eval("[runs.find((r) => r.kind === 'wire').following, document.querySelector('#bottom-body .wire-follow').hidden]") == [True, True]  # kept at its end as its pieces fill

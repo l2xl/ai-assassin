@@ -25,7 +25,7 @@
   --sel: #4f86c6; --sel-text: #3b6ea8;
   --sel-line: color-mix(in oklab, var(--sel) 60%, var(--line)); --sel-fill: color-mix(in oklab, var(--sel) 14%, transparent);
   --gray: #7a7f87; --yellow: #d9a63d; --yellow-text: #9a6f1c; --green: #3f7d52; --red: #a8482e; --red-soft: #a8482e14;
-  --console-bg: #10151b; --console-text: #d6dde6; --tip-ok: #7fc990; --tip-fail: #e58a70; --tip-dim: #9aa4b1;
+  --tip-ok: #7fc990; --tip-fail: #e58a70; --tip-dim: #9aa4b1;
   --indent: 1.05rem; --doc-indent: 1.1rem; --block-pad: 2.2rem; --mark: 1.25rem; --prune-col: 3.4rem;
 }
 @media (prefers-color-scheme: dark) {
@@ -99,6 +99,15 @@ body.tree-folded #tree-pane { display: none; }
 .tab .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab .run-mark { flex: none; }
 .tab[aria-selected=true] { background: var(--panel); border-color: var(--line); color: var(--text); }
+.tab-wrap[hidden] { display: none; }
+/* A group of several tabs is one handle: its front tab's, the ▾ opening the list of its tabs standing inside its frame at its left end, as the
+   close mark stands at its right end, so the frame of the selected handle encloses all of it. The ▾ is as wide as the handle's left padding,
+   in the handle's own em, so the mark and the caption follow it with no gap. */
+.tab-group { display: inline-flex; flex: none; align-items: flex-end; }
+.tab-more { position: absolute; left: 1px; top: 1px; bottom: 0; display: inline-flex; align-items: center; box-sizing: border-box; width: 1.75em; padding: 0 0 0 0.75em; border: none; border-radius: 6px 0 0 0; background: none; color: var(--dim); font-size: 0.82rem; line-height: 1; }
+.tab-more svg { display: block; width: 1em; height: 1em; fill: currentColor; }
+.tab-wrap:has(> .tab-more) > .tab { padding-left: 1.75em; }
+#bottom-panel .tab-wrap:has(> .tab-more) > .tab .run-mark, #main-panel .tab-wrap:has(> .tab-more) > .tab .state-mark { min-width: 0; margin-right: 0; }
 .tabstrip > button { flex: none; margin-bottom: 0.25rem; padding: 0.05em 0.6em; }
 /* The hide marks stand over the splitters they fold: the outline's at the top of its splitter, the bottom panel's near the right end of its own,
    each centred on the line, above the panes beside it. */
@@ -462,48 +471,60 @@ mark.finding-span { background: var(--red-soft); color: var(--red); border-radiu
 #bottom-edge { display: none; flex-direction: column; }
 body.has-runs #bottom-edge { display: flex; }
 #bottom-edge > .edge-mark { right: 1.2rem; top: 50%; transform: translateY(-50%); }
-#bottom-panel { display: none; flex: none; flex-direction: column; background: var(--console-bg); color: var(--console-text); }
+#bottom-panel { display: none; flex: none; flex-direction: column; background: var(--panel); color: var(--text); }
 body.has-runs #bottom-panel { display: flex; }
 body.has-runs:not(.bottom-folded) #bottom-splitter { display: block; }
 body.bottom-folded #bottom-body { display: none; }
-#bottom-panel .tabstrip { padding-right: 3rem; background: var(--console-bg); border-bottom-color: #ffffff22; }
-#bottom-panel .tab { color: var(--tip-dim); }
-#bottom-panel .tab[aria-selected=true] { background: #ffffff14; border-color: #ffffff33; color: var(--console-text); }
+/* Folded, the panel is its tab strip alone, out of the flow: a triple-stripe handle stands at the window's bottom-left corner, its click -- or a tab bar
+   shown while hovered -- bringing the same strip up at the foot beside it. */
+#bottom-handle { display: none; position: fixed; left: 0; bottom: 0; z-index: 25; align-items: center; justify-content: center; box-sizing: border-box; width: 2.2rem; height: 1.9rem; margin: 0; padding: 0;
+  border: 1px solid var(--line); border-left: none; border-bottom: none; border-radius: 0 6px 0 0; background: var(--panel); color: var(--dim); cursor: pointer; }
+#bottom-handle svg { display: block; width: 1.1rem; height: 1.1rem; fill: currentColor; }
+#bottom-handle:hover, #bottom-handle:focus-visible, #bottom-handle[aria-expanded=true] { color: var(--accent); }
+body.has-runs.bottom-folded #bottom-handle { display: inline-flex; }
+body.has-runs.bottom-folded #bottom-edge { display: none; }
+body.bottom-folded #bottom-panel { display: none; position: fixed; left: 2.2rem; right: 0; bottom: 0; z-index: 25; }
+body.has-runs.bottom-folded.bottom-strip #bottom-panel { display: flex; }
+body.bottom-folded #bottom-panel .tabstrip { padding-right: 0.6rem; border-top: 1px solid var(--line); }
+#bottom-panel .tabstrip { padding-right: 3rem; background: var(--panel); border-bottom-color: var(--line); }
+#bottom-panel .tab { color: var(--dim); }
+#bottom-panel .tab[aria-selected=true] { background: var(--sel-fill); border-color: var(--line); color: var(--text); }
+#bottom-panel .tab-more { color: var(--dim); }
 #bottom-panel .tab .run-mark { display: inline-block; min-width: 1em; margin-right: 0.3em; text-align: center; }
-#bottom-panel .tab[data-end=ok] .run-mark { color: var(--tip-ok); } #bottom-panel .tab[data-end=failed] .run-mark, #bottom-panel .tab[data-end=lost] .run-mark { color: var(--tip-fail); }
+#bottom-panel .tab[data-end=ok] .run-mark { color: var(--green); } #bottom-panel .tab[data-end=failed] .run-mark, #bottom-panel .tab[data-end=lost] .run-mark { color: var(--red); }
 /* The close mark stands inside its tab's frame, at its right end, the tab making room for it. */
-.tab-close { position: absolute; right: 0.3em; top: 50%; transform: translateY(-50%); padding: 0 0.3em; border: none; background: none; color: var(--tip-dim); font-size: 0.72rem; line-height: 1.4; }
+.tab-close { position: absolute; right: 0.3em; top: 50%; transform: translateY(-50%); padding: 0 0.3em; border: none; background: none; color: var(--dim); font-size: 0.72rem; line-height: 1.4; }
 .tab-wrap:has(.tab-close:not([hidden])) .tab { padding-right: 2em; }
 #bottom-body { display: flex; flex-direction: column; height: 30vh; min-height: 5rem; max-height: 75vh; }
 .run-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .run-panel[hidden] { display: none; }
-.run-panel .bar { display: flex; gap: 0.8rem; align-items: center; padding: 0.3rem 0.9rem; font-size: 0.8rem; border-bottom: 1px solid #ffffff22; }
+.run-panel .bar { display: flex; gap: 0.8rem; align-items: center; padding: 0.3rem 0.9rem; font-size: 0.8rem; border-bottom: 1px solid var(--line); }
 .run-panel .argv { font-family: ui-monospace, Menlo, Consolas, monospace; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-panel pre { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0.6rem 0.9rem; font-size: 0.78rem; }
-.run-panel .bar button { background: none; border-color: #ffffff44; color: var(--console-text); }
+.run-panel .bar button { background: none; border-color: var(--line); color: var(--text); }
 /* The raw log tab of a chat: its wire log entries in their order, each folded to its header line, a failure marked and shown unfolded. */
-#bottom-panel .tab[data-failed] .run-mark { color: var(--tip-fail); }
+#bottom-panel .tab[data-failed] .run-mark { color: var(--red); }
 .wire-panel { position: relative; }
-.wire-panel .wire-state { color: var(--tip-fail); }
+.wire-panel .wire-state { color: var(--red); }
 .wire-log { flex: 1; min-height: 0; overflow: auto; padding: 0.3rem 0; font: 0.76rem/1.45 ui-monospace, Menlo, Consolas, monospace; }
-.wire-turn { margin-top: 0.3rem; padding: 0.2rem 0.9rem 0.1rem; color: var(--tip-dim); border-top: 1px solid #ffffff22; }
+.wire-turn { margin-top: 0.3rem; padding: 0.2rem 0.9rem 0.1rem; color: var(--dim); border-top: 1px solid var(--line); }
 .wire-line { display: flex; align-items: baseline; gap: 0.8em; padding: 0 0.9rem 0 0; }
-.wire-line:hover { background: #ffffff10; }
+.wire-line:hover { background: var(--accent-soft); }
 .wire-line button { padding: 0.05rem 0; border: none; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
 .wire-line .wire-head { display: flex; flex: 0 1 auto; min-width: 0; gap: 0.8em; padding-left: 0.9rem; }
 .wire-head > * { flex: none; }
 .wire-head .wire-route { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.wire-n, .wire-time, .wire-size, .wire-answers { color: var(--tip-dim); }
+.wire-n, .wire-time, .wire-size, .wire-answers { color: var(--dim); }
 .wire-n { min-width: 2.5em; text-align: right; }
 .wire-kind { min-width: 5.5em; }
 .wire-answers { text-decoration: underline dotted; }
-.wire-entry.failure .wire-head, .wire-entry.failure .wire-n { color: var(--tip-fail); }
-.wire-body { margin: 0.1rem 0.9rem 0.4rem 3.4rem; padding-left: 0.6rem; border-left: 2px solid #ffffff22; }
+.wire-entry.failure .wire-head, .wire-entry.failure .wire-n { color: var(--red); }
+.wire-body { margin: 0.1rem 0.9rem 0.4rem 3.4rem; padding-left: 0.6rem; border-left: 2px solid var(--line); }
 .wire-body[hidden] { display: none; }
 .run-panel .wire-body pre { flex: none; overflow: visible; padding: 0; font-size: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .wire-tools { display: flex; justify-content: flex-end; }
-.wire-body button { background: none; border-color: #ffffff44; color: var(--console-text); font-size: 0.72rem; }
-.wire-wait { color: var(--tip-dim); }
+.wire-body button { background: none; border-color: var(--line); color: var(--text); font-size: 0.72rem; }
+.wire-wait { color: var(--dim); }
 .wire-follow { position: absolute; right: 1.2rem; bottom: 0.6rem; }
 /* The view switch of a log tab's head line, and its formatted view: an entry headed by its label, its payload a tree of foldable nodes. */
 .wire-views { display: inline-flex; gap: 0.9em; }
@@ -514,16 +535,16 @@ body.bottom-folded #bottom-body { display: none; }
 .wire-tree > .wt-node, .wire-tree > .wt-leaf { padding-left: 0; }
 .wt-leaf { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.6em; }
 .wire-body .wt-fold { padding: 0; border: none; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.wt-fold::before { content: "▾ "; color: var(--tip-dim); }
+.wt-fold::before { content: "▾ "; color: var(--dim); }
 .wt-fold[aria-expanded=false]::before { content: "▸ "; }
-.wt-key { color: var(--tip-dim); }
-.wt-gloss, .wt-sum, .wt-mark { color: var(--tip-dim); font-style: italic; }
-.wt-mark { font-style: normal; border: 1px solid #ffffff33; border-radius: 3px; padding: 0 0.3em; font-size: 0.68rem; }
+.wt-key { color: var(--dim); }
+.wt-gloss, .wt-sum, .wt-mark { color: var(--dim); font-style: italic; }
+.wt-mark { font-style: normal; border: 1px solid var(--line); border-radius: 3px; padding: 0 0.3em; font-size: 0.68rem; }
 .wt-kids[hidden] { display: none; }
-.wt-text { flex: 1 1 100%; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 1.2em; border-left: 1px dotted #ffffff33; margin-left: 0.3em; }
+.wt-text { flex: 1 1 100%; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 1.2em; border-left: 1px dotted var(--line); margin-left: 0.3em; }
 .wt-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }
 .wt-more { margin-left: 1.5em; }
-.wt-null { color: var(--tip-dim); }
+.wt-null { color: var(--dim); }
 /* The chat view of a log tab: the dialog the log records, in the chat component's message styles on the page's own panel colours, read-only. */
 .wire-log.wire-chat { padding: 0.6rem 1.2rem 0.9rem; background: var(--panel); color: var(--text); font: inherit; }
 .wire-chat .wire-turn { margin: 0.6rem 0 0.3rem; padding: 0.2rem 0; color: var(--dim); border-top: 1px solid var(--line); font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; }
@@ -582,12 +603,16 @@ body.bottom-folded #bottom-body { display: none; }
 @media (max-width: 60rem) {
   :root { --indent: 0.525rem; --doc-indent: 0.55rem; }
   main { flex-direction: column; }
-  #splitter { display: none; }
-  #tree-pane { width: auto !important; min-width: 0; max-width: none; max-height: 38vh; border-bottom: 1px solid var(--line); padding-bottom: 0.6rem; }
+  /* Stacked, the outline splitter lies across the window under the outline and sets its height; the hide mark over its right end points up. */
+  #tree-edge { flex-direction: column; }
+  #splitter { width: auto; height: 5px; cursor: row-resize; }
+  #splitter::after { inset: -6px 0; }
+  #tree-pane { width: auto !important; min-width: 0; max-width: none; height: var(--tree-height, auto); max-height: var(--tree-height, 38vh); padding-bottom: 0.6rem; }
+  #tree-collapse svg { transform: rotate(90deg); }
   #doc-pane { padding: 0.8rem 1rem 0 calc(var(--mark) / 2 + 0.2rem); overflow-x: hidden; }
   #tree-rail { flex-direction: row; width: auto; padding: 0.3rem 0.6rem; border-right: none; border-bottom: 1px solid var(--line); }
   #rail-title .vertical { writing-mode: horizontal-tb; transform: none; }
-  #tree-edge > .edge-mark { top: 0; left: auto; right: 0.6rem; transform: translateY(-50%); }
+  #tree-edge > .edge-mark { top: 50%; left: auto; right: 1.2rem; transform: translateY(-50%); }
   .chat-msg::after { width: calc(0.95rem + 1rem - 2px); }
   #filter { width: 100%; }
   #toasts { left: 1rem; right: 1rem; }
@@ -625,7 +650,7 @@ body.bottom-folded #bottom-body { display: none; }
     <button id="tree-collapse" class="round-mark edge-mark" title="hide the outline" aria-label="hide the outline" aria-controls="tree-pane" aria-expanded="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="fill" d="M10.75 3.5v9L5.25 8z"/></svg></button>
   </div>
   <section id="main-panel" aria-label="main panel">
-    <div class="tabstrip"><div class="tablist" role="tablist" aria-label="main tabs"><button id="tab-doc" class="tab" role="tab" aria-selected="true" aria-controls="doc-pane"><span class="tab-label">document</span></button></div><span class="spacer"></span>
+    <div class="tabstrip"><div class="tablist" role="tablist" aria-label="main tabs"></div><span class="spacer"></span>
       <button type="button" id="new-agent" title="New off-context agent" aria-label="New off-context agent">＋</button><button id="help" title="keys (?)">?</button>
     </div>
     <div id="conflicts"></div>
@@ -636,6 +661,7 @@ body.bottom-folded #bottom-body { display: none; }
   <div id="bottom-splitter" role="separator" aria-orientation="horizontal" aria-controls="bottom-body" tabindex="0" title="drag or press ↑ ↓ to resize the bottom panel, double-click to reset"></div>
   <button id="bottom-hide" class="round-mark edge-mark" title="hide the bottom panel" aria-label="hide the bottom panel" aria-controls="bottom-body" aria-expanded="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="fill" d="M3.5 5.25h9L8 10.75z"/></svg></button>
 </div>
+<button type="button" id="bottom-handle" title="show the bottom tabs" aria-label="show the bottom tabs" aria-controls="bottom-tabs" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="3" width="13" height="1.8" rx="0.9"/><rect x="1.5" y="7.1" width="13" height="1.8" rx="0.9"/><rect x="1.5" y="11.2" width="13" height="1.8" rx="0.9"/></svg></button>
 <footer id="bottom-panel" aria-label="bottom panel">
   <div class="tabstrip"><div id="bottom-tabs" class="tablist" role="tablist" aria-label="run consoles"></div></div>
   <div id="bottom-body"></div>
@@ -1171,8 +1197,7 @@ function renderTree() {
   }
   const name = m.roots.length ? item(m.roots[0]).title : "";
   $("project-title").textContent = $("rail-title").firstElementChild.textContent = name || "AI Assassin";
-  $("tab-doc").firstElementChild.textContent = name || "document";
-  $("tab-doc").title = name;
+  mainTabs.caption(null, name || "document", name);
   document.title = name ? `${name} · AI Assassin` : "AI Assassin";
   setHtml($("counts"), ["test_failed", "unknown", "test_passed"]
     .filter((s) => m.counts[s])
@@ -2647,6 +2672,156 @@ function decorateBlock(el, row) {
   decorateChat(el, row);
 }
 
+// ---- tab bar: the one strip of tab handles both tab panels mount (design/ui/tab_bar.md) ----
+
+// tabBar(list, { select, close }) -> the bar mounted in the strip element `list`: the handles of its tabs in the order they opened, gathered into
+// their groups -- a group of several tabs one handle, its front tab followed by the group's count, whose drop-down lists every tab of it to
+// select or close -- and the wheel scrolling the strip sideways. `select(key)` and `close(key)` are the panel's own acts on a tab, called with the
+// key the tab was added under; the front of a group is its tab last selected, else its tab opened last.
+//   .add(key, group, { id, controls, mark, data, closable, closeData, closeTitle }) -> the tab: {key, value, group, wrap, handle, close}
+//   .caption(key, label, title), .rekey(key, next, group), .remove(key), .order(keys) -- the tabs sorted by `keys` --, .select(key) -- the tab
+//   marked selected and brought to its group's front, none for a key it does not hold --, .successor(key): the key of the tab to select once
+//   `key` is closed, undefined where no tab is left.
+function tabBar(list, actions) {
+  const tabs = [], boxes = new Map(), menu = $("status-menu");
+  let clock = 0, shape = "";
+  const find = (key) => tabs.find((tab) => tab.key === String(key));
+  const groups = () => { const found = new Map(); for (const tab of tabs) found.set(tab.group, [...(found.get(tab.group) || []), tab]); return found; };
+  const frontOf = (members) => members.reduce((front, tab) => (tab.at >= front.at ? tab : front));
+  const labelOf = (tab) => tab.handle.querySelector(".tab-label").textContent;
+  // A tab out of view is scrolled into the strip's, the page left where it is.
+  const reveal = (el) => {
+    const at = el.getBoundingClientRect(), box = list.getBoundingClientRect();
+    if (at.left < box.left) list.scrollLeft -= box.left - at.left;
+    else if (at.right > box.right) list.scrollLeft += at.right - box.right;
+  };
+  // The strip rebuilt where its groups changed -- a group of one its plain tab, a group of several its box --, then every group showing its
+  // front alone, the ▾ of the group standing in the front's handle and telling the group's count in its tooltip.
+  function arrange() {
+    const found = groups(), next = [...found].map(([group, members]) => [group, ...members.map((tab) => tab.key)].join("\t")).join("\n");
+    if (next !== shape) {
+      shape = next;
+      const focus = list.contains(document.activeElement) ? document.activeElement : null;
+      for (const group of [...boxes.keys()]) if ((found.get(group) || []).length < 2) { boxes.get(group).more.remove(); boxes.delete(group); }
+      list.replaceChildren(...[...found].map(([group, members]) => {
+        if (members.length === 1) return members[0].wrap;
+        if (!boxes.has(group)) {
+          const box = document.createElement("span");
+          box.className = "tab-group";
+          box.more = Object.assign(document.createElement("button"), { type: "button", className: "tab-more", group });
+          box.more.setAttribute("aria-haspopup", "menu");
+          box.more.innerHTML = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3h8L5 8z"/></svg>';
+          boxes.set(group, box);
+        }
+        const box = boxes.get(group);
+        box.replaceChildren(...members.map((tab) => tab.wrap));
+        return box;
+      }));
+      if (focus?.isConnected && document.activeElement !== focus) focus.focus({ preventScroll: true });
+    }
+    for (const [group, members] of found) {
+      const front = frontOf(members), more = boxes.get(group)?.more;
+      for (const tab of members) tab.wrap.hidden = Boolean(more) && tab !== front;
+      if (!more) continue;
+      if (more.parentElement !== front.wrap) front.wrap.prepend(more);
+      more.title = `${members.length} tabs gathered here — list them to select or close one`;
+      more.setAttribute("aria-label", more.title);
+    }
+  }
+  // The drop-down of a group: every tab of it in its order, the front marked, each entry selecting its tab and its ✕ closing a closable one.
+  function openList(group, anchor) {
+    const members = tabs.filter((tab) => tab.group === group), front = frontOf(members);
+    openMenu('<div class="menu-label">tabs</div>' + members.map((tab) => `<div class="menu-row"><button role="menuitem" data-tab-pick="${esc(tab.key)}" title="${esc(tab.handle.title)}">`
+      + `${tab === front ? "● " : "○ "}${esc(labelOf(tab))}</button>`
+      + (tab.close && !tab.close.hidden ? `<button role="menuitem" class="menu-side" data-tab-drop="${esc(tab.key)}" title="close ${esc(labelOf(tab))}" aria-label="close ${esc(labelOf(tab))}">✕</button>` : "")
+      + "</div>").join(""), anchor, { bar });
+  }
+  list.addEventListener("click", (event) => {
+    const at = (el) => tabs.find((tab) => tab.wrap.contains(el)), close = event.target.closest(".tab-close"), more = event.target.closest(".tab-more"), handle = event.target.closest(".tab");
+    if (close) actions.close(at(close).value);
+    else if (more) openList(more.group, more);
+    else if (handle) actions.select(at(handle).value);
+  });
+  // The menu's own handler closes it after any entry.
+  menu.addEventListener("click", (event) => {
+    const entry = menu.bar === bar && event.target.closest("[data-tab-pick], [data-tab-drop]"), tab = entry && find(entry.dataset.tabPick ?? entry.dataset.tabDrop);
+    if (tab) entry.dataset.tabPick != null ? actions.select(tab.value) : actions.close(tab.value);
+  });
+  list.addEventListener("wheel", (event) => {
+    if (event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY) || list.scrollWidth <= list.clientWidth) return;
+    event.preventDefault();
+    list.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientWidth : 1);
+  }, { passive: false });
+  const bar = {
+    list,
+    add(key, group, { id, controls, mark = "", data = {}, closable = true, closeData = {}, closeTitle = "close this tab" } = {}) {
+      const wrap = document.createElement("span");
+      wrap.className = "tab-wrap";
+      wrap.innerHTML = `<button type="button" class="tab" role="tab" id="${esc(id)}" aria-controls="${esc(controls)}" aria-selected="false" tabindex="-1">${mark}<span class="tab-label"></span></button>`
+        + (closable ? `<button type="button" class="tab-close" title="${esc(closeTitle)}" aria-label="${esc(closeTitle)}">✕</button>` : "");
+      const tab = { key: String(key), value: key, group: String(group), wrap, handle: wrap.firstElementChild, close: wrap.querySelector(".tab-close"), at: 0 };
+      Object.assign(tab.handle.dataset, data);
+      if (tab.close) Object.assign(tab.close.dataset, closeData);
+      tabs.push(tab);
+      arrange();
+      return tab;
+    },
+    caption(key, label, title = label) {
+      const tab = find(key);
+      if (!tab) return;
+      tab.handle.querySelector(".tab-label").textContent = label;
+      tab.handle.title = title;
+    },
+    rekey(key, next, group) {
+      const tab = find(key);
+      if (tab) { Object.assign(tab, { key: String(next), value: next, group: String(group) }); arrange(); }
+    },
+    remove(key) {
+      const tab = find(key);
+      if (!tab) return;
+      tabs.splice(tabs.indexOf(tab), 1);
+      tab.wrap.remove();
+      arrange();
+    },
+    order(keys) {
+      const named = keys.map(String), at = (tab) => (named.includes(tab.key) ? named.indexOf(tab.key) : named.length);
+      tabs.sort((a, b) => at(a) - at(b));
+      arrange();
+    },
+    select(key) {
+      const chosen = find(key);
+      if (chosen) chosen.at = ++clock;
+      for (const tab of tabs) {
+        tab.handle.setAttribute("aria-selected", String(tab === chosen));
+        tab.handle.tabIndex = tab === chosen ? 0 : -1;
+      }
+      arrange();
+      if (chosen) reveal(chosen.wrap);
+    },
+    successor(key) {
+      const gone = find(key);
+      if (!gone) return undefined;
+      const mates = tabs.filter((tab) => tab.group === gone.group && tab !== gone);
+      if (mates.length) return frontOf(mates).value;
+      const order = [...groups().keys()], rest = order.filter((group) => group !== gone.group);
+      if (!rest.length) return undefined;
+      const group = rest[Math.min(order.indexOf(gone.group), rest.length - 1)];
+      return frontOf(tabs.filter((tab) => tab.group === group)).value;
+    },
+  };
+  return bar;
+}
+
+// The groups of the panels: the content panel's tab alone, the test run consoles together, a session's tab -- a chat tab or a chat run log --
+// with those of its item, or off-context of its agent: the head of its address; a draft stands alone until its first send addresses it.
+const DOC_GROUP = " doc", RUN_GROUP = " runs";
+const sessionGroup = (address) => (String(address).startsWith("~draft/") ? String(address) : String(address).split("/")[0]);
+const mainTabs = tabBar($("main-panel").querySelector(".tablist"), { select: (address) => selectMainTab(address), close: (address) => closeChatTab(address) });
+const bottomTabs = tabBar($("bottom-tabs"), { select: (key) => selectRun(key, true), close: (key) => closeRun(key) });
+mainTabs.add(null, DOC_GROUP, { id: "tab-doc", controls: "doc-pane", closable: false });
+mainTabs.caption(null, "document", "");
+mainTabs.select(null);
+
 // ---- chat tabs: one session alone in a tab of the main panel, after the document's (design/ui/chat_tab.md) ----
 
 // The tabs open and the selected one are kept for the browser session; a session the server no longer holds leaves no tab at a reload.
@@ -2661,11 +2836,11 @@ function newAgentTab() {
 }
 
 function addressTab(tab, address) {
-  const handle = tab.wrap.querySelector(".tab"), close = tab.wrap.querySelector(".tab-close"), host = tab.pane.querySelector(".chat-host");
-  const caption = tab.draft ? "New chat" : address;
+  const { handle, close } = tab.slot, host = tab.pane.querySelector(".chat-host");
+  mainTabs.rekey(tab.slot.value, address, sessionGroup(address));
   tab.address = handle.dataset.chatTab = close.dataset.chatClose = tab.pane.dataset.session = host.dataset.session = address;
   host.dataset.path = tabHost(address).path;
-  handle.title = handle.querySelector(".tab-label").textContent = caption;
+  mainTabs.caption(address, tab.draft ? "New chat" : address);
   close.title = tab.draft ? "discard this draft" : "close this tab — the session stays";
   close.setAttribute("aria-label", tab.draft ? close.title : `close the tab of ${address}`);
 }
@@ -2686,19 +2861,16 @@ function openChatTab(address, { select = true, draft = null } = {}) {
   if (!address) return null;
   let tab = chatTab(address);
   if (!tab) {
-    const wrap = document.createElement("span"), pane = document.createElement("div"), key = `chat-tab-${state.tabs.length}-${Date.now()}`;
-    wrap.className = "tab-wrap";
-    wrap.innerHTML = `<button type="button" class="tab" role="tab" id="${key}" aria-controls="${key}-pane" aria-selected="false" tabindex="-1">`
-      + '<span class="tab-mark"></span><span class="tab-label"></span></button><button type="button" class="tab-close">✕</button>';
+    const pane = document.createElement("div"), key = `chat-tab-${state.tabs.length}-${Date.now()}`;
     Object.assign(pane, { className: "chat-pane", id: `${key}-pane`, hidden: true });
     pane.setAttribute("role", "tabpanel");
     pane.setAttribute("aria-labelledby", key);
     pane.innerHTML = '<div class="chat-tab-head"></div>'
       + '<fieldset class="block chat-host chat-tab-block chatting" tabindex="-1">'
       + '<div class="block-chat"></div><div class="block-foot"><div class="block-ai"></div></div></fieldset>';
-    tab = { wrap, pane, draft, gone: false };
+    const slot = mainTabs.add(address, sessionGroup(address), { id: key, controls: `${key}-pane`, mark: '<span class="tab-mark"></span>' });
+    tab = { wrap: slot.wrap, slot, pane, draft, gone: false };
     addressTab(tab, address);
-    $("main-panel").querySelector(".tablist").append(wrap);
     $("main-panel").append(pane);
     state.tabs.push(tab);
   }
@@ -2710,17 +2882,9 @@ function openChatTab(address, { select = true, draft = null } = {}) {
 function selectMainTab(address) {
   if (address != null && !chatTab(address)) address = null;
   state.tab = address;
-  const docTab = $("tab-doc");
-  docTab.setAttribute("aria-selected", String(address == null));
-  docTab.tabIndex = address == null ? 0 : -1;
+  mainTabs.select(address);
   $("doc-pane").hidden = address != null;
-  for (const tab of state.tabs) {
-    const on = tab.address === address, handle = tab.wrap.querySelector(".tab");
-    handle.setAttribute("aria-selected", String(on));
-    handle.tabIndex = on ? 0 : -1;
-    tab.pane.hidden = !on;
-    if (on) tab.wrap.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }
+  for (const tab of state.tabs) tab.pane.hidden = tab.address !== address;
   persistChatTabs();
   renderDoc();
   const shown = chatTab(address);
@@ -2731,12 +2895,13 @@ function selectMainTab(address) {
 function closeChatTab(address) {
   const at = state.tabs.findIndex((tab) => tab.address === address);
   if (at < 0) return;
+  const next = state.tab === address ? mainTabs.successor(address) : undefined;
   const [tab] = state.tabs.splice(at, 1), input = tab.pane.querySelector(".chat-input");
   if (tab.draft) state.attachments.delete(address);
   else if (input?.value.trim() && !tab.gone) state.replies.set(address, input.value);
-  tab.wrap.remove();
+  mainTabs.remove(address);
   tab.pane.remove();
-  if (state.tab === address) selectMainTab(state.tabs[Math.min(at, state.tabs.length - 1)]?.address ?? null);
+  if (next !== undefined) selectMainTab(next);
   else persistChatTabs();
 }
 
@@ -2848,7 +3013,7 @@ function openStatusPopup(row, anchor) {
 function openMenu(html, anchor, props = {}) {
   const menu = $("status-menu");
   if (menu.matches(":popover-open")) menu.hidePopover();
-  Object.assign(menu, { chat: null, row: null, draft: null, anchor }, props);
+  Object.assign(menu, { chat: null, row: null, draft: null, bar: null, anchor }, props);
   menu.innerHTML = html;
   menu.showPopover();
   placeBy(menu, anchor);
@@ -3019,17 +3184,15 @@ let runSerial = 0;
 function attachJob(id, label = null, { live = true, select = true } = {}) {
   const held = runs.find((r) => r.id === id && r.boot === state.boot);
   if (held) return;
-  const key = ++runSerial, wrap = document.createElement("span"), panel = document.createElement("div");
-  wrap.className = "tab-wrap";
-  wrap.innerHTML = `<button type="button" class="tab" role="tab" id="run-tab-${key}" aria-controls="run-${key}" aria-selected="false" data-run="${key}">`
-    + '<span class="run-mark"><span class="spinner"></span></span><span class="tab-label"></span></button>'
-    + `<button type="button" class="tab-close" data-close="${key}" title="close this console" aria-label="close this console" hidden>✕</button>`;
+  const key = ++runSerial, panel = document.createElement("div");
+  const slot = bottomTabs.add(key, RUN_GROUP, { id: `run-tab-${key}`, controls: `run-${key}`, mark: '<span class="run-mark"><span class="spinner"></span></span>',
+    data: { run: key }, closeData: { close: key }, closeTitle: "close this console" }), wrap = slot.wrap;
+  slot.close.hidden = true;
   Object.assign(panel, { className: "run-panel", id: `run-${key}`, hidden: true });
   panel.setAttribute("role", "tabpanel");
   panel.setAttribute("aria-labelledby", `run-tab-${key}`);
   panel.innerHTML = '<div class="bar"><span class="job-state"><span class="spinner"></span> <span class="status-run">running…</span></span><span class="argv"></span>'
     + '<span class="spacer"></span><button type="button" class="run-stop danger" title="stop the run — a turn awaiting it gets it as cancelled">■ stop</button></div><pre class="job-out"></pre>';
-  $("bottom-tabs").append(wrap);
   $("bottom-body").append(panel);
   // The console is the job's snapshot, then its `output` and `end` events on the runtime socket; `offset` counts the lines it holds, so a
   // line both bring -- or a renewal from an older version sends again -- shows once.
@@ -3038,7 +3201,7 @@ function attachJob(id, label = null, { live = true, select = true } = {}) {
   runs.push(run);
   nameRun(run, label ?? "");
   document.body.classList.add("has-runs");
-  if (select || runs.length === 1) selectRun(key, select);
+  if (select || runs.length === 1) selectRun(key, false);  // a run starting joins the strip selected; a folded panel stays folded
   if (live) state.job = { id, run };
   persistRuns();
   const end = (kind, html) => {
@@ -3049,7 +3212,7 @@ function attachJob(id, label = null, { live = true, select = true } = {}) {
     const tab = wrap.querySelector(".tab");
     tab.dataset.end = kind;
     tab.querySelector(".run-mark").textContent = RUN_MARKS[kind];
-    wrap.querySelector(".tab-close").hidden = false;
+    slot.close.hidden = false;
   };
   const output = (lines, offset) => {
     const fresh = (lines || []).slice(Math.max(0, run.offset - (offset - (lines || []).length)));
@@ -3105,17 +3268,15 @@ function restoreRuns(running) {
 
 // The tab reads the run's number on the server and its action (`2. Test`), its tooltip and the console the exact run.
 function nameRun(run, label) {
-  const action = label.split(" ")[0], tab = run.wrap.querySelector(".tab");
-  tab.querySelector(".tab-label").textContent = `${run.id}.` + (action ? " " + action[0].toUpperCase() + action.slice(1) : "");
-  tab.title = label;
+  const action = label.split(" ")[0];
+  bottomTabs.caption(run.key, `${run.id}.` + (action ? " " + action[0].toUpperCase() + action.slice(1) : ""), label);
   run.panel.querySelector(".argv").textContent = label;
 }
 
 // Select the console `key`: its tab marked, its body the only one shown; `show` unfolds a folded bottom panel.
 function selectRun(key, show) {
+  bottomTabs.select(key);
   for (const run of runs) {
-    run.wrap.querySelector(".tab").setAttribute("aria-selected", String(run.key === key));
-    run.wrap.querySelector(".tab").tabIndex = run.key === key ? 0 : -1;
     run.panel.hidden = run.key !== key;
     if (run.kind === "wire" && run.key === key && run.following) wireToEnd(run);
   }
@@ -3127,14 +3288,15 @@ function selectRun(key, show) {
 function closeRun(key) {
   const at = runs.findIndex((r) => r.key === key);
   if (at < 0) return;
-  const [run] = runs.splice(at, 1), selected = run.wrap.querySelector(".tab").getAttribute("aria-selected") === "true";
+  const selected = runs[at].wrap.querySelector(".tab").getAttribute("aria-selected") === "true", next = selected ? bottomTabs.successor(key) : undefined;
+  const [run] = runs.splice(at, 1);
   const turn = run.kind === "wire" && state.chats.get(run.address)?.turn;
   if (turn) wireClosed.add(turn);  // closed while a turn runs: that turn opens it no more
   run.es.close();
-  run.wrap.remove();
+  bottomTabs.remove(key);
   run.panel.remove();
   if (!runs.length) document.body.classList.remove("has-runs");
-  else if (selected) selectRun(runs[Math.min(at, runs.length - 1)].key, false);
+  else if (next !== undefined) selectRun(next, false);
   persistRuns();
 }
 
@@ -3158,15 +3320,15 @@ const wireTab = (address) => runs.find((r) => r.kind === "wire" && r.address ===
 const wireIsBlob = (p) => Boolean(p && typeof p === "object" && !Array.isArray(p) && typeof p.blob === "string");
 const wireBytes = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / (1 << 20)).toFixed(1)} MiB`);
 
-function attachWire(address, { select = true, view = "formatted" } = {}) {
+// `show` -- the user's own call for the log, from the setup menu -- unfolds a folded panel; a turn starting opens or selects its tab and leaves it folded.
+function attachWire(address, { select = true, view = "formatted", show = false } = {}) {
   const held = wireTab(address);
-  if (held) { if (select) selectRun(held.key, true); return held; }
-  const key = ++runSerial, wrap = document.createElement("span"), panel = document.createElement("div"), caption = `${address} log`;
+  if (held) { if (select) selectRun(held.key, show); return held; }
+  const key = ++runSerial, panel = document.createElement("div"), caption = `${address} log`;
   view = WIRE_VIEWS.includes(view) ? view : "formatted";
-  wrap.className = "tab-wrap";
-  wrap.innerHTML = `<button type="button" class="tab" role="tab" id="run-tab-${key}" aria-controls="run-${key}" aria-selected="false" data-run="${key}" data-wire="${esc(address)}" title="${esc(caption)}">`
-    + `<span class="run-mark"></span><span class="tab-label">${esc(caption)}</span></button>`
-    + `<button type="button" class="tab-close" data-close="${key}" title="close this log" aria-label="close this log">✕</button>`;
+  const wrap = bottomTabs.add(key, sessionGroup(address), { id: `run-tab-${key}`, controls: `run-${key}`, mark: '<span class="run-mark"></span>',
+    data: { run: key, wire: address }, closeData: { close: key }, closeTitle: "close this log" }).wrap;
+  bottomTabs.caption(key, caption);
   Object.assign(panel, { className: "run-panel wire-panel", id: `run-${key}`, hidden: true });
   panel.setAttribute("role", "tabpanel");
   panel.setAttribute("aria-labelledby", `run-tab-${key}`);
@@ -3174,14 +3336,13 @@ function attachWire(address, { select = true, view = "formatted" } = {}) {
     + WIRE_VIEWS.map((name) => `<label><input type="radio" name="wire-view-${key}" value="${name}"${name === view ? " checked" : ""}>${name}</label>`).join("")
     + '</span><span class="wire-state"></span><span class="spacer"></span></div>'
     + '<div class="wire-log" tabindex="0"></div><button type="button" class="pill wire-follow" hidden></button>';
-  $("bottom-tabs").append(wrap);
   $("bottom-body").append(panel);
   const run = { key, kind: "wire", address, wrap, panel, view, entries: [], last: 0, turn: null, rows: new Map(), chat: null, following: true, unseen: 0, sub: null, closed: false, gone: false };
   run.es = { close: () => { run.closed = true; run.sub?.close(); } };
   runs.push(run);
   document.body.classList.add("has-runs");
   panel.querySelector(".wire-log").classList.toggle("wire-chat", view === "chat");
-  if (select || runs.length === 1) selectRun(key, select);
+  if (select || runs.length === 1) selectRun(key, show);
   persistRuns();
   panel.querySelector(".wire-log").addEventListener("scroll", () => wireScrolled(run));
   panel.querySelector(".wire-views").addEventListener("change", (event) => setWireView(run, event.target.value));
@@ -3745,7 +3906,7 @@ function restoreTabs(running) {
     }
     const order = Array.isArray(kept.order) ? kept.order : [], at = (r) => (order.includes(tabToken(r)) ? order.indexOf(tabToken(r)) : order.length);
     runs.sort((a, b) => at(a) - at(b));
-    for (const r of runs) $("bottom-tabs").append(r.wrap);
+    bottomTabs.order(runs.map((r) => r.key));
     const chosen = runs.find((r) => tabToken(r) === kept.selected);
     if (chosen) selectRun(chosen.key, false);
   }
@@ -4166,14 +4327,7 @@ mainPanel.addEventListener("drop", (event) => {
   event.preventDefault();
   attachFiles(hostOf(box), files);
 });
-// The strip of the main panel: the document's tab, then the chat tabs, each with its close mark.
 $("new-agent").addEventListener("click", newAgentTab);
-mainPanel.querySelector(".tablist").addEventListener("click", (event) => {
-  const close = event.target.closest("[data-chat-close]"), tab = event.target.closest("[data-chat-tab]");
-  if (close) closeChatTab(close.dataset.chatClose);
-  else if (tab) selectMainTab(tab.dataset.chatTab);
-  else if (event.target.closest("#tab-doc")) selectMainTab(null);
-});
 doc.addEventListener("click", (event) => {
   const el = event.target.closest(".block"), view = event.target.closest(".file-view"), target = event.target;
   if (!el) return;
@@ -4216,8 +4370,8 @@ statusMenu.addEventListener("click", (event) => {
   if (chat && chatConnector) return stepChatMenu(draftSetup(chat, chatConnector), "model");
   if (chat && chatModel && effortsOf(draft.connector, chatModel).length) return stepChatMenu(draftSetup(chat, draft.connector, chatModel), "effort");
   closeMenu();
-  if (row && chatWire === "legacy") attachWire(`${row.uid}/legacy`);
-  else if (chat && chatWire) attachWire(chat.address);
+  if (row && chatWire === "legacy") attachWire(`${row.uid}/legacy`, { show: true });
+  else if (chat && chatWire) attachWire(chat.address, { show: true });
   else if (chat && inTab) openChatTab(chat.address);
   else if (chatOpen) openListed(chatOpen);
   else if (chat && chatReset) resetChat(chat, chatReset);
@@ -4326,11 +4480,6 @@ $("bottom-body").addEventListener("click", (event) => {
   const run = runs.find((r) => r.kind === "wire" && r.panel.contains(event.target));
   if (run) wireClick(run, event.target);
 });
-$("bottom-tabs").addEventListener("click", (event) => {
-  const close = event.target.closest("[data-close]"), tab = event.target.closest("[data-run]");
-  if (close) closeRun(Number(close.dataset.close));
-  else if (tab) selectRun(Number(tab.dataset.run), true);
-});
 $("bottom-hide").addEventListener("click", () => setBottomFolded(!document.body.classList.contains("bottom-folded")));
 doc.addEventListener("dblclick", (event) => {
   const view = event.target.closest(".file-view");
@@ -4411,9 +4560,26 @@ function setTreeWidth(px) {
   px ? sessionStorage.setItem("assassin-tree-width", px) : sessionStorage.removeItem("assassin-tree-width");
 }
 
+// Stacked on a narrow viewport the splitter lies across the window and sets the outline's height between 5rem and 75vh; 0 restores the default.
+// The height and the width are kept apart, each applying in its own layout only.
+const STACKED = matchMedia("(max-width: 60rem)");
+function setTreeHeight(px) {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), pane = $("tree-pane");
+  px = px ? Math.round(Math.min(Math.max(px, 5 * rem), 0.75 * innerHeight)) : 0;
+  px ? pane.style.setProperty("--tree-height", px + "px") : pane.style.removeProperty("--tree-height");
+  px ? sessionStorage.setItem("assassin-tree-height", px) : sessionStorage.removeItem("assassin-tree-height");
+}
+function orientSplitter() {
+  const splitter = $("splitter"), stacked = STACKED.matches;
+  splitter.setAttribute("aria-orientation", stacked ? "horizontal" : "vertical");
+  splitter.title = `drag or press ${stacked ? "↑ ↓" : "← →"} to resize the outline, double-click to reset`;
+}
+STACKED.addEventListener("change", orientSplitter);
+orientSplitter();
+
 $("splitter").addEventListener("pointerdown", (event) => {
-  const splitter = event.currentTarget, left = $("tree-pane").getBoundingClientRect().left;
-  const drag = (move) => setTreeWidth(Math.round(move.clientX - left));
+  const splitter = event.currentTarget, box = $("tree-pane").getBoundingClientRect(), from = event.clientY;
+  const drag = STACKED.matches ? (move) => setTreeHeight(box.height + move.clientY - from) : (move) => setTreeWidth(Math.round(move.clientX - box.left));
   splitter.setPointerCapture(event.pointerId);
   splitter.classList.add("dragging");
   splitter.addEventListener("pointermove", drag);
@@ -4423,14 +4589,17 @@ $("splitter").addEventListener("pointerdown", (event) => {
   }, { once: true });
   event.preventDefault();
 });
-$("splitter").addEventListener("dblclick", () => setTreeWidth(0));
+$("splitter").addEventListener("dblclick", () => (STACKED.matches ? setTreeHeight(0) : setTreeWidth(0)));
 $("splitter").addEventListener("keydown", (event) => {
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const stacked = STACKED.matches, step = (stacked ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"]).indexOf(event.key);
+  if (step < 0) return;
   event.preventDefault();
   event.stopPropagation();
-  setTreeWidth(Math.round($("tree-pane").getBoundingClientRect().width) + (event.key === "ArrowRight" ? 16 : -16));
+  const box = $("tree-pane").getBoundingClientRect(), by = step ? 16 : -16;
+  stacked ? setTreeHeight(Math.round(box.height) + by) : setTreeWidth(Math.round(box.width) + by);
 });
 setTreeWidth(Number(sessionStorage.getItem("assassin-tree-width")) || 0);
+setTreeHeight(Number(sessionStorage.getItem("assassin-tree-height")) || 0);
 
 // The outline's hide mark folds it to the rail, whose ☰ and title unfold it; the width stays on the folded pane, so it comes back as it was.
 function setTreeFolded(folded) {
@@ -4442,9 +4611,22 @@ $("tree-collapse").addEventListener("click", () => { setTreeFolded(true); $("rai
 for (const id of ["rail-open", "rail-title"]) $(id).addEventListener("click", () => { setTreeFolded(false); $("tree-collapse").focus({ preventScroll: true }); });
 setTreeFolded(sessionStorage.getItem("assassin-tree-folded") === "1");
 
-// The bottom panel's hide mark folds it to its tab strip, every tab still shown; the mark or a tab shows it again.
+// The bottom panel's hide mark folds it to a triple-stripe handle at the window's bottom-left corner; the handle's click brings up the panel's one tab
+// strip (setBottomStrip), which stays while the pointer hovers it, and a click on a tab shows the panel again with that tab.
+function setBottomStrip(open) {
+  document.body.classList.toggle("bottom-strip", open);
+  $("bottom-handle").setAttribute("aria-expanded", String(open));
+}
+$("bottom-handle").addEventListener("click", () => setBottomStrip(!document.body.classList.contains("bottom-strip")));
+$("bottom-panel").addEventListener("mouseleave", () => {
+  const menu = $("status-menu");
+  if (!(menu.matches(":popover-open") && menu.bar === bottomTabs)) setBottomStrip(false);  // a group's drop-down keeps it up while open
+});
+$("status-menu").addEventListener("toggle", (event) => { if (event.newState === "closed" && !$("bottom-panel").matches(":hover")) setBottomStrip(false); });
+document.addEventListener("pointerdown", (event) => { if (!event.target.closest("#bottom-handle, #bottom-panel, #status-menu")) setBottomStrip(false); });
 function setBottomFolded(folded) {
   document.body.classList.toggle("bottom-folded", folded);
+  setBottomStrip(false);
   const mark = $("bottom-hide"), title = folded ? "show the bottom panel" : "hide the bottom panel";
   mark.setAttribute("aria-expanded", String(!folded));
   mark.title = title;
@@ -4479,6 +4661,7 @@ $("bottom-splitter").addEventListener("keydown", (event) => {
   setBottomHeight(Math.round($("bottom-body").getBoundingClientRect().height) + (event.key === "ArrowUp" ? 16 : -16));
 });
 setBottomHeight(Number(sessionStorage.getItem("assassin-bottom-height")) || 0);
+setBottomFolded(true);  // folded by default: the tabs join the strip behind the handle until the user shows the panel
 
 if (!TOKEN) {
   document.body.innerHTML = '<div class="empty"><h2>Missing session token</h2><p>Open the exact URL printed by <code>assassin</code> (it carries <code>?token=…</code>).</p></div>';

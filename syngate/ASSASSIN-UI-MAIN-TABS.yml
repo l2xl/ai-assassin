@@ -6,5 +6,3 @@ review: e11b0f0f79fd06826133502b8108e58d9f47f762194edb08bc2b5eb292dcd6ae
 ---
 Main tab panel
 fills the window right of the outline, the content panel its first tab captioned with the project title, the chat tabs after it, the keys button ? closing its tab strip on the right.
-
-The tab handles of both tab panels are bounded in width, a longer caption cut with an ellipsis.

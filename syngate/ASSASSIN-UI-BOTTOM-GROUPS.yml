@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-BOTTOM, ASSASSIN-UI-TABBAR]
+order: 50
+test: ~
+---
+Bottom tab groups
+gather the test run consoles into one group and the chat run logs by their session's item, an off-context session's log by its agent.

@@ -19,8 +19,8 @@ either shows in both.
 
 ## Chat tabs
 
-A chat tab stands in the strip of the main tab panel after the document's tab, in the order the
-tabs opened. Its caption is the session's address (`commit/7`, `AREA-010/4`), led by the mark of
+A chat tab stands in the strip of the main tab panel after the document's tab, gathered with the
+other tabs of its session's item or agent. Its caption is the session's address (`commit/7`, `AREA-010/4`), led by the mark of
 the session's chat state and closed by `✕`: closing the tab only removes the tab, the session
 staying with the server. The tab's body heads with one line — the address, who began the session
 (`by user`, or the link to the turn's session that began it) and, for a context-bound one, the

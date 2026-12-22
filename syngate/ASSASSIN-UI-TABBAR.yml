@@ -1,0 +1,9 @@
+---
+parents: [ASSASSIN-UI]
+order: 210
+sources: [src/ai_scratcher/assassin_ui.html]
+---
+Tab bar
+is the strip of tab handles heading both tab panels.
+
+[design/ui/tab_bar.md](design/ui/tab_bar.md)

@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-MAIN-TABS, ASSASSIN-UI-TABBAR]
+order: 60
+test: ~
+---
+Chat tab groups
+gather the chat tabs of the main panel by their session's item, an off-context session's by its agent, the content panel's tab standing alone.

@@ -1,0 +1,7 @@
+---
+parents: [ASSASSIN-UI-TABBAR]
+order: 30
+test: ~
+---
+Group front
+is the tab of the group last selected, a tab whose run, turn or chat starts brought to its group's front and selected at that moment.

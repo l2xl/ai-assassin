@@ -999,7 +999,7 @@ def tree_item(server, uid):
 
 
 KEY = "%s.dispatchEvent(new KeyboardEvent('keydown', { key: '%s', bubbles: true }))"
-FOCUS = "(() => { const el = document.activeElement; return (el.dataset.uid ? el.dataset.uid + ' ' : '') + (el.dataset.act || el.id || el.className.split(' ')[0] || el.tagName.toLowerCase()); })()"
+FOCUS = "(() => { const el = document.activeElement; return (el.dataset.uid ? el.dataset.uid + ' ' : '') + (el === document.body ? 'body' : el.dataset.act || el.id || el.className.split(' ')[0] || el.tagName.toLowerCase()); })()"
 
 
 def press(page, key, code=None, vk=0, modifiers=0):
@@ -2732,9 +2732,10 @@ def test_wide_host_content_stays_inside_the_panels_in_both_layouts(server, chrom
     page = item_page(server, chrome, echo=connector)
     page.wait(f"document.querySelector('#doc .block[data-uid=\"{uid}\"]')")
     ran(page)
+    show_bottom(page)
     page.wait(f"document.querySelector('.job-out').textContent.includes({json.dumps(line)})")
     for n in range(1, 7):
-        page.eval(f"openChatTab({json.dumps(f'{uid}/{n}')}, {{ select: false }}); null")
+        page.eval(f"openChatTab({json.dumps(f'{uid}{n}/1')}, {{ select: false }}); null")  # of six items: six handles, never gathered into one group
 
     path = json.dumps(f"ROOT/{uid}")
     page.eval(f"select({json.dumps(uid)}, {path}); startEditing({path})")
@@ -2769,7 +2770,7 @@ def test_wide_host_content_stays_inside_the_panels_in_both_layouts(server, chrom
         })()""")
     assert {width: layout["outside"] for width, layout in measured.items()} == {1280: {}, 390: {}}
     assert (measured[1280]["direction"], measured[1280]["widths"]) == ("row", [368, 5, 907, 1280])
-    assert (measured[390]["direction"], measured[390]["widths"]) == ("column", [390, 0, 390, 390])
+    assert (measured[390]["direction"], measured[390]["widths"]) == ("column", [390, 390, 390, 390])  # stacked, the splitter lies across the window
     assert all(layout["local"] == [True, True, True] for layout in measured.values()), measured
 
 
@@ -2788,7 +2789,7 @@ def test_the_panes_stack_under_60rem_and_everything_stays_shown_without_hover(vi
     page.eval("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)))")  # the resize event of the viewport change lands in a frame: let it, so it is not taken for one of the page's own later
     page.eval("setTreeWidth(600)")  # a remembered width does not apply while stacked
     narrow = page.eval(LAYOUT)
-    assert narrow[:6] == [390, "column", "none", 390, round(0.38 * 800), 390]  # stacked: the outline capped, no splitter, the document at full width
+    assert narrow[:6] == [390, "column", "block", 390, round(0.38 * 800), 390]  # stacked: the outline capped, the splitter under it, the document at full width
     assert narrow[6:8] == pytest.approx([wide[6] / 2, wide[7] / 2]) and narrow[8] > wide[8]  # half the depth shift in both panes, the filter spanning the outline
     pane = "document.getElementById('doc-pane')"
     assert page.eval(f"{pane}.scrollWidth <= {pane}.clientWidth")  # the six source links wrap: the document never scrolls sideways
@@ -2798,10 +2799,36 @@ def test_the_panes_stack_under_60rem_and_everything_stays_shown_without_hover(vi
     assert page.eval(f"new Promise((done) => requestAnimationFrame(() => setTimeout(() => done({POPUP}), 0)))")[:2] == [True, "ROOT"]  # the scroll bringing the block into view is the page's own: the popup stays
     page.eval(f"{pane}.dispatchEvent(new Event('scroll'))")
     assert page.eval(POPUP)[0] is False  # a scroll a frame later is the user's
+    edge = "(() => { const s = document.getElementById('splitter'), r = s.getBoundingClientRect(), mark = document.getElementById('tree-collapse'), m = mark.getBoundingClientRect(), t = document.getElementById('tree-pane').getBoundingClientRect();" \
+           " const at = document.elementFromPoint((m.left + m.right) / 2, (m.top + m.bottom) / 2);" \
+           " return [Math.round(r.width), Math.round(r.height), s.getAttribute('aria-orientation'), getComputedStyle(s).cursor, Math.abs(r.top - t.bottom) < 1," \
+           " Math.abs((m.top + m.bottom) / 2 - (r.top + r.bottom) / 2) < 1, innerWidth - m.right < 40, mark.contains(at), getComputedStyle(mark.querySelector('svg')).transform !== 'none']; })()"
+    assert page.eval(edge) == [390, 5, "horizontal", "row-resize", True, True, True, True, True]  # a horizontal splitter under the outline, the upward hide mark over its right end
+    height = "Math.round(document.getElementById('tree-pane').getBoundingClientRect().height)"
+    default = page.eval(height)
+    x, y = page.eval("(() => { const r = document.getElementById('splitter').getBoundingClientRect(); return [r.left + r.width / 3, r.top + r.height / 2]; })()")
+    page.mouse("mousePressed", x, y)
+    page.mouse("mouseMoved", x, y + 60)
+    page.mouse("mouseReleased", x, y + 60)
+    assert page.eval(height) == default + 60 and page.eval("sessionStorage.getItem('assassin-tree-height')") == str(default + 60)  # dragged down, the outline grows
+    page.eval("document.getElementById('splitter').focus()")
+    page.eval(KEY % ("document.getElementById('splitter')", "ArrowUp"))
+    assert page.eval(height) == default + 44
+    page.eval(KEY % ("document.getElementById('splitter')", "ArrowDown"))
+    assert page.eval(height) == default + 60
+    page.mouse("mousePressed", x, y + 60, clicks=2)
+    page.mouse("mouseReleased", x, y + 60, clicks=2)
+    assert page.eval(height) == default and page.eval("sessionStorage.getItem('assassin-tree-height')") is None  # a double click restores the default
+    page.eval("document.getElementById('tree-collapse').click()")
+    assert page.eval(RAIL)[:3] == [False, False, True] and page.eval(RAIL)[5] == "horizontal-tb"  # folded to the rail across the top
+    page.eval("document.getElementById('rail-open').click()")
+    assert page.eval(RAIL)[:3] == [True, True, False]
+    page.eval("setTreeHeight(200)")  # a remembered height does not apply side by side
     page.eval("setTreeWidth(0)")
     page.tab.set_viewport_size({"width": 1280, "height": 900})
     page.wait("innerWidth === 1280")
-    assert page.eval(LAYOUT)[:4] == wide[:4]
+    assert page.eval(LAYOUT)[:4] == wide[:4] and page.eval(height) > 600
+    page.eval("setTreeHeight(0)")
     touch = ui_browser.new_context(has_touch=True, viewport={"width": 1280, "height": 900})
     request.addfinalizer(touch.close)
     page = Page(touch, page.tab.url)
@@ -2993,16 +3020,23 @@ def ran(page, count=1):
         page.wait("[...document.querySelectorAll('#bottom-tabs [role=tab]')].every((el) => el.title.includes('--build-dir'))")  # named from the run's argv
 
 
+def show_bottom(page):
+    """Show the folded bottom panel by hand: its handle unfolds the strip, a click on the tab shown there the panel."""
+    page.eval("document.getElementById('bottom-handle').click()")
+    page.eval("[...document.querySelectorAll('#bottom-tabs [role=tab]')].find((el) => el.getClientRects().length > 0).click()")
+
+
 @pytest.mark.syngate("ASSASSIN-UI-TEST-RUN-OPEN")
 def test_every_run_opens_a_new_selected_tab_of_the_bottom_panel_captioned_with_its_number_and_action(page):
     assert page.eval(f"[{BOTTOM_SHOWN}, document.querySelectorAll('#bottom-tabs [role=tab]').length]") == [False, 0]  # absent before a run
     page.eval("document.querySelector('#tree [data-uid=\"LEAF-001\"] .status').click()")
     page.eval("document.querySelector('#tests-pop [data-run=\"test\"]').click()")
     page.wait("document.querySelector('#bottom-tabs [role=tab][data-end=ok]')?.title.includes('--build-dir')")
-    assert page.eval(RUN_TABS) == [["1. Test", "true"]] and page.eval(BOTTOM_SHOWN)  # numbered by the run, selected and shown
+    assert page.eval(RUN_TABS) == [["1. Test", "true"]] and not page.eval(BOTTOM_SHOWN)  # numbered by the run, selected, the panel folded by default
+    show_bottom(page)
     ran(page)
     page.wait("document.querySelectorAll('#bottom-tabs [role=tab][data-end=ok]').length === 2")
-    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["2. Test", "true"]]  # a new tab, selected
+    assert page.eval(RUN_TABS) == [["1. Test", "false"], ["2. Test", "true"]] and page.eval(BOTTOM_SHOWN)  # a new tab, selected and shown in the panel shown by hand
     assert page.eval("document.querySelectorAll('#bottom-tabs [role=tab]')[1].title").startswith("test LEAF-001 --build-dir")
     page.eval("document.querySelectorAll('#bottom-tabs [role=tab]')[0].click()")
     assert page.eval(RUN_TABS) == [["1. Test", "true"], ["2. Test", "false"]] and page.eval(RUN_BODY)[0] == 1  # one body shown: the selected tab's
@@ -3027,9 +3061,26 @@ def test_the_console_heads_with_the_run_state_and_argv_over_its_streamed_output_
         app.jobs.cancel()
 
 
+@pytest.mark.syngate("ASSASSIN-UI-BOTTOM-THEME")
+def test_the_bottom_panel_draws_from_the_page_scheme_tokens_light_under_a_light_preference(page):
+    ran(page)
+    shown = ("(() => { const cs = (sel, p) => getComputedStyle(document.querySelector(sel))[p]; return [cs('#bottom-panel', 'backgroundColor'),"
+             " cs('#bottom-panel', 'color'), cs('#bottom-panel .tabstrip', 'backgroundColor'), cs('#bottom-panel .tabstrip', 'borderBottomColor'),"
+             " cs('.run-panel:not([hidden]) .bar', 'borderBottomColor'), cs('.run-panel:not([hidden]) .bar button', 'borderTopColor')]; })()")
+    want = lambda: [css_color(page, "--panel"), css_color(page, "--text"), css_color(page, "--panel"), css_color(page, "--line"),
+                    css_color(page, "--line"), css_color(page, "--line")]
+    light = want()
+    assert page.eval(shown) == light  # a light preference: the light tokens, no dark console
+    page.tab.emulate_media(color_scheme="dark")
+    page.wait("matchMedia('(prefers-color-scheme: dark)').matches")
+    dark = want()
+    assert dark != light and page.eval(shown) == dark  # the dark scheme redefines the same tokens
+
+
 @pytest.mark.syngate("ASSASSIN-UI-TEST-RUN-CLOSE")
 def test_the_close_mark_removes_an_ended_run_console_a_new_run_closing_none_and_the_panel_going_with_its_last_tab(page):
     ran(page, 2)
+    show_bottom(page)
     assert page.eval(RUN_TABS) == [["1. Test", "false"], ["2. Test", "true"]]  # the new run closed nothing
     inside = "(() => { const close = document.querySelector('#bottom-tabs .tab-close').getBoundingClientRect(), tab = document.querySelector('#bottom-tabs .tab').getBoundingClientRect();" \
              " return close.left >= tab.left && close.right <= tab.right && close.top >= tab.top && close.bottom <= tab.bottom; })()"
@@ -3095,22 +3146,22 @@ def test_a_turn_of_a_session_opens_its_log_tab_selected_and_shown_one_tab_per_se
     assert page.eval(f"[{BOTTOM_SHOWN}, document.querySelectorAll('#bottom-tabs [role=tab]').length]") == [False, 0]  # no tab before a turn
     call(base, app, "/api/turn", {"uid": "LEAF-001", "text": "hi", "connector": "echo", "model": "model-a", "effort": "low"})
     page.wait("document.querySelector('#bottom-tabs [data-wire=\"LEAF-001/1\"] .spinner')", timeout=15)  # a turn started elsewhere, found running
-    assert page.eval(RUN_TABS) == [["LEAF-001/1 log", "true"]] and page.eval(BOTTOM_SHOWN)
+    assert page.eval(RUN_TABS) == [["LEAF-001/1 log", "true"]] and not page.eval(BOTTOM_SHOWN)  # selected, the panel folded by default
     page.wait(f"{WIRE_COUNT} >= 2")  # the turn's entries so far, live
     held.go.set()
     page.wait("!document.querySelector('#bottom-tabs [data-wire] .spinner')", timeout=15)
-    page.eval("setBottomFolded(true)")
     page.eval("openChat(state.docRows.find((r) => r.uid === 'LEAF-001'), true)")  # the live session, shown
     page.eval("sendChat(state.docRows.find((r) => r.uid === 'LEAF-001'), null, false, 'again')")  # a turn started from this page
     page.wait("document.querySelectorAll('#bottom-body .wire-turn').length === 2", timeout=15)
     assert page.eval(RUN_TABS) == [["LEAF-001/1 log", "true"]]  # the same tab, not another
-    assert page.eval("!document.body.classList.contains('bottom-folded')")  # selected and shown again
+    assert page.eval("document.body.classList.contains('bottom-folded')") and not page.eval(BOTTOM_SHOWN)  # selected, the folded panel staying folded
     page.wait("!liveOf('LEAF-001').turn && liveOf('LEAF-001').log.filter((m) => m.role === 'ai').length === 2", timeout=15)  # a new chat is refused while the turn runs
     page.eval("(() => { document.querySelector('.chat-setup').click(); document.querySelector('#status-menu [data-chat-reset=\"begin\"]').click(); })()")
     page.wait("state.live.get('LEAF-001') === 'LEAF-001/2'")
+    show_bottom(page)
     page.eval("sendChat(state.docRows.find((r) => r.uid === 'LEAF-001'), null, false, 'anew')")  # a turn of another session of the item
     page.wait("document.querySelector('#bottom-tabs [data-wire=\"LEAF-001/2\"]')", timeout=15)
-    assert page.eval(RUN_TABS) == [["LEAF-001/1 log", "false"], ["LEAF-001/2 log", "true"]]  # a tab of its own
+    assert page.eval(RUN_TABS) == [["LEAF-001/1 log", "false"], ["LEAF-001/2 log", "true"]] and page.eval(BOTTOM_SHOWN)  # a tab of its own, shown in the panel shown by hand
 
 
 @pytest.mark.syngate("ASSASSIN-UI-CHAT-RUN-ENTRIES")
@@ -3185,6 +3236,7 @@ BOTTOM_GRIP = "(() => { const r = document.getElementById('bottom-splitter').get
 @pytest.mark.syngate("ASSASSIN-UI-BOTTOM-SPLITTER")
 def test_the_bottom_splitter_resizes_the_bottom_panel_within_its_height_limits_and_double_click_resets_it(page):
     ran(page)
+    show_bottom(page)
     default, high = page.eval(BOTTOM_HEIGHT), page.eval("innerHeight")
     assert default == round(0.3 * high)
 
@@ -3216,22 +3268,47 @@ BOTTOM_LOOK = "(() => { const shown = (el) => el.getClientRects().length > 0, hi
 
 
 @pytest.mark.syngate("ASSASSIN-UI-BOTTOM-HIDE")
-def test_the_bottom_hide_mark_folds_the_panel_to_its_strip_every_tab_still_shown_and_a_tab_shows_it_again(page):
+def test_the_bottom_hide_mark_folds_the_panel_to_a_corner_handle_whose_click_unfolds_the_one_tab_strip_while_hovered_and_a_tab_shows_the_panel(page):
     ran(page, 2)
+    folded = "[document.body.classList.contains('bottom-folded'), document.getElementById('bottom-handle').getClientRects().length > 0]"
+    assert page.eval(BOTTOM_LOOK)[:4] == [False, False, 0, "false"] and page.eval(folded) == [True, True]  # folded by default: both runs behind the handle
+    show_bottom(page)
     mark = "(() => { const el = document.getElementById('bottom-hide'), r = el.getBoundingClientRect(), s = document.getElementById('bottom-splitter').getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);" \
            " return [el.tagName, getComputedStyle(el).borderRadius, Boolean(el.querySelector('svg')), Math.abs((r.top + r.bottom) / 2 - (s.top + s.bottom) / 2) < 1, innerWidth - r.right < 48, el.contains(at)]; })()"
     assert page.eval(mark) == ["BUTTON", "50%", True, True, True, True]  # a round mark centred over the splitter near its right end, on top of it
-    assert page.eval(BOTTOM_LOOK) == [True, True, 2, "true", True]
+    assert page.eval(BOTTOM_LOOK) == [True, True, 1, "true", True]  # shown by hand, both runs gathered under one tab
+    page.eval("document.querySelectorAll('#bottom-tabs [role=tab]')[0].click()")  # the first run the front of the group
+    handle = "(() => { const el = document.getElementById('bottom-handle'), r = el.getBoundingClientRect();" \
+             " return [el.getClientRects().length > 0, el.tagName, el.querySelectorAll('svg rect').length, r.left < 1, Math.round(r.bottom) === innerHeight, el.getAttribute('aria-expanded'), el.querySelectorAll('[role=tab]').length]; })()"
+    strip = "(() => { const panel = document.getElementById('bottom-panel').getBoundingClientRect(), grip = document.getElementById('bottom-handle').getBoundingClientRect();" \
+            " return [[...document.querySelectorAll('#bottom-tabs [role=tab]')].filter((el) => el.getClientRects().length > 0).length, Math.round(panel.bottom) === innerHeight, panel.left >= grip.right - 1," \
+            " document.getElementById('bottom-body').getClientRects().length > 0, document.querySelectorAll('[aria-label=\"run consoles\"]').length]; })()"
     page.eval("document.getElementById('bottom-hide').click()")
-    assert page.eval(BOTTOM_LOOK) == [False, False, 2, "false", True]  # folded to its strip at the window's foot, both tabs shown
-    edge = "(() => { const r = document.getElementById('bottom-hide').getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - document.getElementById('bottom-panel').getBoundingClientRect().top) < 1; })()"
-    assert page.eval(edge)  # the mark stays, on the strip's top edge
-    page.eval("document.querySelectorAll('#bottom-tabs [role=tab]')[0].click()")
-    assert page.eval(BOTTOM_LOOK) == [True, True, 2, "true", True]
-    assert page.eval("[...document.querySelectorAll('#bottom-tabs [role=tab]')].map((el) => el.getAttribute('aria-selected'))") == ["true", "false"]  # shown with the tab clicked
+    assert page.eval(BOTTOM_LOOK)[:3] == [False, False, 0] and not page.eval(BOTTOM_SHOWN)  # folded: no body, no splitter, no strip
+    assert page.eval(handle) == [True, "BUTTON", 3, True, True, "false", 0]  # a triple-stripe handle at the window's bottom-left corner, holding no tab
+    assert not page.eval("document.getElementById('bottom-hide').getClientRects().length")  # the handle takes the mark's place
+    page.eval("document.getElementById('bottom-handle').click()")
+    assert page.eval(strip) == [1, True, True, False, 1]  # the one tab bar unfolded beside the handle at the window's foot, the body still folded
+    assert page.eval("document.getElementById('bottom-handle').getAttribute('aria-expanded')") == "true"
+    x, y = page.eval("(() => { const r = document.querySelector('#bottom-tabs [role=tab]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    page.mouse("mouseMoved", x, y)
+    assert page.eval(strip)[0] == 1  # stays while the pointer hovers it
+    page.mouse("mouseMoved", x, 5)
+    assert page.eval(strip)[0] == 0 and page.eval(handle)[0]  # folds away with the pointer leaving, the handle left
+    page.eval("document.getElementById('bottom-handle').click()")
+    page.eval("[...document.querySelectorAll('#bottom-tabs [role=tab]')].find((el) => el.getClientRects().length > 0).click()")
+    assert page.eval(BOTTOM_LOOK) == [True, True, 1, "true", True]  # a click on a tab shows the panel
+    assert not page.eval(handle)[0]
+    assert page.eval("[...document.querySelectorAll('#bottom-tabs [role=tab]')].map((el) => el.getAttribute('aria-selected'))") == ["true", "false"]  # with that tab
     page.eval("document.getElementById('bottom-hide').click()")
-    page.eval("document.getElementById('bottom-hide').click()")
-    assert page.eval(BOTTOM_LOOK)[:4] == [True, True, 2, "true"]  # the mark shows it again too
+    page.eval("run('test', ['LEAF-001'])")  # a run starting while folded
+    page.wait("document.querySelectorAll('#bottom-tabs [role=tab][data-end]').length === 3")
+    assert page.eval("[...document.querySelectorAll('#bottom-tabs [role=tab]')].map((el) => el.getAttribute('aria-selected'))") == ["false", "false", "true"]  # its tab joined the strip, selected
+    assert page.eval("document.body.classList.contains('bottom-folded')") and not page.eval(BOTTOM_SHOWN) and page.eval(handle)[0]  # the panel staying folded
+    page.eval("document.getElementById('bottom-handle').click()")
+    assert page.eval(strip) == [1, True, True, False, 1]  # the strip, the new tab at the front of its group
+    page.eval("[...document.querySelectorAll('#bottom-tabs [role=tab]')].find((el) => el.getClientRects().length > 0).click()")
+    assert page.eval(BOTTOM_LOOK) == [True, True, 1, "true", True]  # shown by hand
 
 
 @pytest.mark.syngate("ASSASSIN-UI-TREE-HEAD")
@@ -3280,16 +3357,9 @@ def test_the_hide_mark_folds_the_outline_to_a_rail_whose_title_or_menu_button_un
 
 
 @pytest.mark.syngate("ASSASSIN-UI-MAIN-TABS")
-def test_the_main_tab_panel_right_of_the_outline_holds_the_document_as_its_first_tab_and_the_keys_button_at_its_strip_end(page, syngate_tree):
+def test_the_main_tab_panel_right_of_the_outline_holds_the_document_as_its_first_tab_and_the_keys_button_at_its_strip_end(page):
     tabs = "[...document.querySelectorAll('#main-panel [role=tab]')].map((el) => [el.textContent, el.getAttribute('aria-selected'), el.getAttribute('aria-controls')])"
     assert page.eval(tabs)[0] == ["Root branch", "true", "doc-pane"]  # captioned with the project title
-    syngate_dir, make_item = syngate_tree
-    long = "A project title far too long to stand whole on the handle of one tab of the strip"
-    make_item(syngate_dir, "ROOT", f"{long}\n", parents=())
-    page.wait(f"document.getElementById('tab-doc').textContent === '{long}'")
-    bound = "(() => { const tab = document.getElementById('tab-doc'), label = tab.querySelector('.tab-label');" \
-            " return [tab.getBoundingClientRect().width <= 14 * 16 + 1, label.scrollWidth > label.clientWidth, getComputedStyle(label).textOverflow, tab.title]; })()"
-    assert page.eval(bound) == [True, True, "ellipsis", long]  # a bounded handle, the caption cut with an ellipsis and whole in its tooltip
     assert page.eval("[document.getElementById('doc-pane').getAttribute('role'), Boolean(document.getElementById('doc').closest('#main-panel'))]") == ["tabpanel", True]
     place = "(() => { const panel = document.getElementById('main-panel').getBoundingClientRect(), strip = document.querySelector('#main-panel .tabstrip'), help = document.getElementById('help');" \
             " return [Math.abs(panel.left - document.getElementById('splitter').getBoundingClientRect().right) < 1, Math.abs(panel.right - innerWidth) < 1, panel.top < 1," \

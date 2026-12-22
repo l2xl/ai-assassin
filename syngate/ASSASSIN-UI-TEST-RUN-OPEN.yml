@@ -5,4 +5,4 @@ test: ae1c52ce70062bb414023163b2edd69b6b81dc219b8c6050bd7d00327b67baa3
 review: 557e55ad839cc43c4025eeb2057153d91229f82cca5b8f09d0513622d118c188
 ---
 Test run console opening
-follows every run the page starts or finds running: a new tab, selected and shown, captioned with the run's number and action (`2. Test`).
+follows every run the page starts or finds running: a new tab, selected and shown unless the bottom panel is folded, captioned with the run's number and action (`2. Test`).

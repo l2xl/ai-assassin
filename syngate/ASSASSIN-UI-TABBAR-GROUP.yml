@@ -1,0 +1,9 @@
+---
+parents: [ASSASSIN-UI-TABBAR]
+order: 20
+test: ~
+---
+Tab group
+collapses the tabs a panel gathers under one key into one handle showing its front tab, whose ▾ drop-down lists every tab of the group to select or close; a group of one tab is a plain tab.
+
+The ▾ stands inside the handle's frame at its left end, the tab's mark and caption following it with no gap between, and the selected handle's frame encloses the whole handle — ▾, caption and close mark.

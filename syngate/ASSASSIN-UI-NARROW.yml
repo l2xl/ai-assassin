@@ -5,4 +5,4 @@ test: edd44e1072c861a3e52e5708bf2ebbbfaf6f59d2ee0a542b68143d68b8ee29d6
 review: 1227adb167754b1559d47e8d02ebfc9751ae79ab4bc947c1a1f00352a1ba7889
 ---
 Narrow layout
-stacks the outline above the document on a narrow viewport.
+stacks the outline above the document on a narrow viewport, the outline splitter turned horizontal between them to resize the outline's height, its hide mark turned upward over the splitter's right end.

@@ -8,7 +8,8 @@
 add / edit / move / rename / delete are the tree mutations, each one line over the core
 call in syngatelib; AI Assassin and the Synthetic harness reach those same functions.
 `query` and `context` read an item back the way the AI does: its fields and
-children, and the seed context an AI call anchored at it is formed from.
+children, and the seed context an AI call anchored at it is formed from;
+`content` reads the item with its descendants as the content panel lays them out.
 `review` and `clear` are user-only: the reviewed stamp is the record of the
 user's approval. `test` runs the routines bound to items without stamping.
 `validate` is the CI gate entry point; `report` computes the recursive status
@@ -117,6 +118,9 @@ def cmd_query(args):
 def cmd_context(args):
     return _mutate(lambda items: synthetic.seed_context(items, args.uid, label=args.label).rstrip("\n"))
 
+
+def cmd_content(args):
+    return _mutate(lambda items: synthetic.content(items, args.uid, args.depth).rstrip("\n"))
 
 def _require(scopes, uid, feature):
     """False, with the switch to set printed, when the feature is off for the item; an unknown UID passes for the command to judge."""
@@ -575,11 +579,14 @@ def main():
     p.set_defaults(func=cmd_delete)
 
     for name, help, func in (("query", "print an item as JSON: UID, description, parents, sources, children, and any test bindings or setup", cmd_query),
-                             ("context", "print the seed AI-context of an item as an AI call anchored at it is formed", cmd_context)):
+                             ("context", "print the seed AI-context of an item as an AI call anchored at it is formed", cmd_context),
+                             ("content", "print an item and its descendants as the content panel lays them out", cmd_content)):
         p = sub.add_parser(name, help=help)
         p.add_argument("uid")
         if name == "context":
             p.add_argument("--label", help="the mark of the item's statement in the context, instead of 'active item'")
+        if name == "content":
+            p.add_argument("--depth", type=int, help="how many levels below the item to print: 0 for the item alone; all of them by default")
         p.set_defaults(func=func)
 
     p = sub.add_parser("review", help="user-only: stamp items reviewed, running and freezing the bound tests of those that carry any (stamps even on a failing test -- TDD red state)")

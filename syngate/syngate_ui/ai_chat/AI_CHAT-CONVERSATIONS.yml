@@ -5,6 +5,6 @@ test: {api: 31a731f0c6cf3d10ada3aa0a68cb1ff1334c9f6343456a4150e7c4f1c2a9ae8c, li
 review: 02e7dc3512eb7a4b67d8b0406521d13b8bc06c7376c0212e01373f5e4c64bc48
 ---
 Conversation list
-of an item holds every session of the item but the live one — the user's earlier conversations and the sessions delegations began, each with who began it — never erased, each resumable as the live session.
+of an item holds every session of the item but the live one — the user's earlier conversations and the sessions delegations began, each with who began it — never erased, each resumable as the live session; its `▾` pill stands in the chat strip of an active block, never on a block at rest.
 
 [design/chat/history.md](design/chat/history.md)

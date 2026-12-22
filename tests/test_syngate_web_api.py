@@ -5,7 +5,8 @@
 """Syngate web API: the tree snapshot with git as flags alone, an item's linked or listed file read and saved under it, the `tree` and
 `document` events of a subscription, and the `edit`, `create`, `move`, `delete`, `rename` and `run` commands on the syngate socket
 [SYNGATE-WEB-API-TREE] [SYNGATE-WEB-API-FILE] [SYNGATE-WEB-API-SUBSCRIBE] [SYNGATE-WEB-API-EDIT] [SYNGATE-WEB-API-CREATE]
-[SYNGATE-WEB-API-MOVE] [SYNGATE-WEB-API-DELETE] [SYNGATE-WEB-API-RENAME] [SYNGATE-WEB-API-SAVE] [SYNGATE-WEB-API-RUN]."""
+[SYNGATE-WEB-API-MOVE] [SYNGATE-WEB-API-DELETE] [SYNGATE-WEB-API-RENAME] [SYNGATE-WEB-API-SAVE] [SYNGATE-WEB-API-RUN]
+[SYNGATE-WEB-API-CONTENT]."""
 
 import hashlib
 import json
@@ -20,6 +21,7 @@ import pytest
 
 import syngate_web_api
 import syngatelib
+import synthetic
 from test_assassin_ui import app, call, server  # noqa: F401 -- the server fixtures of the page tests
 from wsclient import Socket
 
@@ -125,6 +127,28 @@ def test_a_file_is_served_under_an_item_that_links_it_in_its_statement_or_lists_
     assert refused(base, app, "/api/syngate/file?uid=ROOT&path=docs/GONE.md") == 404  # linked, missing
     assert refused(base, app, "/api/syngate/file?uid=NOPE&path=docs/GUIDE.md") == 404
     assert refused(base, app, "/api/syngate/file?path=docs/GUIDE.md") == 400
+
+
+@pytest.mark.syngate("SYNGATE-WEB-API-CONTENT")
+def test_the_content_of_an_item_is_the_query_view_of_it_and_its_descendants_with_their_level_down_to_the_depth_given(server, syngate_tree):
+    base, app = server
+    syngate_dir, make_item = syngate_tree
+    make_item(syngate_dir, "BRANCH", "Branch\n", parents=("ROOT",))
+    make_item(syngate_dir, "LEAF-002", "It shall lead.\n", parents=("BRANCH",), order=10)
+    make_item(syngate_dir, "LEAF-003", "It shall end.\n", parents=("LEAF-002",), tests=None)
+    make_item(syngate_dir, "LEAF-004", "It shall follow.\n", parents=("BRANCH",), order=20, tests=None)
+    items = syngatelib.load_tree(syngate_dir)[0]
+    view = lambda uid, level: {**synthetic.item_view(items, uid), "level": level}
+    _, whole = call(base, app, "/api/syngate/content?uid=BRANCH")
+    assert whole == {"uid": "BRANCH", "depth": None, "version": app.hub.version("syngate"),
+                     "items": [view("BRANCH", 0), view("LEAF-002", 1), view("LEAF-003", 2), view("LEAF-004", 1)]}
+    _, shallow = call(base, app, "/api/syngate/content?uid=BRANCH&depth=1")
+    assert shallow["depth"] == 1 and shallow["items"] == [view("BRANCH", 0), view("LEAF-002", 1), view("LEAF-004", 1)]
+    assert [entry["uid"] for entry in call(base, app, "/api/syngate/content?uid=BRANCH&depth=0")[1]["items"]] == ["BRANCH"]
+    assert refused(base, app, "/api/syngate/content?uid=NOPE") == 404
+    assert refused(base, app, "/api/syngate/content?uid=BRANCH&depth=-1") == 400
+    assert refused(base, app, "/api/syngate/content?uid=BRANCH&depth=two") == 400
+    assert refused(base, app, "/api/syngate/content?depth=1") == 400
 
 
 @pytest.mark.syngate("SYNGATE-WEB-API-SUBSCRIBE")

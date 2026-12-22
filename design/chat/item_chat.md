@@ -7,9 +7,9 @@ browser tab, each told of every change by the server's `chat` events. Any number
 of different items or of one, the user's live session beside the sessions delegations began — each
 exchange running in parallel with the others, one turn per session at a time. The other sessions
 of the item are filed behind the live one with their logs, connector sessions and setups, and the
-`▾` mark of a hidden chat lists them — even a single one — to pick from. A new session begins —
-the live one filed, never erased — by the editor's send (`send` with `fresh`), by the reply
-line entered on a hidden chat or by the page's new-chat action (`update_chat` with `begin`); a
+`▾` of the item's active block lists them — even a single one — to pick from. A new session begins —
+the live one filed, never erased — by the editor's send (`send` with `fresh`), by the block
+activated on a hidden chat or by the page's new-chat action (`update_chat` with `begin`); a
 filed one becomes the live one with its connector session and setup (`update_chat` with `resume`),
 the live one filed in its place; `erase` deletes the live session only, after the page's
 confirmation; a reset of the connector session without erasing is the page's other reset

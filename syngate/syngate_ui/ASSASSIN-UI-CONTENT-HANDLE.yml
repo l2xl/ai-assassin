@@ -1,0 +1,8 @@
+---
+parents: [ASSASSIN-UI-CONTENT]
+order: 15
+sources: [src/ai_scratcher/assassin_ui.html]
+test: ~
+---
+Block handle
+is the vertical line at the block's left edge together with the strip between it and the text, the only frame a block has, no rectangle surrounding it; a click on it activates the block, expanding it with the reply line and the chat controls, and a click on the handle of an active block puts it back at rest unless a turn runs.

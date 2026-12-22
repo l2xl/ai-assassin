@@ -260,7 +260,7 @@ def activity_of(log):
                     if not isinstance(call, dict):
                         continue
                     tool, uid = call.get("tool"), call.get("uid")
-                    if tool in ("query", "context") and isinstance(uid, str) and uid != "@":
+                    if tool in ("query", "context", "content") and isinstance(uid, str) and uid != "@":
                         read.append(uid)
                     elif tool in TREE_EDITS and isinstance(uid, str) and uid != "@":
                         edited.append(uid)

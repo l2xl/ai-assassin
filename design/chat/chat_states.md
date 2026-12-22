@@ -2,7 +2,7 @@
 
 The server tells every state but *unread* — `state` stands beside every chat of the `synthetic` chats snapshot and of its `chat` events, and `asked` while it is
 blocked; a chat is blocked only where a held turn sets its `asked`. A chat is in exactly one state, the first of this list that holds; the mark is the same wherever
-the chat is named — the outline row, a hidden chat's `▾`, the indicator of a subagent in the chat
+the chat is named — the outline row, the `▾` of an active block, the indicator of a subagent in the chat
 it was started from.
 
 | state | mark | the chat |
@@ -20,9 +20,10 @@ it was started from.
 - The state is the server's, sent with the chat, so every page shows the same; only *unread* is
   the tab's own.
 - Whether a chat is shown or hidden is not a state: a hidden chat carries the mark of its state
-  on its `▾`.
-- An item's mark — on its outline row and on its `▾` — is that of its live session, unless another
-  session of the item, one a delegation began, is blocked, working or awaiting its agents: then the
-  first of those states stands, so a delegated run shows on its item. A chat tab's handle and the
+  on its outline row.
+- An item's mark on its outline row is that of its live session, unless another session of the
+  item, one a delegation began, is blocked, working or awaiting its agents: then the first of those
+  states stands, so a delegated run shows on its item. The `▾` of an active block carries the first
+  such state among the sessions it lists — the live one's own over a fresh view. A chat tab's handle and the
   link of a running subagent carry the mark of their one session.
 - The mark's title names the state and, for blocked, what is asked (`blocked — recommends Raw command`).

@@ -9,7 +9,7 @@ queued meanwhile are withdrawn back into the reply line (a queued message's `➤
 The turn itself runs on the server as
 `<session>:<n>` of its session, so a reload of the page, or
 any other page showing the item, re-attaches to it and shows its progress and reply when they come.
-The outline mirrors the state: the row of an item that has a chat carries a chat state mark; a hidden chat's `▾` carries the same mark.
+The outline mirrors the state: the row of an item that has a chat carries a chat state mark, hidden or shown alike.
 
 **Stop is an emergency halt.** The chat's hide mark is a `■ stop` button while the turn runs
 (`stop` on the `synthetic` socket); the user means "nothing more happens, from now", so the server

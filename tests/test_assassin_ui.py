@@ -669,7 +669,7 @@ def test_the_page_renders_every_tree_item_from_the_served_model(page):
 
 
 @pytest.mark.syngate("ASSASSIN-UI-TREE-ROW-TITLE")
-def test_a_row_title_is_cut_with_an_ellipsis_exactly_where_the_row_runs_out_of_room(page, syngate_tree):
+def test_a_row_title_is_the_first_line_in_the_text_colour_cut_with_an_ellipsis_where_the_row_runs_out_of_room(page, syngate_tree):
     syngate_dir, make_item = syngate_tree
     first = "A title that runs past the edge of a narrow outline"
     make_item(syngate_dir, "LEAF-002", f"{first}\n\nIt shall fit where there is room.\n", parents=("ROOT",), tests=None)
@@ -682,6 +682,7 @@ def test_a_row_title_is_cut_with_an_ellipsis_exactly_where_the_row_runs_out_of_r
     assert page.eval(look) == [first, first, "ellipsis", True]  # no room: cut, the whole line in the tooltip
     page.eval("setTreeWidth(600)")
     assert page.eval(look)[3] is False
+    assert page.eval("getComputedStyle(document.querySelector('#tree [data-uid=\"LEAF-002\"] .title')).color === getComputedStyle(document.body).color") is True  # the full-size text colour
 
 
 @pytest.fixture
@@ -697,7 +698,7 @@ def violated_page(page, syngate_tree):
 
 
 LABEL = "(() => { const el = document.querySelector('%s'), mark = el.querySelector('.status');" \
-        " return [mark.className, mark.nextElementSibling.textContent, [...mark.children].map((c) => c.className + ':' + c.textContent)]; })()"
+        " return [mark.className, mark.previousElementSibling.textContent, [...mark.children].map((c) => c.className + ':' + c.textContent), mark.parentElement.lastElementChild === mark]; })()"
 
 
 @pytest.mark.syngate("ASSASSIN-UI-LABEL")
@@ -715,52 +716,89 @@ def test_row_and_panel_label_an_item_by_one_status_icon_and_id(violated_page, se
             coverage.write(json.dumps({"tags": [uid], "passed": True, "name": "", "log": ""}) + "\n")
     page.wait("document.querySelector('#tree [data-uid=\"LEAF-003\"] .status.green')")
     for place in ("#tree [data-uid=\"%s\"]", "#doc .block[data-uid=\"%s\"] legend"):
-        assert page.eval(LABEL % (place % "LEAF-002")) == ["status gray review_violated", "LEAF-002", ["eyes:👀", "seal:❗"]]  # test unknown, review violated
-        assert page.eval(LABEL % (place % "LEAF-001")) == ["status green not_reviewed", "LEAF-001", []]  # passed but not reviewed: empty square
-        assert page.eval(LABEL % (place % "LEAF-003")) == ["status green reviewed", "LEAF-003", ["eyes:👀"]]  # passed and reviewed
+        assert page.eval(LABEL % (place % "LEAF-002")) == ["status gray review_violated", "LEAF-002", ["eyes:👀", "seal:❗"], True]  # test unknown, review violated; the UID first, the icon closing the label
+        assert page.eval(LABEL % (place % "LEAF-001")) == ["status green not_reviewed", "LEAF-001", [], True]  # passed but not reviewed: empty square
+        assert page.eval(LABEL % (place % "LEAF-003")) == ["status green reviewed", "LEAF-003", ["eyes:👀"], True]  # passed and reviewed
     assert page.eval("document.querySelector('#tree [data-uid=\"LEAF-001\"] .status').title") == "test passed · not reviewed"
     circle = "(() => { const s = getComputedStyle(document.querySelector('%s .status')); return [s.borderRadius, s.width === s.height, Math.abs(parseFloat(s.width) - (1.15 * parseFloat(s.fontSize) + 2)) < 0.1]; })()"
     for place in ("#tree [data-uid=\"LEAF-001\"]", "#doc .block[data-uid=\"LEAF-001\"] legend"):
         assert page.eval(circle % place) == ["50%", True, True]  # a circle 1.15 times the glyph size plus 2px, in either pane
 
 
-ROW_PARTS = "[...document.querySelector('#tree [data-uid=\"LEAF-002\"]').querySelectorAll('.twist, .status, .node-uid, .chat-state, .dupmark, .title, .tools button:not([hidden])')]" \
+ROW_PARTS = "[...document.querySelector('#tree [data-uid=\"LEAF-002\"]').querySelectorAll('.twist, .status, .node-uid, .chat-state, .dupmark, .title')]" \
             ".map((el) => el.dataset.act || el.className.split(' ')[0])"
 MENU_ENTRIES = "[document.getElementById('status-menu').matches(':popover-open'), [...document.querySelectorAll('#status-menu [data-row-act]')].map((el) => el.dataset.rowAct)]"
 MENU_OPEN = "document.getElementById('status-menu').matches(':popover-open')"
 
 
+CONTEXT_MENU = "document.querySelector('#tree [%s]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))"
+
+
 def open_row_menu(page, uid):
-    page.eval(f"document.querySelector('#tree [data-uid=\"{uid}\"] [data-act=\"menu\"]').click()")
+    """Right-click the row of `uid` and return whether the page took the click from the browser's own menu."""
+    return page.eval(CONTEXT_MENU % f'data-uid="{uid}"') is False
 
 
-@pytest.mark.syngate("ASSASSIN-UI-TREE-ROW-COMPOSITION")
-def test_a_tree_row_shows_collapse_mark_label_chat_state_title_and_menu_button_only(violated_page):
-    page = violated_page
-    assert page.eval(ROW_PARTS) == ["twist", "status", "node-uid", "chat-state", "title", "menu"]
+@pytest.mark.syngate("ASSASSIN-UI-TREE-ROW")
+def test_a_tree_row_joins_title_chat_state_and_the_label_closing_the_line_whose_uid_yields_room_first_and_drags_the_row(violated_page, syngate_tree):
+    page, (syngate_dir, make_item) = violated_page, syngate_tree
+    assert page.eval(ROW_PARTS) == ["twist", "title", "chat-state", "node-uid", "status"]
+    assert page.eval("document.querySelectorAll('#tree .row .tools, #tree .row [data-act=\"menu\"]').length") == 0  # no menu button on the row
     assert page.eval("Boolean(document.querySelector('#tree .row-problems'))") is False
+    closing = "(() => { const row = document.querySelector('#tree [data-uid=\"LEAF-001\"]'), at = (el) => el.getBoundingClientRect(), icon = row.querySelector('.status'), uid = row.querySelector('.node-uid'), title = row.querySelector('.title');" \
+              " return [row.lastElementChild === icon.parentElement, at(title).right <= at(uid).left, at(uid).right <= at(icon).left, at(row).right - at(icon).right >= 0 && at(row).right - at(icon).right < 8]; })()"
+    assert page.eval(closing) == [True, True, True, True]  # left to right, the label at the right end, its icon the last thing on the line
+    handle = "(() => { const row = document.querySelector('#tree [data-uid=\"%s\"]'), handle = row.lastElementChild;" \
+             " return [handle.contains(row.querySelector('.node-uid')) && handle.contains(row.querySelector('.status')), handle.draggable]; })()"
+    assert page.eval(handle % "LEAF-002") == [True, True]  # the label is the drag handle
+    assert page.eval(handle % "ROOT") == [True, False]  # but a root's
+    first = "A title that runs past the edge of a narrow outline"
+    make_item(syngate_dir, "LEAF-003", f"{first}\n\nIt shall fit where there is room.\n", parents=("ROOT",), tests=None)
+    page.wait("document.querySelector('#tree [data-uid=\"LEAF-003\"] .title')")
+    cut = "(() => { const row = document.querySelector('#tree [data-uid=\"LEAF-003\"]'), uid = row.querySelector('.node-uid'), el = row.querySelector('.title');" \
+          " return [uid.scrollWidth > uid.clientWidth, el.scrollWidth - el.clientWidth <= 1]; })()"
+    spare = "(() => { const el = document.querySelector('#tree [data-uid=\"LEAF-003\"] .title'), probe = el.cloneNode(true);" \
+            " probe.style.cssText = 'position:absolute;visibility:hidden;flex:none;overflow:visible;text-overflow:clip;white-space:nowrap';" \
+            " el.parentElement.append(probe); const need = probe.getBoundingClientRect().width; probe.remove(); return el.clientWidth - need; })()"
+    page.eval("setTreeWidth(600)")
+    assert page.eval(cut) == [False, True]  # room enough: both whole
+    page.eval(f"setTreeWidth(600 - Math.floor({spare}) - 20)")
+    assert page.eval(cut) == [True, True]  # a little short of room: the UID is cut first, the title still whole
+    page.eval("setTreeWidth(300)")
+    assert page.eval(cut) == [True, False]  # then the title too
+    page.eval("setTreeWidth(600)")
+    style = "(() => { const row = document.querySelector('#tree [data-uid=\"LEAF-003\"]'), css = (sel) => getComputedStyle(row.querySelector(sel));" \
+            " return [css('.node-uid').color !== css('.title').color, parseFloat(css('.node-uid').fontSize) < parseFloat(css('.title').fontSize)]; })()"
+    assert page.eval(style) == [True, True]  # the UID smaller and dimmer than the title
 
 
 @pytest.mark.syngate("ASSASSIN-UI-TREE-ROW-MENU")
-def test_the_row_menu_button_opens_a_drop_down_of_the_item_actions_fit_for_the_row(violated_page):
+def test_a_right_click_on_a_row_opens_a_drop_down_of_the_item_actions_fit_for_the_row_which_holds_no_menu_button(violated_page):
     page = violated_page
-    edge = "(() => { const row = document.querySelector('#tree [data-uid=\"LEAF-002\"]'), menu = row.querySelector('[data-act=\"menu\"]');" \
-           " return [row.lastElementChild.contains(menu), row.getBoundingClientRect().right - menu.getBoundingClientRect().right]; })()"
-    last, gap = page.eval(edge)
-    assert last and 0 <= gap < 8  # the last thing on the row, flush with its right end
-    open_row_menu(page, "LEAF-002")
-    open_row_menu(page, "LEAF-002")
+    assert page.eval("document.querySelectorAll('#tree .row [data-act=\"menu\"], #tree .row .tools').length") == 0  # no menu button on the row
+    page.eval("document.querySelector('#tree [data-uid=\"LEAF-002\"] .cell-title').click()")
+    assert page.eval(MENU_OPEN) is False  # a left click only selects
+    assert open_row_menu(page, "LEAF-002")  # the click is taken from the browser's own menu
+    assert page.eval("state.selected") == "LEAF-002"
+    assert open_row_menu(page, "LEAF-002")
     assert page.eval(MENU_ENTRIES) == [True, ["add-parent", "add", "delete"]]  # structure edits only behind the explicit menu
     assert page.eval("[document.querySelectorAll(':popover-open').length, document.activeElement.textContent]") == [1, "⇑ Add parent"]  # opened twice: one menu, its first entry focused
     page.eval(KEY % ("document.activeElement", "ArrowDown"))
     assert page.eval("document.activeElement.textContent") == "+ Add child"
     page.eval(KEY % ("document.activeElement", "Escape"))
-    assert page.eval(f"[{MENU_OPEN}, document.activeElement.dataset.act]") == [False, "menu"]  # closed, the focus back on the ⋯ it came from
+    assert page.eval(f"[{MENU_OPEN}, document.activeElement.dataset.uid]") == [False, "LEAF-002"]  # closed, the focus back on the row it came from
     open_row_menu(page, "ROOT")
     assert page.eval(MENU_ENTRIES) == [True, ["add"]]  # the root has no parent to add and an item with children cannot be deleted
     page.eval("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)))")  # the frame of the selection's own scroll passes
     page.eval("document.getElementById('doc-pane').dispatchEvent(new Event('scroll'))")
     assert page.eval(MENU_OPEN) is False  # a scroll of either pane closes it
+    box = page.tab.locator('#tree [data-uid="LEAF-001"] .title').bounding_box()
+    page.tab.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.tab.mouse.down(button="right")
+    page.eval("document.querySelector('#tree [data-uid=\"LEAF-001\"] .title').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, buttons: 2 }))")  # raised on the press, as on Linux
+    page.tab.mouse.up(button="right")
+    page.eval("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)))")
+    assert page.eval(f"[{MENU_OPEN}, state.selected]") == [True, "LEAF-001"]  # a real right click: the release does not dismiss the menu
 
 
 @pytest.mark.syngate("ASSASSIN-UI-TREE-MENU-ADD-CHILD")
@@ -811,7 +849,7 @@ def test_unlink_is_offered_under_each_parent_of_a_multi_parent_item_and_drops_th
     make_item(syngate_dir, "LEAF-001", "It shall leaf.\n", parents=("ROOT", "BR-001"), header="First leaf", tests=None)
     page.wait("document.querySelector('#tree [data-uid=\"BR-001\"]')")
     page.eval("state.expanded.add('BR-001'); persistExpanded(); render()")
-    menu_at = lambda path: page.eval(f"document.querySelector('#tree [data-path=\"{path}\"] [data-act=\"menu\"]').click()")
+    menu_at = lambda path: page.eval(CONTEXT_MENU % f'data-path="{path}"')
     entries = "[...document.querySelectorAll('#status-menu [data-row-act]')].map((el) => el.dataset.rowAct + ':' + el.textContent)"
     menu_at("ROOT/BR-001/LEAF-001")
     assert page.eval(entries) == ["add-parent:⇑ Add parent", "add:+ Add child", "unlink:⊖ Unlink from BR-001", "delete:✕ Delete item"]  # the parent the row sits under
@@ -851,11 +889,13 @@ def test_a_double_click_activates_the_panel_and_scrolls_to_it_only_when_out_of_v
 
 
 @pytest.mark.syngate("ASSASSIN-UI-CONTENT-LABEL")
-def test_a_block_carries_the_status_label_without_title_or_menu_on_its_top_border(violated_page):
+def test_a_block_carries_the_status_label_without_title_or_menu_at_the_right_edge_of_its_content_over_its_text(violated_page):
     page = violated_page
-    label = "(() => { const block = document.querySelector('#doc .block[data-uid=\"LEAF-002\"]'), tag = block.querySelector('legend .tag'), at = tag.getBoundingClientRect(), box = block.getBoundingClientRect();" \
-            " return [[...tag.children].filter((e) => !e.classList.contains('status')).map((e) => e.textContent).join(''), tag.querySelectorAll('button:not(.status)').length, Math.abs(at.top + at.height / 2 - box.top) < at.height]; })()"
-    assert page.eval(label) == ["LEAF-002", 0, True]
+    label = "(() => { const block = document.querySelector('#doc .block[data-uid=\"LEAF-002\"]'), frame = block.querySelector('.block-frame'), tag = block.querySelector('legend .tag'), text = block.querySelector('.block-body .block-text');" \
+            " const at = tag.getBoundingClientRect(), body = text.getBoundingClientRect(), edge = frame.getBoundingClientRect().right - parseFloat(getComputedStyle(frame).paddingRight), uid = getComputedStyle(tag.firstElementChild);" \
+            " return [[...tag.children].filter((e) => !e.classList.contains('status')).map((e) => e.textContent).join(''), tag.querySelectorAll('button:not(.status)').length, Math.abs(at.right - edge) < 2, at.top <= body.top + 3 && at.bottom > body.top," \
+            " uid.color === getComputedStyle(document.querySelector('#tree .node-uid')).color, parseFloat(uid.fontSize) < parseFloat(getComputedStyle(text).fontSize)]; })()"
+    assert page.eval(label) == ["LEAF-002", 0, True, True, True, True]  # at the right edge of the content, level with the text's first line, the UID small and dim as in the outline
 
 
 POPUP = "(() => { const pop = document.getElementById('tests-pop'); return [pop.matches(':popover-open'), pop.dataset.uid, pop.getAttribute('aria-label')," \
@@ -873,7 +913,7 @@ def test_the_status_icon_on_the_block_label_opens_the_popup_listing_status_bindi
     assert (opened, uid, label, sections, shown) == (True, "LEAF-002", "status, tests and review of LEAF-002", ["run"], ["LEAF-002"])  # the UID, the status lines, the run section
     assert lines == [["tip-unknown", "not run"], ["tip-review_violated", "⚠ review violated"]]  # the test and the review status: no binding lines, no problems
     assert runs == ["test:▶ Run test:false", "review:👀 Mark reviewed:false", "clear:✕ Clear review:false"]
-    place = f"(() => {{ const at = {icon % 'LEAF-002'}.getBoundingClientRect(), el = document.getElementById('tests-pop'), pop = el.getBoundingClientRect(); return [pop.top >= at.bottom, Math.abs(pop.left - at.left) < 2, el.scrollWidth <= el.clientWidth]; }})()"
+    place = f"(() => {{ const at = {icon % 'LEAF-002'}.getBoundingClientRect(), el = document.getElementById('tests-pop'), pop = el.getBoundingClientRect(); return [pop.top >= at.bottom, pop.left <= at.left + 1 && pop.right >= at.right - 1, el.scrollWidth <= el.clientWidth]; }})()"
     assert page.eval(place) == [True, True, True] and page.eval("[state.selected, state.panel, Boolean(document.querySelector('#doc .block.editing'))]") == ["LEAF-002", True, False]
     assert page.eval("document.querySelectorAll('#tests-pop input, #tests-pop select, #tests-pop textarea, #tests-pop details').length") == 0  # no editors, no test runs
     page.eval(f"{icon % 'ROOT'}.click()")
@@ -934,7 +974,9 @@ def item_page(server, chrome, **connectors):
 
 
 def enter_reply(page, uid):
-    page.eval(f"document.querySelector('#doc .block[data-uid=\"{uid}\"] .chat-input').click()")
+    """Activate the block by its handle -- or, already active, put the focus in its reply line."""
+    page.eval(f"(() => {{ const block = document.querySelector('#doc .block[data-uid=\"{uid}\"]');"
+              " block.classList.contains('chatting') ? block.querySelector('.chat-input').focus() : block.querySelector('.block-handle').click(); })()")
 
 
 def open_chat(server, chrome, **connectors):
@@ -1007,19 +1049,20 @@ WAIT_HINT = "Waiting AI response"
 
 
 @pytest.mark.syngate("AI_CHAT-070")
-def test_the_reply_line_waits_under_every_item_outside_the_tab_order_with_its_hint_revealed_by_the_border(server, chrome):
+def test_the_reply_line_stands_under_the_statement_of_an_active_block_only_and_sends_to_the_exchange_without_touching_the_item(server, chrome):
     page = item_page(server, chrome)
-    rest = "[...document.querySelectorAll('#doc .block')].map((el) => [Boolean(el.querySelector('.block-body ~ .block-chat > textarea.chat-input')), el.querySelector('.chat-input').placeholder, el.querySelector('.chat-input').tabIndex, el.querySelector('.block-ai').children.length])"
-    assert page.eval(rest) == [[True, REST_HINT, -1, 0], [True, REST_HINT, -1, 0]]
-    hint = f"getComputedStyle({LEAF_BLOCK}.querySelector('.chat-input'), '::placeholder').color"
-    assert page.eval(hint) == "rgba(0, 0, 0, 0)"  # the hint is there for the hover, invisible at rest
-    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-input').focus()")
-    assert page.eval(rest) == [[True, REST_HINT, -1, 0], [True, OPEN_HINT, 0, 10]]  # send and hide, one of them shown, setup, four permissions, the advanced list, the behaviour, the attach mark
-    page.wait(f"{hint} === {json.dumps(css_color(page, '--dim'))}")
+    line = "[...document.querySelectorAll('#doc .block')].map((el) => [Boolean(el.querySelector('.block-body ~ .block-chat > textarea.chat-input')), el.querySelector('.chat-input').checkVisibility(), el.querySelector('.chat-input').tabIndex, el.querySelector('.block-ai').children.length])"
+    assert page.eval(line) == [[True, False, -1, 0], [True, False, -1, 0]]  # no block at rest shows it
+    before = tree_item(server, "LEAF-001")["description_raw"]
+    enter_reply(page, "LEAF-001")
+    assert page.eval(line) == [[True, False, -1, 0], [True, True, 0, 10]]  # under the statement of the active block, with the strip: send and hide, one of them shown, setup, four permissions, the advanced list, the behaviour, the attach mark
+    send(page, "LEAF-001", "Hello")
+    page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
+    assert page.eval(f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)") == ["Hello"] and tree_item(server, "LEAF-001")["description_raw"] == before
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")
-    assert page.eval(rest) == [[True, REST_HINT, -1, 0], [True, REST_HINT, -1, 0]]
+    assert [state[:3] for state in page.eval(line)] == [[True, False, -1], [True, False, -1]]  # back at rest: gone with the chat
     edit_leaf(page, "It shall leaf, edited.")
-    assert page.eval(rest)[1] == [True, OPEN_HINT, 0, 10]  # the save mark joins the strip while editing, the send pill leaving
+    assert page.eval(line)[1] == [True, True, 0, 11]  # the save mark joins the strip while editing, the send pill leaving, the ▾ of the earlier conversation beside them
 
 
 @pytest.mark.syngate("AI_CHAT-REPLY-HINT")
@@ -1028,6 +1071,8 @@ def test_while_a_turn_runs_the_reply_line_shows_a_spinner_at_its_left_and_its_dr
     base, app = server
     gated = GatedConnector()
     page = open_chat(server, chrome, echo=gated)
+    hint = f"[{LEAF}.querySelector('.chat-input').placeholder, getComputedStyle({LEAF}.querySelector('.chat-input'), '::placeholder').color]"
+    assert page.eval(hint) == [OPEN_HINT, css_color(page, "--dim")]  # the empty line names its state
     send(page, "LEAF-001", "Slow one")
     page.wait(f"{LEAF}.querySelector('.block-ai .chat-stop')")
     spinner = f"(() => {{ const spin = {LEAF}.querySelector('.reply-wait .spinner'), line = {LEAF}.querySelector('.chat-input'), box = spin.getBoundingClientRect();" \
@@ -1047,7 +1092,7 @@ def test_while_a_turn_runs_the_reply_line_shows_a_spinner_at_its_left_and_its_dr
 
 
 @pytest.mark.syngate("AI_CHAT-REPLY-NEW")
-def test_entering_the_reply_line_of_a_hidden_chat_joins_a_running_turn_else_shows_a_new_conversation_filing_the_old_one_on_the_first_send(server, chrome):
+def test_activating_the_block_of_a_hidden_chat_joins_a_running_turn_else_shows_a_new_conversation_filing_the_old_one_on_the_first_send(server, chrome):
     gated = GatedConnector()
     page = open_chat(server, chrome, echo=gated)
     send(page, "LEAF-001", "Slow one")
@@ -1150,7 +1195,7 @@ def test_escape_is_the_done_mark_from_the_keyboard_and_keeps_a_typed_message_for
     assert page.eval(state) == [None, True, False, "a draft"]  # the kept text is back
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
     assert page.eval(state) == [None, False, True, ""] and page.eval(TOASTS) == []
-    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-input').focus()")
+    enter_reply(page, "LEAF-001")
     assert page.eval(state)[1:] == [True, False, "a draft"]
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-input').value = ''")
     page.eval(f"{LEAF_BLOCK}.focus()")
@@ -1361,9 +1406,11 @@ def test_user_messages_look_like_the_description_and_ai_replies_sit_right_highli
     send(page, "LEAF-001", "Styled?")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
     look = f"(() => {{ const body = {LEAF_BLOCK}.querySelector('.block-body .block-text'), user = {LEAF_BLOCK}.querySelector('.chat-msg.user .msg-body'), ai = {LEAF_BLOCK}.querySelector('.chat-msg.ai .msg-body');" \
-           " const css = (el) => getComputedStyle(el), at = (el) => el.getBoundingClientRect(); return [css(user).backgroundColor === css(body).backgroundColor, Math.abs(at(user).left - at(body).left) < 2," \
-           " at(ai).left > at(user).left + 20 && Math.abs(at(ai).right - at(ai.parentElement).right) < 2, css(ai).backgroundColor !== css(body).backgroundColor]; })()"
-    assert page.eval(look) == [True, True, True, True]  # the user's text flush with the description, the reply shifted right and highlighted
+           " const css = (el) => getComputedStyle(el), at = (el) => el.getBoundingClientRect();" \
+           " const row = ai.parentElement, prune = row.querySelector(':scope > .prune-mark'), edge = prune ? at(prune).left : at(row).right;" \
+           " return [css(user).backgroundColor === css(body).backgroundColor, Math.abs(at(user).left - at(body).left) < 2," \
+           " at(ai).left > at(user).left + 20 && Math.abs(at(ai).right - edge) < 2, css(ai).backgroundColor !== css(body).backgroundColor]; })()"
+    assert page.eval(look) == [True, True, True, True]  # the user's text flush with the description, the reply shifted right (to the row's prune column) and highlighted
 
 
 @pytest.mark.syngate("AI_CHAT-CONTROLS-FOLD-KEEP", "marks")
@@ -1579,6 +1626,8 @@ class ManyModelsConnector(EchoConnector):
 def test_the_setup_menu_stays_within_the_visible_bounds_and_scrolls_its_entries(server, chrome):
     page = open_chat(server, chrome, echo=ManyModelsConnector())
     page.tab.set_viewport_size({"width": 1280, "height": 500})
+    page.wait("innerHeight === 500")
+    page.eval("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)))")  # the resize of the viewport change lands in a frame: let it, so it does not close the menu
     page.eval("document.querySelector('.chat-setup').click()")
     fit = "(() => { const menu = document.getElementById('status-menu'), at = menu.getBoundingClientRect(), pane = document.getElementById('doc-pane').getBoundingClientRect();" \
           " return [at.top >= pane.top, at.bottom <= Math.min(pane.bottom, innerHeight), at.left >= 0, at.right <= innerWidth, menu.scrollHeight > menu.clientHeight, getComputedStyle(menu).overflowY]; })()"
@@ -1747,7 +1796,7 @@ MENU_RESUME = "[...document.querySelectorAll('#status-menu [data-chat-resume]')]
 
 
 @pytest.mark.syngate("AI_CHAT-030", "hide")
-def test_the_hide_pill_hides_the_chat_and_becomes_the_drop_down_showing_it_again(server, chrome):
+def test_the_hide_pill_hides_the_chat_whose_conversations_the_active_blocks_drop_down_shows_again(server, chrome):
     base, app = server
     page = open_chat(server, chrome)
     role = f"[...{LEAF_BLOCK}.querySelectorAll('.block-ai > button')].filter((el) => el.checkVisibility()).map((el) => [el.className, el.textContent.trim(), getComputedStyle(el).color])[0]"
@@ -1762,26 +1811,31 @@ def test_the_hide_pill_hides_the_chat_and_becomes_the_drop_down_showing_it_again
     assert page.eval(f"[{closer}.textContent, {closer}.tagName, getComputedStyle({closer}).color]") == ["▴ done", "BUTTON", css_color(page, "--dim")]
     page.eval(f"{closer}.click()")
     hidden = f"[{LEAF_BLOCK}.querySelectorAll('.chat-msg').length, {LEAF_BLOCK}.querySelector('.chat-input').placeholder, Boolean({LEAF_BLOCK}.querySelector('.block-ai .chat-hide')), Boolean({LEAF_BLOCK}.querySelector('.block-ai .chat-show'))]"
-    assert page.eval(hidden) == [0, REST_HINT, False, True]  # the reply line stays, at rest
-    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').click()")
-    assert page.eval(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg').length") == 0 and page.eval(MENU_RESUME) == ["live"]  # even one conversation is only listed
+    assert page.eval(hidden) == [0, REST_HINT, False, False]  # at rest: no pill, no ▾
+    show = f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').click()"
+    enter_reply(page, "LEAF-001")
+    page.eval(show)
+    assert page.eval(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg').length") == 0 and page.eval(MENU_RESUME) == ["live"]  # over the fresh view the earlier conversation is listed
     page.eval("document.querySelector('#status-menu [data-chat-resume=\"live\"]').click()")
     assert page.eval(f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg')].map((el) => el.className)") == ["chat-msg user", "chat-msg ai"]  # shown once picked
     page.eval(f"{closer}.click()")
     enter_reply(page, "LEAF-001")
     users = f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)"
-    assert page.eval(users) == []  # the reply line of a hidden chat is the choice of a new conversation
+    assert page.eval(users) == []  # activating a hidden chat is the choice of a new conversation
     page.eval(f"{closer}.click()")
     assert page.eval("filedOf('LEAF-001').length") == 0  # shown, never sent: nothing filed
-    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').click()")
+    enter_reply(page, "LEAF-001")
+    page.eval(show)
     assert page.eval(MENU_RESUME) == ["live"]
     page.eval("document.querySelector('#status-menu [data-chat-resume=\"live\"]').click()")
     page.eval("(() => { document.querySelector('.chat-setup').click(); document.querySelector('#status-menu [data-chat-reset=\"begin\"]').click(); })()")
     page.wait("filedOf('LEAF-001').length === 1")
     page.eval(f"{closer}.click()")
-    assert page.eval(hidden) == [0, REST_HINT, False, True]  # the live conversation is empty, yet ▾ leads to the filed one
-    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').click()")
-    assert page.eval(MENU_RESUME) == ["LEAF-001/1"]  # the empty live conversation is not listed
+    assert page.eval(hidden) == [0, REST_HINT, False, False]
+    enter_reply(page, "LEAF-001")
+    assert page.eval(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg').length") == 0  # the live conversation is empty, yet ▾ leads to the filed one
+    page.eval(show)
+    assert page.eval(MENU_RESUME) == ["LEAF-001/1"]  # the empty live conversation, the one shown, is not listed
     page.eval("document.querySelector('#status-menu [data-chat-resume=\"LEAF-001/1\"]').click()")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
     assert page.eval(users) == ["Kept"] and page.eval("filedOf('LEAF-001').length") == 0  # the one filed conversation resumes once picked
@@ -1797,19 +1851,23 @@ def test_the_hide_pill_hides_the_chat_and_becomes_the_drop_down_showing_it_again
 
 
 @pytest.mark.syngate("AI_CHAT-CONVERSATIONS", "list")
-def test_the_drop_down_of_a_hidden_chat_lists_the_items_conversations_to_resume_one(server, chrome):
+def test_the_drop_down_of_an_active_block_lists_the_items_other_conversations_over_a_fresh_view_too_to_resume_one(server, chrome):
     base, app = server
     page = open_chat(server, chrome)
     hide = f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()"
     show = f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').click()"
+    pill = f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show')"
     send(page, "LEAF-001", "First topic")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
+    assert page.eval(pill) is None  # the one conversation is the one shown: nothing to list
     page.eval(hide)
     enter_reply(page, "LEAF-001")
     send(page, "LEAF-001", "Second topic")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
     page.eval(hide)
-    assert page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').title") == "pick a session of the item — every one is kept"
+    assert page.eval(pill) is None  # never on a block at rest
+    enter_reply(page, "LEAF-001")  # a fresh view: the live conversation and the filed one stay reachable
+    assert page.eval(f"[{pill}.title, {pill}.textContent, {LEAF_BLOCK}.querySelectorAll('.chat-msg').length]") == ["pick a session of the item — every one is kept", "○▾ 2", 0]  # the mark of the waiting live chat
     page.eval(show)
     entries = "[...document.querySelectorAll('#status-menu [data-chat-resume]')].map((b) => [b.dataset.chatResume, b.getAttribute('role'), b.textContent.split(' · ').slice(0, 2).join(' · ')])"
     assert page.eval("document.getElementById('status-menu').matches(':popover-open')")
@@ -1823,7 +1881,11 @@ def test_the_drop_down_of_a_hidden_chat_lists_the_items_conversations_to_resume_
     send(page, "LEAF-001", "Still first")
     page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === 2")
     assert page.eval(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai')[1].textContent").endswith("|Still first|model-a|low|edit,internet|session-1")  # the resumed conversation goes on in its session
+    page.eval(show)
+    assert page.eval(entries) == [["LEAF-001/2", "menuitem", "○ Second topic · 2 messages"]]  # the conversation shown is not listed
+    page.eval("document.getElementById('status-menu').hidePopover()")
     page.eval(hide)
+    enter_reply(page, "LEAF-001")
     page.eval(show)
     assert page.eval(entries) == [["live", "menuitem", "● First topic · 4 messages"], ["LEAF-001/2", "menuitem", "○ Second topic · 2 messages"]]
     page.eval("document.querySelector('#status-menu [data-chat-resume=\"live\"]').click()")
@@ -1889,6 +1951,7 @@ def test_a_chat_keeps_its_history_while_hidden_and_shows_it_again_on_its_item(se
     page.wait("document.querySelector('.chat-msg.ai')")
     page.eval("document.querySelector('.block-ai .chat-hide').click()")
     assert page.eval("document.querySelectorAll('.chat-msg').length") == 0
+    enter_reply(page, "LEAF-001")
     page.eval("document.querySelector('#doc .block[data-uid=\"LEAF-001\"] .chat-show').click()")
     page.eval("document.querySelector('#status-menu [data-chat-resume=\"live\"]').click()")
     kinds = "[...document.querySelectorAll('.block[data-uid=\"LEAF-001\"] .chat-msg')].map((el) => el.className)"
@@ -1957,17 +2020,18 @@ def test_an_item_has_one_chat_shown_the_same_at_every_occurrence_and_in_every_ta
     first, second = "ROOT/LEAF-001", "ROOT/BR-001/LEAF-001"
     block = "document.querySelector('.block[data-path=\"%s\"]')"
     page.wait(block % second)
-    page.eval(f"{block % first}.querySelector('.chat-input').click()")
+    page.eval(f"{block % first}.querySelector('.block-handle').click()")
     page.eval(f"(() => {{ const box = {block % first}; box.querySelector('.chat-input').value = 'Hello'; box.querySelector('.chat-send').click(); }})()")
     page.wait(f"{block % first}.querySelector('.chat-msg.ai')")
-    assert page.eval(f"[{block % second}.classList.contains('chatting'), Boolean({block % second}.querySelector('.block-ai .chat-show'))]") == [False, True]
-    page.eval(f"{block % second}.querySelector('.chat-input').click()")
+    assert page.eval(f"[{block % second}.classList.contains('chatting'), Boolean({block % second}.querySelector('.block-ai .chat-show'))]") == [False, False]
+    page.eval(f"{block % second}.querySelector('.block-handle').click()")
     assert page.eval(BLOCK_LOG % second) == page.eval(BLOCK_LOG % first) and page.eval(BLOCK_LOG % first)[0] == "user:Hello"
     page.eval(f"(() => {{ const box = {block % second}; box.querySelector('.chat-input').value = 'Again'; box.querySelector('.chat-send').click(); }})()")
     page.wait(f"{block % second}.querySelectorAll('.chat-msg.ai').length === 2")
     assert page.eval(BLOCK_LOG % first) == page.eval(BLOCK_LOG % second) and page.eval(BLOCK_LOG % first)[3].endswith("|Again|model-a|low|edit,internet|session-1")
     other = Page(chrome, f"{base}/?token={app.token}")
-    other.wait(f"{block % first} && {block % first}.querySelector('.block-ai .chat-show')")
+    other.wait(f"{block % first} && liveOf('LEAF-001')?.log.length === 4")
+    other.eval(f"{block % first}.querySelector('.block-handle').click()")  # shown nowhere in this tab: a fresh view, the live chat behind its ▾
     other.eval(f"{block % first}.querySelector('.block-ai .chat-show').click()")
     other.eval("document.querySelector('#status-menu [data-chat-resume=\"live\"]').click()")
     assert other.eval(BLOCK_LOG % first) == page.eval(BLOCK_LOG % first)
@@ -2042,8 +2106,8 @@ def test_the_panes_carry_no_inline_styles_and_border_mounted_controls_share_one_
             " seen.add([s.borderTopStyle, s.borderTopWidth, s.borderTopLeftRadius, s.paddingLeft, s.paddingRight, s.fontSize, s.fontFamily].join()); } return [...seen]; })()"
     assert page.eval("document.querySelectorAll('#doc .block-foot .pill, #doc .sub-foot .pill').length") >= 7  # send with setup, four permissions, hide, file name
     assert len(page.eval(looks % "#doc .block-foot .pill, #doc .sub-foot .pill")) == 1  # one pill shape, whatever the pill is for
-    assert page.eval("document.querySelectorAll('#tree .tools button, #doc .file-view > .tools button').length") >= 3
-    assert len(page.eval(looks % "#tree .tools button, #doc .file-view > .tools button")) == 1  # one icon-button shape
+    assert page.eval("document.querySelectorAll('#doc .file-view > .tools button').length") >= 1  # the file view's close: the tree row has no tools, its menu is a right click
+    assert len(page.eval(looks % "#doc .file-view > .tools button")) == 1  # one icon-button shape
     assert page.eval("document.querySelectorAll('#doc .msg-tools button').length") >= 6
     assert len(page.eval(looks % "#doc .msg-tools button, #sel-tools button")) == 1  # one border-mark shape, the selection's marks included
     page.eval("CSS.supports = () => false")  # a browser without field-sizing: the editor grows by rows, never by an inline height
@@ -2051,22 +2115,69 @@ def test_the_panes_carry_no_inline_styles_and_border_mounted_controls_share_one_
     assert page.eval("[document.querySelectorAll('#tree [style], #doc [style]').length, document.querySelector('#doc .block.editing textarea').rows]") == [0, 3]
 
 
+REST = "(() => { const block = %s, frame = block.querySelector('.block-frame'), s = getComputedStyle(frame), body = block.querySelector('.block-body').getBoundingClientRect();" \
+       " return [[s.borderTopWidth, s.borderLeftWidth, s.borderBottomWidth], Math.round(block.getBoundingClientRect().bottom - body.bottom - parseFloat(s.paddingBottom)) <= 1," \
+       " getComputedStyle(block.querySelector('.block-handle')).visibility," \
+       " [...block.querySelectorAll('.block-foot button, .block-chat button, .chat-input')].filter((el) => el.checkVisibility({ visibilityProperty: true })).length]; })()"
+# The gap from the text of the root's block to the text of the leaf's below it, in lines of the text.
+GAP = "(() => { const above = document.querySelector('#doc .block[data-uid=\"ROOT\"] .block-text'), below = %s.querySelector('.block-text');" \
+      " return (below.getBoundingClientRect().top - above.getBoundingClientRect().bottom) / parseFloat(getComputedStyle(below).lineHeight); })()"
+
+
 @pytest.mark.syngate("ASSASSIN-UI-CONTENT-BLOCK-REST")
-def test_a_block_at_rest_shows_no_border_or_controls_and_reveals_a_dim_line_on_hover_or_focus(page):
-    at = f"(() => {{ const s = getComputedStyle({LEAF_BLOCK}); return [s.borderTopColor, getComputedStyle({LEAF_BLOCK}.querySelector('.block-foot')).visibility]; }})()"
-    line, selection, none = css_color(page, "--line"), css_color(page, "--sel"), "rgba(0, 0, 0, 0)"
-    settled = lambda color, visibility: page.wait(f"JSON.stringify({at}) === {json.dumps(json.dumps([color, visibility], separators=(',', ':')))}")  # past the line's transition
-    settled(none, "hidden")
+def test_a_block_at_rest_holds_only_its_text_and_label_shows_no_control_on_hover_and_follows_the_last_at_a_paragraphs_spacing(server, chrome):
+    page = item_page(server, chrome)
+    rest, frame = REST % LEAF_BLOCK, ["0px", "0px", "0px"]
+    settled = lambda handle: page.wait(f"JSON.stringify({rest}) === {json.dumps(json.dumps([frame, True, handle, 0], separators=(',', ':')))}")  # no frame, no room below the text, no control
+    settled("hidden")
+    assert 0 <= page.eval(GAP % LEAF_BLOCK) < 0.5  # blocks at rest follow one another as paragraphs do, no blank line between
     x, y = page.eval(f"(() => {{ const r = {LEAF_BLOCK}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
     page.mouse("mouseMoved", x, y, buttons=0)
-    settled(line, "visible")
+    settled("visible")  # hovered: the handle alone
     page.mouse("mouseMoved", 1, 1, buttons=0)
-    settled(none, "hidden")
+    settled("hidden")
     page.eval("select('LEAF-001', 'ROOT/LEAF-001', { focus: 'block' })")
-    settled(line, "visible")  # selected and focused: the dim line, never the selection color
-    assert line != selection and page.eval(f"{LEAF_BLOCK}.classList.contains('selected')")
-    page.eval("startEditing('ROOT/LEAF-001')")
-    settled(line, "visible")
+    settled("visible")  # holding the focus
+    page.eval(f"{LEAF_BLOCK}.blur()")
+    settled("hidden")  # selected alone is not active
+    enter_reply(page, "LEAF-001")
+    send(page, "LEAF-001", "Kept")
+    page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
+    page.eval("document.activeElement.blur()")
+    assert page.eval(rest)[2] == "visible"  # active: the handle stays
+    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")
+    settled("visible")  # back at rest with a chat behind it, the block holding the focus: the handle alone, no ▾
+    page.eval(f"{LEAF_BLOCK}.blur()")
+    settled("hidden")
+    page.mouse("mouseMoved", x, y, buttons=0)
+    settled("visible")  # hovered: still no control
+    assert 0 <= page.eval(GAP % LEAF_BLOCK) < 0.5
+
+
+@pytest.mark.syngate("ASSASSIN-UI-CONTENT-HANDLE")
+def test_the_handle_is_the_line_at_the_blocks_left_edge_activating_the_block_and_putting_it_back_at_rest_unless_a_turn_runs(server, chrome):
+    gated = GatedConnector()
+    page = item_page(server, chrome, echo=gated)
+    handle = f"{LEAF_BLOCK}.querySelector('.block-handle')"
+    look = f"(() => {{ const h = {handle}, at = h.getBoundingClientRect(), block = {LEAF_BLOCK}.getBoundingClientRect(), text = {LEAF_BLOCK}.querySelector('.block-body').getBoundingClientRect();" \
+           f" const frame = getComputedStyle({LEAF_BLOCK}.querySelector('.block-frame')), line = getComputedStyle(h, '::before');" \
+           " return [h.tagName, Boolean(h.getAttribute('aria-label')), Math.abs(at.left - block.left) < 1, at.right <= text.left + 1 && at.right > block.left + 8, Math.abs(at.top - block.top) < 1 && Math.abs(at.bottom - block.bottom) < 1," \
+           " line.width, Math.abs(parseFloat(line.left)) < 1, ['Top', 'Right', 'Bottom', 'Left'].map((side) => frame['border' + side + 'Width']).join()]; })()"
+    assert page.eval(look) == ["BUTTON", True, True, True, True, "1px", True, "0px,0px,0px,0px"]  # the line at the left edge and the strip up to the text, no rectangle
+    active = f"[{LEAF_BLOCK}.classList.contains('chatting'), {LEAF_BLOCK}.querySelector('.chat-input').checkVisibility(), Boolean({LEAF_BLOCK}.querySelector('.block-ai .chat-setup')?.checkVisibility())]"
+    page.eval(f"{handle}.click()")
+    assert page.eval(active) == [True, True, True] and page.eval(f"document.activeElement === {LEAF_BLOCK}.querySelector('.chat-input')")  # activated: the reply line and the chat controls
+    page.eval(f"{handle}.click()")
+    assert page.eval(active) == [False, False, False]  # back at rest
+    page.eval(f"{handle}.click()")
+    send(page, "LEAF-001", "Slow one")
+    page.wait(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-stop')")
+    page.eval(f"{handle}.click()")
+    assert page.eval(active) == [True, True, True]  # a running turn keeps the block active
+    gated.release.set()
+    page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai') && !{LEAF_BLOCK}.querySelector('.block-ai .chat-stop')")
+    page.eval(f"{handle}.click()")
+    assert page.eval(active) == [False, False, False]
 
 
 @pytest.mark.syngate("ASSASSIN-UI-CONTENT-FILE-PLACEMENT")
@@ -2697,13 +2808,13 @@ def test_the_panes_stack_under_60rem_and_everything_stays_shown_without_hover(vi
     page.wait("document.querySelector('#tree [data-uid=\"LEAF-002\"]')")
     page.wait("matchMedia('(hover: none)').matches")
     shown = "(() => { const row = document.querySelector('#tree [data-uid=\"LEAF-001\"]'), block = document.querySelector('#doc .block[data-uid=\"LEAF-001\"]');" \
-            " return [getComputedStyle(row.querySelector('.tools')).visibility, getComputedStyle(block.querySelector('.block-foot')).visibility, getComputedStyle(block).borderTopColor]; })()"
-    page.wait(f"JSON.stringify({shown}) === {json.dumps(json.dumps(['visible', 'visible', css_color(page, '--line')], separators=(',', ':')))}")  # a resting, unselected item: nothing hidden
+            " return [getComputedStyle(block.querySelector('.block-foot')).visibility, getComputedStyle(block.querySelector('.block-handle')).visibility]; })()"
+    page.wait(f"JSON.stringify({shown}) === {json.dumps(json.dumps(['visible', 'visible'], separators=(',', ':')))}")  # a resting, unselected item: nothing hidden
     page.eval("startEditing('ROOT/LEAF-002')")
     page.wait("document.querySelector('#doc .block.editing .block-foot .pill')")
     hit = "(() => { const row = document.querySelector('#tree [data-uid=\"LEAF-002\"]'), block = document.querySelector('#doc .block[data-uid=\"LEAF-002\"]'), size = (el) => el.getBoundingClientRect();" \
-          " return [size(block.querySelector('.block-foot .pill')).height >= 30, size(row.querySelector('.tools button')).width >= 32, size(row.querySelector('.tools button')).height >= 32, getComputedStyle(row.querySelector('.status'), '::after').position]; })()"
-    assert page.eval(hit) == [True, True, True, "absolute"]  # finger-sized: the pills, the row menu, the hit box around the status icon
+          " return [size(block.querySelector('.block-foot .pill')).height >= 30, getComputedStyle(row.querySelector('.status'), '::after').position]; })()"
+    assert page.eval(hit) == [True, "absolute"]  # finger-sized: the pills, the hit box around the status icon
 
 
 @pytest.mark.syngate("AI_CHAT-011", "scheme")
@@ -3196,15 +3307,15 @@ def test_the_keys_walk_the_focused_pane_tab_reaches_the_selected_row_its_tools_a
     page = item_page(server, chrome, echo=gated)
     page.eval("select('LEAF-002', 'ROOT/LEAF-002')")
     page.eval("document.getElementById('filter').focus()")
-    assert [tab(page) for _ in range(11)] == ["LEAF-002 row", "status", "menu", "splitter", "tree-collapse", "tab-doc", "new-agent", "help", "LEAF-002 block", "status", "body"]  # the selected row, its tools, the main tab strip, the selected block: nothing else in the way
-    assert page.eval("[...document.querySelectorAll('#tree .row:not(.selected) button, #doc .block:not(.selected) legend .status')].every((el) => el.tabIndex === -1)")
+    assert [tab(page) for _ in range(11)] == ["LEAF-002 row", "status", "splitter", "tree-collapse", "tab-doc", "new-agent", "help", "LEAF-002 block", "block-handle", "status", "body"]  # the selected row, its tools, the main tab strip, the selected block, its handle and label: nothing else in the way
+    assert page.eval("[...document.querySelectorAll('#tree .row:not(.selected) button, #doc .block:not(.selected) legend .status, #doc .block:not(.selected) > .block-handle')].every((el) => el.tabIndex === -1)")
     page.eval("document.getElementById('filter').focus()")
     tab(page)
     press(page, "ArrowUp", "ArrowUp", 38)
     assert page.eval(f"[state.selected, {FOCUS}, getComputedStyle(document.activeElement).outlineStyle]") == ["LEAF-001", "LEAF-001 row", "solid"]  # the tree walks its rows, the focus ring with it
     press(page, "Home", "Home", 36)
     assert page.eval(f"[state.selected, {FOCUS}]") == ["ROOT", "ROOT row"]
-    for _ in range(8):
+    for _ in range(7):
         tab(page)
     press(page, "ArrowDown", "ArrowDown", 40)
     assert page.eval(f"[state.selected, {FOCUS}, getComputedStyle(document.activeElement).outlineStyle]") == ["LEAF-001", "LEAF-001 block", "solid"]  # the document walks its blocks
@@ -3232,7 +3343,7 @@ def test_the_keys_walk_the_focused_pane_tab_reaches_the_selected_row_its_tools_a
     press(page, "m", "KeyM", 77)
     assert page.eval(MENU_ENTRIES) == [True, ["add-parent", "add", "delete"]]
     press(page, "Escape", "Escape", 27)
-    assert page.eval(FOCUS) == "menu"
+    assert page.eval(FOCUS) == "LEAF-001 row"  # m on a focused row: its menu, Esc back to the row
     enter_reply(page, "LEAF-001")
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-input').focus()")
     assert tab(page) == "pill" and page.eval("document.activeElement.classList.contains('chat-hide')")  # Tab from the reply line reaches the state pill first
@@ -3259,7 +3370,7 @@ def test_every_control_is_a_button_with_a_focus_ring_operable_by_keyboard(server
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
     page.eval(f"{LEAF_BLOCK}.querySelector('.turn-head').click()")
     page.wait(f"{LEAF_BLOCK}.querySelector('.step-line')")
-    controls = "#tree .status, #tree .chat-state, #tree .tools > *, #doc legend .status, #doc .block-ai > .pill:not(.chat-pill):not(.save-mark), #doc .chat-pill > *, #doc .msg-tools > *," \
+    controls = "#tree .status, #tree .chat-state, #doc legend .status, #doc .block-handle, #doc .block-ai > .pill:not(.chat-pill):not(.save-mark), #doc .chat-pill > *, #doc .msg-tools > *," \
                " #doc .turn-head:not(.bare), #doc .step-line, #sel-tools > *, #counts > *, #help, #tree-collapse, #main-panel [role=tab]"
     assert page.eval(f"[...document.querySelectorAll('{controls}')].map((el) => el.tagName)").count("BUTTON") == page.eval(f"document.querySelectorAll('{controls}').length") >= 20
     assert page.eval("document.querySelectorAll('[role=button]:not(button), [role=switch]:not(button), [role=checkbox]:not(button)').length") == 0
@@ -3364,7 +3475,7 @@ def test_a_save_refused_for_a_disk_change_raises_the_conflict_bar_and_the_save_m
 
 
 @pytest.mark.syngate("AI_CHAT-CONTROLS")
-def test_every_message_carries_its_marks_on_the_border_lines_shown_under_the_pointer_and_the_statement_none(server, chrome):
+def test_every_message_carries_its_fold_marks_on_the_handle_line_and_its_extraction_marks_at_the_right_edge_shown_under_the_pointer_and_the_statement_none(server, chrome):
     page = open_chat(server, chrome, echo=CallsConnector("Reply line one\n\nReply line two, a paragraph of its own."))
     send(page, "LEAF-001", "Question")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
@@ -3373,7 +3484,9 @@ def test_every_message_carries_its_marks_on_the_border_lines_shown_under_the_poi
             " return [msg.classList[1], [...msg.querySelectorAll('.msg-tools button')].map((b) => b.className), Math.abs(fold[0] - block.left) < 2, Math.abs(child[0] - block.right) < 2, Math.abs(sibling[0] - block.right) < 2," \
             " Math.abs(fold[1] - (part.top + line / 2)) < 3, Math.abs(child[1] - fold[1]) < 1, sibling[1] >= Math.max(part.bottom - line / 2 - 3, child[1] + 20), [...msg.querySelectorAll('.msg-tools')].map((el) => [getComputedStyle(el).opacity, getComputedStyle(el).pointerEvents].join())]; })"
     marks = ["msg-fold", "msg-child", "msg-sibling"]
-    assert page.eval(place) == [["user", marks, True, True, True, True, True, True, ["0,none", "0,none"]], ["ai", marks, True, True, True, True, True, True, ["0,none", "0,none"]]]  # fold on the left line, child and sibling on the right, level with the first and the last line, hidden without the pointer
+    handle = f"(() => {{ const at = {LEAF_BLOCK}.querySelector('.block-handle').getBoundingClientRect(), fold = {LEAF_BLOCK}.querySelector('.msg-fold').getBoundingClientRect(); return Math.abs(fold.left + fold.width / 2 - at.left) < 2; }})()"
+    assert page.eval(handle) is True  # the fold marks centred on the handle's line
+    assert page.eval(place) == [["user", marks, True, True, True, True, True, True, ["0,none", "0,none"]], ["ai", marks, True, True, True, True, True, True, ["0,none", "0,none"]]]  # fold on the handle line, child and sibling at the right edge, level with the first and the last line, hidden without the pointer
     x, y = page.eval(f"(() => {{ const r = {LEAF_BLOCK}.querySelector('.chat-msg.ai').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
     page.mouse("mouseMoved", x, y, buttons=0)
     page.wait(f"[...{LEAF_BLOCK}.querySelector('.chat-msg.ai').querySelectorAll('.msg-tools')].every((el) => getComputedStyle(el).opacity === '1')")

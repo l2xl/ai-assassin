@@ -4,8 +4,8 @@
 
 """AI Assassin UI: the state of a chat.
 
-The server tells every state of a chat but unread beside the chat; the tab adds unread, and one mark shows the state on the outline row, on a
-hidden chat's arrow and on a subagent's indicator."""
+The server tells every state of a chat but unread beside the chat; the tab adds unread, and one mark shows the state on the outline row, on
+the arrow of an active block and on a subagent's indicator."""
 
 import threading
 
@@ -13,7 +13,7 @@ import pytest
 
 import assassin_ui
 from test_assassin_ui import (LEAF_BLOCK, FlakyConnector, GatedConnector, Page, RunningAgentConnector, app, call, chrome, css_color, item_page,  # noqa: F401
-                              live_chat, open_chat, send, server)
+                              enter_reply, live_chat, open_chat, send, server)
 from test_assassin_ui_api import SETUP, Scripted, held
 
 ROW_MARK = ("(() => { const el = document.querySelector('#tree [data-uid=\"%s\"] .chat-state'); return [el.hidden, el.className, el.title, el.textContent, "
@@ -153,7 +153,9 @@ def test_a_chat_waiting_for_the_users_message_is_waiting_and_marked_by_a_circle_
     assert snapshot(app, "LEAF-001")["state"] == "waiting"
     hidden, name, title, glyph, _, _, color = mark_of(page, "LEAF-001")
     assert [hidden, name, glyph, color] == [False, "chat-state waiting", "○", css_color(page, "--dim")] and title.startswith("waiting")
-    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")  # hidden: the arrow carries the mark of the same state
+    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")  # hidden: the row keeps the mark
+    assert mark_of(page, "LEAF-001")[1] == "chat-state waiting" and page.eval(block_mark("LEAF-001", ".chat-show")) is None
+    enter_reply(page, "LEAF-001")  # a fresh view: the arrow listing the chat carries the mark of the same state
     page.wait(block_mark("LEAF-001", ".chat-show .state-mark.waiting"))
     assert page.eval(block_mark("LEAF-001", ".chat-show") + ".textContent") == "○▾" and mark_of(page, "LEAF-001")[1] == "chat-state waiting"
 
@@ -179,7 +181,7 @@ def test_a_reply_a_tab_has_not_shown_reads_unread_there_while_the_server_calls_t
 
 
 @pytest.mark.syngate("AI_CHAT-STATE-MARK")
-def test_the_state_mark_is_the_same_on_the_outline_row_a_hidden_chats_arrow_and_a_subagents_indicator(server, chrome):
+def test_the_state_mark_is_the_same_on_the_outline_row_an_active_blocks_arrow_and_a_subagents_indicator(server, chrome):
     _, app = server
     gated = RunningAgentConnector()
     page = open_chat(server, chrome, echo=gated)
@@ -190,6 +192,7 @@ def test_the_state_mark_is_the_same_on_the_outline_row_a_hidden_chats_arrow_and_
     with app._chat_lock:
         app.chats["ROOT/1"].asked = "recommends Raw command"
         app._bump(settled=False)
+    enter_reply(page, "ROOT")  # the delegated session is filed behind ROOT's live one: the arrow of ROOT's active block lists it
     page.wait(row_state("ROOT", "blocked") + " && " + block_mark("ROOT", ".chat-show .state-mark.blocked") + f" && {indicator}.classList.contains('blocked')")
     marks = "[" + row_state("ROOT", "blocked") + ", " + indicator + ", " + block_mark("ROOT", ".chat-show .state-mark") + "]"
     shown = page.eval(f"{marks}.map((el) => [el.classList.contains('blocked'), el.textContent, el.title])")

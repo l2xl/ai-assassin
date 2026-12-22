@@ -1,8 +1,8 @@
 ---
-parents: [ASSASSIN-UI-TREE]
+parents: [ASSASSIN-UI-TREE-ROW]
 order: 50
 test: {live: ~, filed: ~}
 review: 227f17e02a836b2427134144db4bd0e0bc6b8d3c48892f581e8c35a627a471c3
 ---
 Chat state mark
-follows the common label in the row while the item has a chat, showing the state of the session it represents; clicking it reveals that session in the block if live, even over a fresh view, or opens or selects its tab if filed, leaving the live session unchanged.
+shows, while the item has a chat, the state of the session it represents; clicking it reveals that session in the block if live, even over a fresh view, or opens or selects its tab if filed, leaving the live session unchanged.

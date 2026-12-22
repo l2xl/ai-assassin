@@ -4,4 +4,4 @@ test: 559b394d43dd0dbcd0ec1a0aa8cad7b9d007e3fbc0c68e128f8d37859f1d7144
 review: 6d7b406a26fced555aee112622f0b8ad790fb710499f89114b5c5d444e027eb7
 ---
 State mark
-is the same on the outline row, on a hidden chat's ▾ and on a subagent's indicator.
+is the same on the outline row, on the `▾` of an active block and on a subagent's indicator.

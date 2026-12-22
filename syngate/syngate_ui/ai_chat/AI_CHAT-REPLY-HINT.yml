@@ -4,4 +4,4 @@ test: 5141f91f2e46bcba92c5cd909925c2bebef31369915f18b7da95e4315abe4bd3
 review: 516da01d521110e7a133210c3bcbf9f1ee18330344ae61c99c555951aa72a14b
 ---
 Reply hint
-appears with the block's border and names the line's state.
+names the line's state while the line is empty.

@@ -1,8 +1,8 @@
 ---
-parents: [ASSASSIN-UI-TREE]
+parents: [ASSASSIN-UI-TREE-ROW]
 order: 10
 test: 9828feb107629700050c8796513576c4aa58d1738f2a46293f78b4d684a21f92
 review: 8a921152be2262abc7db47deac3cb106e8258951f5cd98471e245f8152aa6dab
 ---
 Row title
-is the first line of the item's body shown after the common label, cut with an ellipsis exactly where the row runs out of room, the whole line in its tooltip.
+is the first line of the item's body in the full-size text colour, cut with an ellipsis where it runs out of room, the whole line in its tooltip.

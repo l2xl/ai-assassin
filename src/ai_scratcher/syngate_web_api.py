@@ -4,7 +4,7 @@
 
 """The backend API's `syngate` component (SYNGATE-WEB-API, design/ui/ui_api.md): the tree model as the page's snapshot, git in it as flags
 alone; the documents an item links in its statement or lists in `sources`, read and saved under that item; the `tree` and `document` events
-a watch publishes after any change; and the `edit`, `create`, `move`, `delete`, `rename`, `save` and `run` commands. Each is a thin
+a watch publishes after any change; an item's content, as the Syngate content call selects it; and the `edit`, `create`, `move`, `delete`, `rename`, `save` and `run` commands. Each is a thin
 translation onto the server's own operations (`build_model`, `read_file`, `save_file`, `save_item`, `create_item`, `move_item`,
 `delete_item`, `start_run`, the rename of syngatelib the CLI makes, `fingerprint`) adding addressing, versioning and delivery alone.
 
@@ -15,6 +15,7 @@ import threading
 
 from . import backend_api
 from . import syngatelib
+from . import synthetic
 
 ApiError = backend_api.ApiError
 COMPONENT = "syngate"
@@ -105,6 +106,21 @@ class syngate:
         with self.lock:
             self.documents.setdefault((uid, path), (stat, served["sha"]))
         return served
+
+    def content(self, context, query):
+        """The route `content?uid=…&depth=…`: the item and its descendants down to `depth` levels below it -- all of them without one -- as
+        `synthetic.content_items` selects them, each as its query view with its `level` below the item."""
+        uid, depth = ((query.get(name) or [""])[0] for name in ("uid", "depth"))
+        if not uid:
+            raise ApiError(400, "'uid' must be given")
+        if depth and not (depth.isascii() and depth.isdigit()):
+            raise ApiError(400, "'depth' must be a whole number of levels, 0 or more")
+        items = self.app._load()
+        if uid not in items:
+            raise ApiError(404, f"unknown item '{uid}'")
+        depth, children = int(depth) if depth else None, syngatelib.children_map(items)
+        return {"uid": uid, "depth": depth, "items": [{**synthetic.item_view(items, node, children=children), "level": level}
+                                                     for node, level in synthetic.content_items(items, uid, depth)]}
 
     def file_media(self, query):
         """The bytes route has the same item and project-path checks as the JSON document route."""
@@ -261,7 +277,7 @@ class syngate:
 def plug(hub):
     """Register the `syngate` component on `hub` -> it; its `watch` is run by the server."""
     component = syngate(hub)
-    hub.register(COMPONENT, routes={r"tree": component.tree, r"file": component.file},
+    hub.register(COMPONENT, routes={r"tree": component.tree, r"file": component.file, r"content": component.content},
                  commands={op: getattr(component, op) for op in ("edit", "create", "move", "delete", "rename", "save", "run")},
                  snapshot=component.snapshot, match=component.match)
     return component

@@ -5,4 +5,4 @@ test: 49e901d6b11e5fa8100e8f66299e44c98e1d1e7e78cb08ef4b6e71ada6923048
 review: f3df46065ecd7ee8c8af752d3bfeb06341c53bdf4af7a33128cbf2a24ffc9c72
 ---
 Block at rest
-shows only its text and the common label, its border and the controls mounted on it appearing while it is hovered or holds the focus.
+shows only its text and the common label, holding no room for the reply line or the chat controls and showing no control on hover; its handle shows while it is hovered, holds the focus or is active. Blocks at rest follow one another at the spacing of the paragraphs of a text.

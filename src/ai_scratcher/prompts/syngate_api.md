@@ -78,6 +78,14 @@ calls:
     optional:
       label: {type: string}
       for: {type: string}
+  content:
+    description: "Read an item and its descendants, each with its query fields, down to a depth: the wider context of its children in one call instead of a query per item"
+    describe:
+      uid: "The item whose content to read, `@` for the anchored one"
+      depth: "How many levels below the item to include: 0 for the item alone; all of them by default"
+    required: [uid]
+    optional:
+      depth: {type: integer}
   test:
     description: "Run the routines bound to the leaves under an item"
     describe:
@@ -96,6 +104,7 @@ The files under syngate/ are closed to your file tools, to read as to write: the
 ```syngate
 [{"tool": "query", "uid": "AREA-020"},
  {"tool": "context", "uid": "AREA-010", "label": "item to split"},
+ {"tool": "content", "uid": "AREA", "depth": 2},
  {"tool": "add", "uid": "AREA-030", "parent": "@", "description": "…", "sources": ["src/area.py"], "tests": ["api"]},
  {"tool": "edit", "uid": "@", "description": "…", "sources": ["src/area.py", "docs/AREA.md"], "tests": ["api", "page"]},
  {"tool": "remove", "uid": "AREA-020"},
@@ -107,6 +116,7 @@ The files under syngate/ are closed to your file tools, to read as to write: the
 The chat's Tree edit permission decides whether add, edit, move, rename and remove are applied — query and context always are; while it is off they are refused and the refusal comes back as your next prompt: answer in text and say what you would change.
 - query: read a single item not in the seed context yet. Reading an item already in context, the anchored one included, is useless: every change of the tree reaches the context at the start of a turn, so `@` is refused as its `uid`. Before adding under a parent, use its current child list to pick a free UID.
 - context: read the seed context as an exchange anchored at that item is seeded. The item and its ancestors include all fields of `query`; descendants have UID and title only. The addressed item is marked `@UID (active item)` unless you give a one-line `label` such as `item to split` or `candidate parent`. `for` names what you read the item for, so farther ancestors' files are weighed against it rather than against your message. Read a held-back file with the files tool if needed.
+- content: read the item and its descendants as the content panel lays them out, each with every field of `query`: depth first in sibling order, each once under a parent nearest the item. `depth` bounds the levels below the item (0 for the item alone), all of them without it. Use it when you need a wider context of an item's children than the outline's titles give, instead of a series of `query` calls, one per item.
 - `add` puts the item last under `parent` (default `@`), in its last sibling's folder or its parent's folder when it is the first child. Give its statement as `description` and any root-relative key source paths in `sources`. Name `tests` as in `edit`: `[]` gives no binding, `[""]` gives the default binding, and omitting `tests` only gives the default binding if the parent's test feature is on.
 - `edit` replaces the fields you provide. Use `[""]` for the default test binding or names in lowercase letters, digits and underscores. Tag routines with the UID and, for a named binding, its name. A `setup` object requires `run` and accepts `files`, `report` and `env`. Supply `env` as a JSON object encoded in a string, with names mapped to string values. Use `"setup": null` to remove the setup. Set it only at the user's request and load the `test_setup` skill for tag forms, placeholders and reports.
 - remove: a childless item.

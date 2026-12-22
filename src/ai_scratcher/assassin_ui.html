@@ -26,7 +26,7 @@
   --sel-line: color-mix(in oklab, var(--sel) 60%, var(--line)); --sel-fill: color-mix(in oklab, var(--sel) 14%, transparent);
   --gray: #7a7f87; --yellow: #d9a63d; --yellow-text: #9a6f1c; --green: #3f7d52; --red: #a8482e; --red-soft: #a8482e14;
   --console-bg: #10151b; --console-text: #d6dde6; --tip-ok: #7fc990; --tip-fail: #e58a70; --tip-dim: #9aa4b1;
-  --indent: 1.05rem; --doc-indent: 1.1rem; --block-pad: 2.2rem; --mark: 1.25rem;
+  --indent: 1.05rem; --doc-indent: 1.1rem; --block-pad: 2.2rem; --mark: 1.25rem; --prune-col: 3.4rem;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -132,10 +132,11 @@ body.tree-folded #tree-edge { display: none; }
 .row[data-drop=after]::after { bottom: -1px; }
 @keyframes flash { from { background: var(--accent); } }
 .row.flash { animation: flash 0.7s ease-out; }
-.cell-node { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; }
-.cell-title { flex: 1; min-width: 6rem; display: flex; }
+/* The row, left to right: twist, title, chat state, menu, the label closing the line. A row short of room cuts the label's UID first -- its shrink
+   factor dwarfs the title's -- and the title only once the UID is gone. */
+.cell-title { flex: 1 1 auto; min-width: 0; display: flex; }
 .twist { width: 1.4em; padding: 0.3em 0; margin: -0.3em 0; text-align: center; color: var(--dim); flex: none; font-size: 0.75rem; }
-.handle { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; }
+.handle { display: inline-flex; align-items: center; justify-content: flex-end; gap: 0.35rem; flex: 0 1000000 auto; min-width: 2rem; }
 .handle[draggable=true] { cursor: grab; }
 /* The composite status icon: a circle filled by the test status, the review eyes shifted to its right edge; a violated stamp lays the ❗ glyph, as tall as the circle, over the eyes outside of it.
    It is the button of the status popup, so with the test feature off it stays as an outline. */
@@ -146,9 +147,9 @@ body.tree-folded #tree-edge { display: none; }
 .status .eyes { position: relative; left: 0.3em; font-size: 1em; line-height: 1; }
 .status .seal { position: absolute; left: calc(100% - 0.4em); top: 50%; transform: translateY(-50%); font-size: var(--size); line-height: 1; filter: drop-shadow(0 0 1px var(--panel)); }
 .status.review_violated { margin-right: 0.9em; }
-.node-uid { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.82rem; overflow: hidden; text-overflow: ellipsis; }
+.node-uid { min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.72rem; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
 /* The first line of the body, cut with an ellipsis exactly where the row runs out of room for it. */
-.title { flex: 1; min-width: 0; font-size: 0.82rem; color: var(--dim); padding: 0.05em 0.35em; overflow: hidden; text-overflow: ellipsis; }
+.title { flex: 1 1 auto; min-width: 0; font-size: 0.85rem; color: var(--text); padding: 0.05em 0.35em; overflow: hidden; text-overflow: ellipsis; }
 .dupmark { color: var(--dim); font-size: 0.72rem; font-style: italic; }
 /* The chat state mark after the label: present only while the item has a chat, its glyph and colour the phase. */
 .chat-state { flex: none; min-width: 1em; padding: 0 0.2em; border: none; background: none; color: var(--dim); font-size: 0.75rem; line-height: 1.2; }
@@ -158,9 +159,9 @@ body.tree-folded #tree-edge { display: none; }
 .state-mark { display: inline-block; min-width: 1em; margin-right: 0.15em; text-align: center; }
 /* The hollow spinner of a chat that ended its own turn while subagents it started still run: a dotted ring, turning slowly. */
 .spinner.hollow { border-style: dotted; border-color: currentColor; animation-duration: 2.4s; }
-/* The one family of icon tools -- row tools, message marks, a file view's close -- hidden at rest and revealed with the element they belong to. */
+/* The icon tools of a file view -- its close -- hidden at rest and revealed with the view. */
 .tools { display: inline-flex; flex: none; visibility: hidden; }
-.row:hover .tools, .row.selected .tools, .row:focus-within .tools, .chat-msg:hover .tools, .chat-msg:focus-within .tools, .sub:hover > .tools, .sub:focus-within > .tools { visibility: visible; }
+.sub:hover > .tools, .sub:focus-within > .tools { visibility: visible; }
 .tools button { border: none; background: none; padding: 0.25em; margin: -0.25em 0; color: var(--dim); font-size: 0.85rem; line-height: 1.2; }
 .tools button:hover { color: var(--accent); }
 .tools button.danger:hover { color: var(--red); }
@@ -168,23 +169,31 @@ body.tree-folded #tree-edge { display: none; }
 .new-uid { width: 14rem; font-size: 0.82rem; padding: 0.05em 0.35em; }
 .block-problems { margin-top: 0.5rem; padding: 0.3rem 0.6rem; background: var(--red-soft); border-top: 1px solid var(--red); border-bottom: 1px solid var(--red); font-size: 0.78rem; color: var(--red); white-space: normal; overflow-wrap: anywhere; }
 
-/* The pane reads as one document: a block at rest shows its text, UID label and status icon only; its border -- a dim line, never the
-   selection color -- and the controls mounted on it appear while the pointer is over the block or the focus is inside it.
-   A fieldset's legend knocks its gap out of the border natively, so the UID label stays on the line over any (translucent) fill without a masking background. */
-.block { position: relative; min-width: 0; margin: 0 0 1.5rem; border-color: transparent; border-radius: 8px; scroll-margin-top: 0.6rem; outline: none; transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s; }
-.block-frame, .chat-tab-block { min-width: 0; padding: 0.35rem 0.95rem 0.8rem var(--block-pad); border-width: 1px; border-style: solid; }
-.block-frame { margin: 0; border-radius: inherit; border-color: inherit; }
+/* The pane reads as one document: a block at rest shows its text and its label only, holding no room for the reply line or the chat
+   controls and showing no control on hover, the blocks at rest following one another at the spacing of a text's paragraphs. Its one frame is
+   the handle -- the line at its left edge and the strip up to the text, no rectangle around it --, shown while the block is hovered, holds the
+   focus or is active (its chat shown, or its statement edited); a click on it activates the block or puts it back at rest. An active block
+   makes room below for the strip straddling its foot. */
+.block { position: relative; min-width: 0; margin: 0; border-radius: 8px; scroll-margin-top: 0.6rem; outline: none; transition: background-color 0.15s; }
+.block.chatting, .block.editing { margin: 0.4rem 0 1.5rem; }
+.block-frame, .chat-tab-block { min-width: 0; padding: 0.35rem 0.95rem 0.8rem var(--block-pad); }
+.block:not(.chatting, .editing) > .block-frame { padding-block: 0.2rem; }
+.chat-tab-block { border-width: 1px; border-style: solid; }
+.block-frame { margin: 0; border: none; }
 .block:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
-.block:hover, .block:focus-within { border-color: var(--line); }
-.block-foot { visibility: hidden; }
-.block:hover .block-foot, .block:focus-within .block-foot, .block.chatting .block-foot, .block.editing .block-foot, .block.selected .block-foot { visibility: visible; }
-.block-frame > legend { max-width: 100%; margin-left: calc(0.5rem - var(--block-pad)); padding: 0 0.4rem; font: 600 0.72rem/1.3 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.03em; color: var(--dim); white-space: nowrap; transition: color 0.15s; }
+.block-handle { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--block-pad) - 0.5rem); margin: 0; padding: 0; border: none; border-radius: 0; background: none; cursor: pointer; visibility: hidden; }
+.block-handle::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--line); transition: background-color 0.15s; }
+.block-handle:hover::before, .block-handle:focus-visible::before { background: var(--dim); }
+.block:hover > .block-handle, .block:focus-within > .block-handle, .block.chatting > .block-handle, .block.editing > .block-handle { visibility: visible; }
+.block:not(.chatting) > .block-frame > :is(.block-chat, .block-foot) { display: none; }
+/* The label stands at the right edge of the content, level with the text's first line: a floated legend is no rendered legend of the fieldset,
+   so it is laid out with the text, which flows beside it. Its UID takes the outline's small dim style. */
+.block-frame > legend { float: right; max-width: 50%; margin: 0 0 0.2rem 0.8rem; padding: 0; font: 0.72rem/1.3 ui-monospace, Menlo, Consolas, monospace; color: var(--dim); white-space: nowrap; }
 .block .tag { display: inline-flex; align-items: center; gap: 0.45em; max-width: 100%; }
 .block .tag .status { font-size: 0.9rem; }
 .block .tag > span { overflow: hidden; text-overflow: ellipsis; }
-.block.in-sel legend { color: var(--sel-text); }
 .block.selected { background: var(--sel-fill); }
-.block.editing { background: color-mix(in oklab, var(--sel) 7%, transparent); box-shadow: 0 0 0 3px var(--sel-fill); }
+.block.editing { background: color-mix(in oklab, var(--sel) 7%, transparent); }
 .block-text { font-size: 0.9rem; line-height: 1.55; overflow-wrap: anywhere; }
 .block-sources { display: flex; flex-wrap: wrap; gap: 0.2em 0.8em; margin-top: 0.4rem; font-size: 0.78rem; color: var(--dim); }
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
@@ -224,6 +233,9 @@ body.tree-folded #tree-edge { display: none; }
 .chat-msg.user .msg-body { padding-left: 0; }
 .chat-msg.ai, .chat-msg.error, .chat-msg.stopped { justify-content: flex-end; }
 .chat-msg.ai .msg-body { max-width: 92%; background: var(--accent-soft); }
+/* The prune column is a sibling of the body inside the row, so the 8% the reply keeps clear on the left is counted without it: the body then
+   starts where the turn's step lines do. */
+.chat-msg.ai:has(> .prune-mark) .msg-body { max-width: calc(92% - var(--prune-col)); }
 .chat-msg.error { color: var(--red); } .chat-msg.error .msg-body { background: var(--red-soft); }
 .msg-failure { float: right; margin: 0 0 0.3rem 0.6rem; padding: 0 0.5rem; border: 1px solid currentColor; border-radius: 999px; background: var(--red-soft); color: var(--red); font: inherit; font-size: 0.85em; line-height: 1.55; cursor: pointer; }
 .msg-failure:hover, .msg-failure:focus-visible { background: color-mix(in oklab, var(--red) 18%, transparent); }
@@ -262,7 +274,7 @@ body.tree-folded #tree-edge { display: none; }
 .msg-fold[aria-disabled=true] { opacity: 0.45; pointer-events: none; }
 /* The prune switch of a step block or an AI message: dim with an eye while the session keeps it, lit with a cross once it is pruned or set to be
    with the next message. Every one stands in the same column at the right edge of its row, whatever the block. */
-.prune-mark { display: flex; justify-content: flex-end; flex: none; box-sizing: border-box; width: 3.4rem; margin: 0; padding: 0 0.3rem; border: 0; background: none; color: inherit; font: inherit; font-size: 0.7rem; line-height: 1; opacity: 0.3; cursor: pointer; }
+.prune-mark { display: flex; justify-content: flex-end; flex: none; box-sizing: border-box; width: var(--prune-col); margin: 0; padding: 0 0.3rem; border: 0; background: none; color: inherit; font: inherit; font-size: 0.7rem; line-height: 1; opacity: 0.3; cursor: pointer; }
 .prune-mark:hover, .prune-mark:focus-visible, .prune-mark.on { opacity: 0.75; }
 .prune-mark svg { display: block; width: 1.15rem; height: 1.15rem; }  /* the icon is no text, so the text of a message stays its own */
 .prune-mark .prune-cross, .prune-mark.on .prune-eye { display: none; }
@@ -271,12 +283,9 @@ body.tree-folded #tree-edge { display: none; }
 .chat-step:has(> .prune-mark) { display: flex; flex-direction: row-reverse; align-items: flex-start; }
 .chat-step > .prune-mark + .turn-step { flex: 1; min-width: 0; }
 .chatting textarea.chat-input { min-height: 3.1em; }
-/* The reply line rests as an empty line whose rule and hint come with the block's border; it joins the Tab order only with the open chat or the editor. */
-textarea.chat-input { border-top: 1px solid transparent; padding-top: 0.35rem; cursor: text; transition: border-color 0.15s; }
-.block:not(.chatting) .chat-input { height: calc(1.1em + 0.35rem + 1px); min-height: 0; line-height: 1.1; overflow: hidden; }
-.block:hover .chat-input, .block:focus-within .chat-input, .chatting .chat-input { border-top-color: var(--line); }
-.chat-input::placeholder { color: transparent; transition: color 0.15s; }
-.block:hover .chat-input::placeholder, .block:focus-within .chat-input::placeholder, .chatting .chat-input::placeholder { color: var(--dim); }
+/* The reply line stands with the chat of an active block, its hint naming its state while it is empty. */
+textarea.chat-input { cursor: text; }
+.chat-input::placeholder { color: var(--dim); }
 .session-summary:not([hidden]) { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-bottom: 0.25rem; overflow-wrap: anywhere; }
 .session-cost, .context-usage { color: var(--dim); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .context-usage { display: inline-flex; align-items: center; gap: 0.35rem; }
@@ -348,7 +357,7 @@ details.md-fold > :not(summary) { margin-left: 1.1rem; }
 .call-state { display: block; padding-left: 1.1rem; color: var(--dim); font-style: italic; }
 /* An answered response: the handle, a triangle alone under the first letter of the request's tool name, then the text the AI is sent, verbatim in an AI message's body, two lines
    of it while folded -- every body as wide as the row leaves between the handle and the column kept at the right for the prune mark. */
-.call-answer { display: grid; grid-template-columns: auto minmax(0, 1fr) 3.4rem; align-items: start; }
+.call-answer { display: grid; grid-template-columns: auto minmax(0, 1fr) var(--prune-col); align-items: start; }
 .chat-step.call-response > .call-answer > .step-line { display: block; width: auto; padding-top: 0.35rem; white-space: nowrap; }
 .call-body { grid-column: 2; background: var(--accent-soft); }
 .call-answer > .prune-mark { grid-column: 3; justify-self: end; padding-top: 0.4rem; }
@@ -556,9 +565,7 @@ body.bottom-folded #bottom-body { display: none; }
 
 /* Without a pointer to hover there is nothing to reveal: every border and control stays shown. */
 @media (hover: none) {
-  .tools, .block-foot { visibility: visible; }
-  .block, .chat-input { border-color: var(--line); }
-  .chat-input::placeholder { color: var(--dim); }
+  .tools, .block-handle { visibility: visible; }
   .row { padding: 0.3rem 0.3rem 0.3rem 0.2rem; }
   .block-ai { gap: 0.5rem 0.6rem; }
   .block-ai .pill { padding-block: 0.45rem; }
@@ -589,7 +596,7 @@ body.bottom-folded #bottom-body { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .row.flash { animation: none; outline: 2px solid var(--accent); }
   .spinner { animation-duration: 2s; }
-  .block, .block-frame > legend, .chat-input, .chat-input::placeholder { transition: none; }
+  .block, .block-handle::before { transition: none; }
 }
 </style>
 </head>
@@ -649,7 +656,8 @@ body.bottom-folded #bottom-body { display: none; }
   <dt>Ctrl/⌘+Enter</dt><dd>send · while a turn runs, queue the message for the AI's next step</dd>
   <dt>Ctrl/⌘+Shift+Enter</dt><dd>send now — stop the running turn and send the message with the queued ones, the session carrying on</dd>
   <dt>Ctrl/⌘+.</dt><dd>stop the turn</dd>
-  <dt>m · s</dt><dd>row menu · status popup of the focused block</dd>
+  <dt>m · s</dt><dd>row menu · status popup of the focused row or block</dd>
+  <dt>right click</dt><dd>row menu of a row of the outline</dd>
   <dt>Alt+Shift+arrows</dt><dd>move the row</dd>
   <dt>drag · Ctrl+drag</dt><dd>move · add a parent</dd>
 </dl></div>
@@ -1033,11 +1041,11 @@ function rowHtml(row) {
   }
   const uid = esc(row.uid), path = esc(row.path);
   return `<div class="row" role="row" tabindex="-1" aria-level="${row.depth + 1}" data-uid="${uid}" data-path="${path}" data-focus-key="row:${path}">`
-    + `<span class="cell-node" role="gridcell"><span class="twist"></span>`
-    + `<span class="handle"><button type="button" class="status"></button><span class="node-uid">${uid}</span></span><button type="button" class="chat-state" hidden></button></span>`
+    + `<span class="twist"></span>`
     + `<span class="cell-title" role="gridcell"><span class="title"></span></span>`
-    + `<span class="tools" role="gridcell"><button data-act="menu" title="add parent · add child · unlink · delete" aria-haspopup="menu">⋯</button></span>`
-    + (row.cycle ? '<span class="dupmark">(cycle)</span>' : "") + "</div>";
+    + (row.cycle ? '<span class="dupmark">(cycle)</span>' : "")
+    + `<button type="button" class="chat-state" hidden></button>`
+    + `<span class="handle" role="gridcell"><span class="node-uid">${uid}</span><button type="button" class="status"></button></span></div>`;
 }
 
 // The feature switches (`test: enabled` / `review: enabled` on the root item, or on a branch for its subtree) as they set an item's features:
@@ -1060,7 +1068,7 @@ function decorateLabel(el, it) {
 }
 
 // The chat state of an item as this tab shows it -- the server's state of its chat, the same on every page, except that a `waiting` chat holding a
-// reply this tab has not shown is `unread` -- null without a chat. One mark per state, the same on the row, a hidden chat's ▾ and a subagent's indicator.
+// reply this tab has not shown is `unread` -- null without a chat. One mark per state, the same on the row, an active block's ▾ and a subagent's indicator.
 const STATE_MARKS = { blocked: ["⏸", "blocked"], working: ['<span class="spinner"></span>', "working — the AI is answering"],
   agents: ['<span class="spinner hollow"></span>', "agents — subagents it started still run"], failed: ["⚠", "failed — the last turn ended on an error"],
   stopped: ["■", "stopped — the last turn was stopped"], unread: ["●", "unread — a reply this tab has not shown"], waiting: ["○", "waiting — for your message"] };
@@ -1082,13 +1090,18 @@ function itemState(uid) {
   const found = [[sessionState(liveOf(uid), uid, chatShown(uid)), liveOf(uid)], ...filedOf(uid).map((chat) => [STATE_ORDER.slice(0, 3).includes(chat.state) ? chat.state : null, chat])];
   return found.filter(([name]) => name).sort((a, b) => STATE_ORDER.indexOf(a[0]) - STATE_ORDER.indexOf(b[0]))[0] || [null, null];
 }
-const chatState = (uid) => itemState(uid)[0];
 // The title of a state mark names the state and, for blocked, what is asked.
 const stateTitle = (name, chat) => (name === "blocked" && chat?.asked ? `blocked — ${chat.asked}` : STATE_MARKS[name][1]);
-// The mark of the chat of `uid` away from its row -- on a hidden chat's ▾ or a subagent's indicator; the chat of a subagent not yet known is working.
-function stateMarkHtml(uid) {
-  const [found, chat] = itemState(uid), name = found || "working";
-  return `<span class="state-mark ${name}" title="${esc(stateTitle(name, chat))}">${STATE_MARKS[name][0]}</span>`;
+// The sessions the ▾ of an active block lists: every one of the item but the one shown -- the live one too over a fresh view, where it holds
+// messages -- and the mark of the first state among them, a filed one counting only while it is blocked, working or awaiting its agents.
+function listedOf(uid, fresh) {
+  const kept = liveOf(uid);
+  return [...(fresh && kept && (kept.log.length || kept.turn) ? [kept] : []), ...filedOf(uid)];
+}
+function listMarkHtml(uid, listed) {
+  const live = liveOf(uid), found = listed.map((chat) => [chat === live ? sessionState(chat, uid, false) : STATE_ORDER.slice(0, 3).includes(chat.state) ? chat.state : null, chat])
+    .filter(([name]) => name).sort((a, b) => STATE_ORDER.indexOf(a[0]) - STATE_ORDER.indexOf(b[0]))[0];
+  return found ? `<span class="state-mark ${found[0]}" title="${esc(stateTitle(found[0], found[1]))}">${STATE_MARKS[found[0]][0]}</span>` : "";
 }
 // The mark of one session, by its address -- on its chat tab's handle and on the link of a running subagent; a session not yet known is working.
 function sessionMarkHtml(address) {
@@ -1121,7 +1134,7 @@ function decorateRow(el, row) {
   decorateChatMark(el, row);
   const handle = el.querySelector(".handle");
   handle.draggable = it.parents.length > 0;
-  handle.title = it.path + (handle.draggable ? " — drag to move, Ctrl+drag to add a parent, Alt+Shift+arrows move by keyboard, ⋯ lists every action" : "");
+  handle.title = it.path + (handle.draggable ? " — drag to move, Ctrl+drag to add a parent, Alt+Shift+arrows move by keyboard, a right click on the row or m lists every action" : "");
   const title = el.querySelector(".title");
   title.textContent = title.title = it.title;
   if (state.flash === row.uid) el.classList.add("flash");
@@ -1399,12 +1412,12 @@ function endDrag() {
 
 // Markdown is rendered by `md` of the markdown renderer (markdown.js), inlined ahead of this script as the page is served.
 
-// An item's block: its statement, the files it links to, its chat, and the controls on its bottom border.
+// An item's block: its handle, its label, its statement, the files it links to, its chat, and the controls of the chat at its foot.
 function blockHtml(row) {
   const uid = esc(row.uid);
   // Focus the article, not the fieldset: Firefox otherwise tabs from the legend button back to its own group.
-  return `<article class="block" tabindex="-1" aria-label="${uid}" data-uid="${uid}" data-path="${esc(row.path)}"><fieldset class="block-frame chat-host">`
-    + `<legend><span class="tag"><button type="button" class="status"></button><span title="${uid}">${uid}</span></span></legend>`
+  return `<article class="block" tabindex="-1" aria-label="${uid}" data-uid="${uid}" data-path="${esc(row.path)}"><button type="button" class="block-handle"></button><fieldset class="block-frame chat-host">`
+    + `<legend><span class="tag"><span title="${uid}">${uid}</span><button type="button" class="status"></button></span></legend>`
     + `<div class="block-body"></div><div class="block-files"></div><div class="block-chat"></div>`
     + `<div class="block-foot"><div class="block-ai"></div></div></fieldset></article>`;
 }
@@ -2093,8 +2106,7 @@ function decorateChat(el, h) {
   if (!chat) {
     setHtml(box.querySelector(".reply-media"), "");
     setHtml(box.firstChild, h.tab ? '<div class="chat-msg note"><span class="spinner"></span> reading the session…</div>' : "");
-    const live = Boolean(kept && (kept.log.length || kept.turn)), count = h.tab ? 0 : filedOf(h.uid).length + (live ? 1 : 0);
-    setHtml(tools, count ? `<button type="button" class="pill chat-show" title="pick a session of the item — every one is kept">${chatState(h.uid) ? stateMarkHtml(h.uid) : ""}▾${count > 1 ? ` ${count}` : ""}</button>` : "");
+    setHtml(tools, "");  // a block at rest shows no control: the item's sessions are listed by the ▾ of the active block
     return;
   }
   const connector = state.model.connectors[chat.connector], advanced = advancedModes(chat.connector), running = busy(chat), several = Object.keys(state.model.connectors).length > 1;
@@ -2114,7 +2126,10 @@ function decorateChat(el, h) {
       : none ? "cancel — nothing was sent, the chat is hidden" : "hide the chat here — ▾ lists it again, nothing is lost"}">${none ? "cancel" : "▴ done"}</button>`;
   // The failure pill (ORCHESTRATOR-FAILURE-PILL): the chat's last turn failed; the reply line stays free, a send starts the next turn.
   const failure = !running && kept?.failure, failurePill = failure ? `<button type="button" class="pill chat-failure" title="${esc(`the last turn failed at ${failure.phase}: ${failure.diagnosis}`)} — click to show the message">⚠ ${esc(failure.phase)} failed</button>` : "";
-  setHtml(tools, sendPill + statePill + failurePill + (editing ? `<span class="pill save-mark" data-uid="${esc(h.uid)}"></span>` : "")
+  // The ▾ of the item's other sessions: the earlier conversations stay reachable in the active block, over a fresh view too.
+  const listed = h.tab ? [] : listedOf(h.uid, Boolean(chat.fresh)), showPill = listed.length || (!h.tab && state.legacy.includes(h.uid))
+    ? `<button type="button" class="pill chat-show" title="pick a session of the item — every one is kept">${listMarkHtml(h.uid, listed)}▾${listed.length > 1 ? ` ${listed.length}` : ""}</button>` : "";
+  setHtml(tools, sendPill + statePill + failurePill + showPill + (editing ? `<span class="pill save-mark" data-uid="${esc(h.uid)}"></span>` : "")
     + `<span class="pill chat-pill${running ? " busy" : ""}">`
     + `<button type="button" class="chat-setup" title="${several ? "connector" : esc(connector.label)} · model · effort — click to change">`
     + [several && connector.label, connector.models.find((m) => m.id === chat.model)?.name ?? chat.model, effortsOf(chat.connector, chat.model).includes(chat.effort) && chat.effort]
@@ -2192,12 +2207,13 @@ function openChat(row, picked = false) {
   focusChat(row.path);
 }
 
-// The ▾ of a hidden chat lists the item's sessions, even a single one: the live one marked, every other -- an earlier conversation, a
-// session a delegation began, with the turn that began it -- beside its tab mark ⧉, which opens it in a chat tab without making it the live
-// one; only a pick shows one in the block. An item holding a wire log of the earlier layout lists that legacy log too.
+// The ▾ of an active block lists the item's sessions but the one it shows, even a single one: over a fresh view the live one first, marked,
+// then every other -- an earlier conversation, a session a delegation began, with the turn that began it -- beside its tab mark ⧉, which opens
+// it in a chat tab without making it the live one; only a pick shows one in the block. An item holding a wire log of the earlier layout lists
+// that legacy log too.
 function showHidden(row, anchor) {
-  const kept = liveOf(row.uid);
-  if (kept || filedOf(row.uid).length) openConversationMenu(row, kept, Boolean(kept && (kept.log.length || kept.turn)), anchor);
+  const kept = liveOf(row.uid), fresh = Boolean(chatAt(row)?.fresh);
+  openConversationMenu(row, kept, Boolean(fresh && kept && (kept.log.length || kept.turn)), anchor);
 }
 const logTitle = (log) => firstLine(log.find((m) => m.text && m.role !== "link")?.text).slice(0, 120);
 function startedLabel(started) {
@@ -2219,9 +2235,11 @@ function openListed(address) {
   if (state.chats.has(address)) openChatTab(address);
   else toast(`session ${address} no longer exists`);
 }
+// The block shows the resumed session once the server made it the live one -- unless it was put back at rest meanwhile.
 async function resumeConversation(row, address) {
+  const view = state.views.get(row.path);
   await updateChat(row.uid, { resume: address });
-  openChat(row, true);
+  if (state.views.get(row.path) === view) openChat(row, true);
 }
 
 // Hiding keeps the text typed in the reply line for when the chat shows again; a fresh conversation hides without a trace.
@@ -2543,13 +2561,19 @@ async function finishEditing(row) {
   await flushAll();
 }
 
-// The reply field is entered by click or by focus: in the editor it ends the edit, at rest it opens the chat — a new, fresh conversation
-// when the item's chat holds messages and is shown nowhere in this tab, the old one filed behind ▾ by the first send; a running turn is joined instead.
+// The reply field entered, by click or by focus, while the statement is edited ends the edit.
 function enterReply(el) {
-  if (el.dataset.session) return;  // a chat tab's line is its session's: nothing to open
+  if (el.dataset.session) return;  // a chat tab's line is its session's
   const row = { uid: el.dataset.uid, path: el.dataset.path };
   if (state.editing === row.path) finishEditing(row);
-  else if (!chatAt(row)) openChat(row);
+}
+
+// The handle activates the block -- its chat shown with the reply line and the controls: a new, fresh conversation when the item's chat
+// holds messages and is shown nowhere in this tab, the old one filed behind ▾ by the first send; a running turn joined instead -- or puts an
+// active block back at rest, never while a turn of its chat runs.
+function toggleBlock(row) {
+  if (!state.views.has(row.path) && state.editing !== row.path) return openChat(row);
+  if (!busy(chatOf(row.uid))) closeChat(row);
 }
 
 // The setup the menu stands at: the chat's own until another connector or model is clicked, a connector of its own starting from its
@@ -2603,7 +2627,11 @@ function resetChat(chat, strength) {
 
 function decorateBlock(el, row) {
   const it = item(row.uid), selected = state.panel && row.path === state.path, editing = state.editing === row.path;
-  el.tabIndex = el.querySelector("legend .status").tabIndex = selected ? 0 : -1;
+  const handle = el.querySelector(":scope > .block-handle"), active = editing || state.views.has(row.path);
+  el.tabIndex = el.querySelector("legend .status").tabIndex = handle.tabIndex = selected ? 0 : -1;
+  handle.setAttribute("aria-expanded", String(active));
+  handle.title = active ? "put the block back at rest — its chat is kept" : "activate the block — its chat with the reply line";
+  handle.setAttribute("aria-label", handle.title);
   el.classList.toggle("selected", selected);
   el.classList.toggle("in-sel", selected || Boolean(state.path && row.path.startsWith(state.path + "/")));
   el.classList.toggle("editing", editing);
@@ -3981,8 +4009,19 @@ tree.addEventListener("click", (event) => {
     if (!state.chats.has(address)) return;
     if (address === state.live.get(row.uid)) openChat(row, true);
     else openChatTab(address);
-  } else if (act && act.dataset.act === "menu") openRowMenu(row, act);
-  else if (!act) select(row.uid, row.path, { panel: false });
+  } else if (!act) select(row.uid, row.path, { panel: false });
+});
+// The row menu opens on a right click on the row, in place of the browser's own menu; the row it opens on is selected, the content pane left alone.
+tree.addEventListener("contextmenu", (event) => {
+  const el = event.target.closest(".row[data-path]");
+  if (!el) return;
+  event.preventDefault();
+  const row = rowOf(el);
+  select(row.uid, row.path, { panel: false });
+  const open = () => { if (state.selected === row.uid) openRowMenu(row, selectedRowEl() || el); };
+  // A browser raising its menu on the press (Linux) would light-dismiss the popover on the release: open it after the release instead.
+  if (event.buttons & 2) window.addEventListener("pointerup", () => setTimeout(open, 0), { once: true, capture: true });
+  else open();
 });
 // A single click selects the row and leaves the content pane alone: the double click activates the row's panel.
 tree.addEventListener("dblclick", (event) => {
@@ -4148,6 +4187,7 @@ doc.addEventListener("click", (event) => {
   if (view) { if (target.closest('[data-act="close"]')) closeFile(view.dataset.file); return; }  // a file view is edited on double click only
   const uid = el.dataset.uid;
   const path = el.dataset.path;
+  if (target.closest(".block-handle")) { toggleBlock(state.docRows.find((r) => r.path === path)); return; }
   if (target.closest(".block-ai, .block-chat")) return;  // the chat component's own
   if (target.closest("legend .status")) {
     if (state.editing !== path) select(uid, path, { origin: "doc", focus: "block" });
@@ -4346,7 +4386,7 @@ document.addEventListener("keydown", (event) => {
   if ((event.key === "m" || event.key === "s") && row) {
     const host = pane.querySelector(`[data-path="${CSS.escape(row.path)}"]`);
     event.preventDefault();
-    if (event.key === "m") openRowMenu(row, host.querySelector(inDoc ? "legend .tag" : "[data-act=menu]"));
+    if (event.key === "m") openRowMenu(row, inDoc ? host.querySelector("legend .tag") : host);
     else openStatusPopup(row, host.querySelector(".status"));
     return;
   }

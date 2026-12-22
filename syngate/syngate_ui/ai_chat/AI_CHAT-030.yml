@@ -6,4 +6,4 @@ test: {hide: 56247ca4c28a265c5f2d9c2652a0dde89cd86012460b004667190a04c1dc6bd5, h
 review: 3d5c53d4ff343c7c1fbad42a0d28422144d7e5b31f6ebd915e9ede12c108c51f
 ---
 Chat pill
-leads the block's strip, its role following the context: `▴ done` while the statement is edited, `cancel` on an open chat holding no turn yet and `▴ done` on one holding turns — each closing the editor and the chat, which keeps its history and session, and becoming `▾`, which lists the item's conversations — `■ stop` while a turn runs, and a green `➤ send` while the reply line holds text, whatever the chat's state; the strip holds no other send pill.
+leads the block's strip, its role following the context: `▴ done` while the statement is edited, `cancel` on an open chat holding no turn yet and `▴ done` on one holding turns — each closing the editor and the chat, which keeps its history and session — `■ stop` while a turn runs, and a green `➤ send` while the reply line holds text, whatever the chat's state; the strip holds no other send pill.

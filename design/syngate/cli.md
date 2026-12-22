@@ -29,6 +29,10 @@ is their genuine spelling rather than a second implementation.
 - `syngate context <UID>` — print the same seed layout as a fresh chat: full query views for the
   focus and its ancestors, and a UID-and-title outline for descendants. Include eligible files
   whole, without a file budget or model services.
+- `syngate content <UID> [--depth N]` — the opposite direction of `context`, as the content panel lays it out: the
+  query views of the item and of its descendants, depth first in sibling order, each once under a parent on its shortest
+  path from the item, down to N levels below it — 0 for the item alone, all of them without `--depth`. No prompt head,
+  test switch or files; the views of the last level shown still name their children for a further call.
 - `syngate test <UID…> [--build-dir DIR] [--coverage-out FILE]` — run the routines bound to leaf
   items (literals or glob patterns) without stamping: pytest routines by node id in one process,
   Catch2 cases by an OR of their tag pairs in one run per test binary. With `--coverage-out` the

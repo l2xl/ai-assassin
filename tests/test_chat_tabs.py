@@ -210,7 +210,7 @@ def test_an_off_context_session_the_user_starts_opens_its_selected_tab_at_once_a
     base, app = server
     page = routed_page(server, chrome, scripted := Matching())
     enter_reply(page, "LEAF-001")
-    page.eval("document.querySelector('#doc .block[data-uid=\"ROOT\"] .chat-input').click()")
+    enter_reply(page, "ROOT")
     send(page, "LEAF-001", "hello")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
     assert page.eval(TABS) == []
@@ -281,6 +281,7 @@ def test_a_context_bound_session_opens_in_a_tab_on_demand_by_the_setup_menu_the_
     # the session list of the item: a tab mark beside each entry, no session made the live one
     page.eval("document.getElementById('tab-doc').click()")
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
+    enter_reply(page, "LEAF-001")  # a fresh view: the live session behind its ▾
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').click()")
     entries = "[...document.querySelectorAll('#status-menu [data-chat-open]')].map((b) => b.dataset.chatOpen)"
     assert page.eval(entries) == ["LEAF-001/1"]
@@ -373,6 +374,7 @@ def test_a_session_the_server_drops_keeps_its_tab_headed_session_removed_and_a_s
     page.wait(f"{pane('LEAF-001/1')}?.querySelector('.chat-msg.ai')")
     page.eval("document.getElementById('tab-doc').click()")
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
+    enter_reply(page, "LEAF-001")
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-show').click()")  # the list of the item's sessions, open while the session goes
     assert call(base, app, "/api/chat/LEAF-001/1", {"erase": True})[0] == 200  # dropped by the server, not by this page
     page.wait(f"{pane('LEAF-001/1')}.querySelector('.chat-tab-gone')")

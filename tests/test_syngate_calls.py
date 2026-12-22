@@ -358,3 +358,38 @@ def test_context_reads_the_seed_with_every_selected_items_query_fields(cli, caps
         synthetic.seed_context(items, "LEAF-009")
     assert run("context", "BRANCH") == 0 and capsys.readouterr().out == seed
     assert run("context", "LEAF-009") == 1
+
+
+@pytest.mark.syngate("SYNGATE-API-CONTENT")
+def test_content_reads_an_item_and_its_descendants_with_their_query_fields_down_to_a_depth(cli, capsys, syngate_tree):
+    run, syngate_dir = cli
+    _, make_item = syngate_tree
+    make_item(syngate_dir, "LEAF-002", "Résumé\n\nIt shall follow.\n", parents=("BRANCH",))
+    make_item(syngate_dir, "LEAF-003", "It shall end.\n", parents=("LEAF-002", "ROOT"), order=30, tests=None)
+    items, _ = syngatelib.load_tree(syngate_dir)
+    # LEAF-003 stands under ROOT, its nearest parent, never again under LEAF-002 -- so a lower depth shows a subsequence of a higher one
+    assert synthetic.content_items(items, "ROOT") == [("ROOT", 0), ("BRANCH", 1), ("LEAF-002", 2), ("LEAF-001", 1), ("LEAF-003", 1)]
+    assert synthetic.content_items(items, "ROOT", 1) == [("ROOT", 0), ("BRANCH", 1), ("LEAF-001", 1), ("LEAF-003", 1)]
+    assert synthetic.content_items(items, "ROOT", 0) == [("ROOT", 0)]
+    assert synthetic.content_items(items, "BRANCH") == [("BRANCH", 0), ("LEAF-002", 1), ("LEAF-003", 2)]  # levels count from the item read
+    sections = lambda *uids: "".join(synthetic.item_section(synthetic.item_view(items, uid)) for uid in uids)
+    assert synthetic.content(items, "ROOT", 1) == sections("ROOT", "BRANCH", "LEAF-001", "LEAF-003")
+    assert synthetic.content(items, "BRANCH") == sections("BRANCH", "LEAF-002", "LEAF-003")
+    for depth in (-1, "1", 1.5, True):
+        with pytest.raises(syngatelib.tree_error, match="depth"):
+            synthetic.content_items(items, "ROOT", depth)
+    with pytest.raises(syngatelib.unknown_uid):
+        synthetic.content(items, "LEAF-009")
+
+    assert synthetic.apply_call(items, "BRANCH", {"tool": "content", "uid": "@"}) == "- content of BRANCH:\n" + synthetic.content(items, "BRANCH")
+    assert synthetic.apply_call(items, "BRANCH", {"tool": "content", "uid": "ROOT", "depth": 1}) == "- content of ROOT:\n" + sections("ROOT", "BRANCH", "LEAF-001", "LEAF-003")
+    schemas = synthetic.call_schemas(synthetic.load_prompts())
+    asked = [{"tool": "content", "uid": "ROOT", "depth": 2}]
+    assert synthetic.parse_reply({"kind": "calls", "calls": asked}, schemas=schemas) == ("calls", asked)
+    with pytest.raises(synthetic.protocol_error):
+        synthetic.parse_reply({"kind": "calls", "calls": [{"tool": "content", "uid": "ROOT", "depth": "two"}]}, schemas=schemas)
+
+    capsys.readouterr()
+    assert run("content", "ROOT", "--depth", "1") == 0 and capsys.readouterr().out == sections("ROOT", "BRANCH", "LEAF-001", "LEAF-003")
+    assert run("content", "ROOT", "--depth", "-1") == 1 and "depth" in capsys.readouterr().err
+    assert run("content", "LEAF-009") == 1

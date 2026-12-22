@@ -3,14 +3,17 @@
 The chat is a part of the item's content panel rather than a window opened next to it: the block
 shows the item's live session. The item's description is the first message of the exchange: it is
 shown once, as the content itself, since it is already in the seed context, and the replies follow
-it inside the panel (`.block-chat` under the description, the controls on the panel's bottom-left
-border, `.block-ai`).
+it inside the panel (`.block-chat` under the description, the controls at the active block's foot,
+`.block-ai`); a block at rest shows none of it.
 
 ## Starting a chat
 
+- **By the handle.** A click on the block's handle activates it, showing the chat with the reply
+  line, the focus in it; a click on the handle of an active block hides the chat again, unless a
+  turn runs.
 - **By editing.** The page draws no line between editing the item and chatting about it: the
   editor and the chat are one interaction with one `▴ done`. Entering the editor shows the chat
-  with the AI controls on the bottom border — connector · model · effort (`.chat-setup`), the
+  with the AI controls at the block's foot — connector · model · effort (`.chat-setup`), the
   permission switches (`.chat-mode`) — so the setup can be chosen before anything is sent; the
   statement is sent by Ctrl/⌘+Enter, the strip holding no send pill while it is edited. Which
   conversation it shows depends on whether a chat is active in the block:

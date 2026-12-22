@@ -225,7 +225,7 @@ SKILLS = live_mapping(lambda: skills_of(load_prompts()))
 PROMPTS = live_mapping(lambda: prompt_texts(load_prompts()))
 CALL_BLOCK_RE = re.compile(r"```syngate[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL)
 TOOLS = {"add": ("uid", "description"), "edit": ("uid",), "remove": ("uid",), "move": ("uid", "to"), "rename": ("uid", "new_uid")}
-QUERIES = {"query": ("uid",), "context": ("uid",), "skill": ("name",)}
+QUERIES = {"query": ("uid",), "context": ("uid",), "content": ("uid",), "skill": ("name",)}
 # The mark of the statement a seed context is formed for, the exchange's own item; a `context` call of another item names its own label instead.
 ACTIVE_LABEL = "active item"
 RUNS = {"test": ("uid",)}
@@ -605,6 +605,42 @@ def item_view(items, uid, *, children=None):
             **({} if item.tests is None else {"tests": [name or "" for name in item.tests]}),
             **({} if item.setup is None else {"setup": dict(item.setup)})}
 
+
+def content_items(items, uid, depth=None):
+    """[(uid, level)] of an item's content as the content panel lays it out: the item at level 0, then its descendants depth first in sibling
+    order, each once under a parent on its shortest path from the item, down to `depth` levels below it -- all of them without one."""
+    if uid not in items:
+        raise syngatelib.unknown_uid(f"unknown UID '{uid}'")
+    if isinstance(depth, float) and depth.is_integer():
+        depth = int(depth)
+    if depth is not None and (isinstance(depth, bool) or not isinstance(depth, int) or depth < 0):
+        raise syngatelib.tree_error("depth must be a whole number of levels, 0 or more")
+    children, levels, frontier = syngatelib.children_map(items), {uid: 0}, [uid]
+    while frontier:  # each item's shortest distance from the addressed one
+        reached = []
+        for node in frontier:
+            for child in syngatelib.sorted_children(items, children, node):
+                if child not in levels:
+                    levels[child] = levels[node] + 1
+                    reached.append(child)
+        frontier = reached
+    selected, placed = [], set()
+
+    def down(node):
+        selected.append((node, levels[node]))
+        placed.add(node)
+        if depth is None or levels[node] < depth:
+            for child in syngatelib.sorted_children(items, children, node):
+                if child not in placed and levels[child] == levels[node] + 1:
+                    down(child)
+
+    down(uid)
+    return selected
+
+def content(items, uid, depth=None):
+    """An item's content as the AI reads it: the `@UID` section of the query view of every item `content_items` selects, in its order."""
+    children = syngatelib.children_map(items)
+    return "".join(item_section(item_view(items, selected, children=children)) for selected, _ in content_items(items, uid, depth))
 
 def is_query(call):
     return call["tool"] in QUERIES
@@ -1015,6 +1051,8 @@ def apply_call(items, anchor, call, syngate_dir=None, measure=None, library=None
         root = Path(syngate_dir).parent if syngate_dir else None
         seed = seed_context(items, uid, root=root, head=seed_head(connection, library), label=call.get("label"), heavy=heavy)
         return f"- context of {uid}:\n{seed}"
+    if tool == "content":
+        return f"- content of {uid}:\n{content(items, uid, call.get('depth'))}"
     if tool == "add":
         parent = at(call.get("parent") or "@")
         family = syngatelib.sorted_children(items, syngatelib.children_map(items), parent) if parent in items else []

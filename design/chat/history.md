@@ -8,18 +8,20 @@ own log, session and setup, by their addresses; the page reads them as summaries
 `chats` marked `filed`: `address`, `started`, `title` — the first line of the first message —
 `messages` and `origin`). A conversation is
 filed, never erased, by whatever begins a new one: the first send of a new conversation shown
-by the reply line or the editor on a hidden chat, `＋ New chat`. A conversation without messages
+by the handle or the editor on a hidden chat, `＋ New chat`. A conversation without messages
 is not kept. A conversation and a session are one thing: the filed ones include the sessions
 delegations began, each listed with the turn that began it and a tab mark `⧉` opening it in a chat
 tab without resuming it; resuming one makes it the item's live session.
 
 The `▴ done` pill (`.chat-hide`, dim, never green, titled `hide the chat here — ▾ lists it again,
 nothing is lost`) is the only state pill besides `■ stop`: it closes whatever is open in the block —
-the editor, its statement saved, and the chat — and becomes `▾` (`.chat-show`) on the bottom-left
-border. Text left in the reply line is kept by the tab, in memory, and is back in the line when
-the item's chat shows again. `▾` is the way back to what was
-said: it always opens the drop-down of the item's conversations, even when it holds a single one
-(`conversations`, `data-chat-resume`, the live one first marked `●` unless it is empty, the filed
+the editor, its statement saved, and the chat — and puts the block back at rest, which shows no
+control. Text left in the reply line is kept by the tab, in memory, and is back in the line when
+the item's chat shows again. `▾` (`.chat-show`) is the way back to what was said: it stands in the
+strip of an active block whenever the item has a session besides the one shown — so over a fresh
+view, the conversation the handle or the editor began, the live one is reachable too — and opens
+the drop-down of those sessions, even when it holds a single one (`conversations`,
+`data-chat-resume`, over a fresh view the live one first marked `●` unless it is empty, the filed
 ones `○` by their addresses, each `title · N messages · time` — `by <turn>` ahead of the time for
 one a delegation began, the time of day for a conversation begun today, the date before it
 otherwise — with its tab mark `⧉` beside it (`data-chat-open`), and, for an item holding a wire

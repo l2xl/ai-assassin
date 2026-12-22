@@ -1,8 +1,8 @@
 ---
 parents: [SYNGATE-API]
 order: 70
-test: 1bd6df558fdc73b8cd565b244d5636901da2a1ffdbe201734935544950d15c8d
-review: 4c3f8757658fed959b98edd2108d34162ef47018a3e0a1ae3c196a2c5e3808ae
+test: efd421f670dacce9e79464dd5939883fd70c2d15e7b572fa33c511b5dc24544c
+review: 3faec8b288a68dbc4a45cb7b49e6f2fe1f0c34940b8ff7b25f41bfacc7ffc2bc
 ---
 Syngate context
 returns an item's AI-context exactly as an AI call anchored at the item is seeded from it, the item marked as the active item or, where the call names a `label`, as that label says.

@@ -1,7 +1,8 @@
 ---
 parents: [SYNGATE-WEB-API]
 order: 110
-test: ~
+test: e238eb3675d50b3a6be70304be9c7318d9afb5384c953db46b78ac5b50f025cc
+review: c14ccf7cf13d1d443a496d5b35f1da666b6dde291f0c290e536190849f92482a
 ---
 Item content snapshot
 `GET /api/syngate/content` returns the named item's content as the Syngate content call selects it, each item as its query view with its level below the named one, refusing an unknown item and a depth that is no whole number of levels.

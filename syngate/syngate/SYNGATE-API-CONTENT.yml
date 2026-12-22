@@ -2,7 +2,8 @@
 parents: [SYNGATE-API]
 order: 80
 sources: [src/ai_scratcher/synthetic.py, src/ai_scratcher/syngate.py, src/ai_scratcher/prompts/syngate_api.md]
-test: ~
+test: 6cb753a899c07e830a8d16065061e0ddc119f5502a01bf34c3797fd34ad69f23
+review: 5c1ebefb47c5bf3a9a2b3ad55bc08e6af47a8e6400b66dea05710951c299b396
 ---
 Syngate content
 returns an item and its descendants as the content panel lays them out, each with every field of `query`, down to the `depth` levels below the item a call names — all of them where it names none.

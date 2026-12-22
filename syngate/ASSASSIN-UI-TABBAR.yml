@@ -2,6 +2,7 @@
 parents: [ASSASSIN-UI]
 order: 210
 sources: [src/ai_scratcher/assassin_ui.html]
+review: 9011f82a631a97d7b9b280260192db815f1d4cf7d0a4c2a981349acac1f1d3d8
 ---
 Tab bar
 is the strip of tab handles heading both tab panels.

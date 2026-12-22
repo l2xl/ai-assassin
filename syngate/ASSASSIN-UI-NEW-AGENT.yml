@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-MAIN-TABS]
 order: 10
-test: {draft: ~, tools: ~}
+test: {draft: f3fc59a1ee66b4c63849de9d97d97d0a6d009fa9d56fded22851c05b34193282, tools: 73e58023641d10a5946095dd8a81a2ce6f43d2af544a159eb86edd3ed75ebff0}
+review: dc6845e9c28d23614c2ab60183436bf4fa4cb2d1c940cc1791a07137f70a5ad6
 ---
 New off-context agent button
 immediately left of `?` opens and selects a separate blank chat tab on every click. Its first send starts a user session with the project's offered tools and skills, without a DAG seed, source item or link in another chat.

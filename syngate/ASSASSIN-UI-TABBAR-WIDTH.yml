@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TABBAR]
 order: 10
-test: ~
+test: c535d2810286bf056eb9dc4a89caa0d7c3f7492b71af4f0de0e9c967f1968ddc
+review: 08a7072043b9d908c462abcddfea3161dd8544ce3f4d4b9f35d387f274865fc6
 ---
 Tab handle width
 is bounded, a longer caption cut with an ellipsis and whole in the handle's tooltip.

@@ -1,7 +1,7 @@
 ---
 parents: [SYNGATE-API]
-test: 396c8faf6b5a602d0c9a9ed22e6a113b94b6b3630dea80624f34748c676fb78b
-review: 29864651f2350848affdb3ade9bd175e0e8140af1094246957a144d628616358
+test: ad5d7eb4d7abffc2bc71cebe931505dcf73c3629adb8c8027c9582c9464f7953
+review: dac6b3dd41dc9ce493626915e84038cc710d83bf911453c7ab235d5390cabd6b
 ---
 Add thesis
 is the syngate API call adding a new item under a parent, its test bindings named as `edit` names them: the default binding when none are given and the parent's test feature is on, none for an empty list.

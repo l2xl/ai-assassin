@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TREE-ROW]
 order: 50
-test: {live: ~, filed: ~}
-review: 227f17e02a836b2427134144db4bd0e0bc6b8d3c48892f581e8c35a627a471c3
+test: {live: d8a4970e8efbb2273b6a7a626042d241bf9f8874f7731f08542e41a1f02407b2, filed: 20ea3229974f5b16f61cce1cf4fe05eca86f3d2ab475e4b77835ed0c80de43e8}
+review: 738e6e229201aa7b537f47195698925cd910c13faa62b70a896c06402d8339fc
 ---
 Chat state mark
 shows, while the item has a chat, the state of the session it represents; clicking it reveals that session in the block if live, even over a fresh view, or opens or selects its tab if filed, leaving the live session unchanged.

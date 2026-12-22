@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-TAB]
 order: 40
-test: ~
+test: fea14a9a7674dc4bee88dfad95940a56ec882ed4dfa05167f5bbacfe4abf4383
+review: da2d096cc42ceca43adb4798ae94049e43e6965d75eba33db322b44d7b5d53f8
 ---
 Removed session tab
 keeps what it shows under the head `session removed` and sends nothing once the server drops its session on its own — its item removed or renamed, its chat deleted from another page.

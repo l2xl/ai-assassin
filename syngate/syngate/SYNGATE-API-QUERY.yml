@@ -2,8 +2,8 @@
 parents: [SYNGATE-API]
 order: 60
 sources: [src/ai_scratcher/synthetic.py, src/ai_scratcher/prompts/syngate_api.md]
-test: f8a8d5bf4314becf025aee38b50aef756b67c2e4426ac0164866ae5e1188b5ac
-review: 54d880cec6edebf57902d933a7376aa4be51983b07ec18e3d95c50424b861ce2
+test: c610419d119d498083c712e8939309b66effe643b49cd7e8b8fc5211de025513
+review: c12e98f506845b4f47f292fb32e8bb75528cc8794d3628b70a36e9d4b87b9069
 ---
 Syngate query
 returns an item's header, description, parents, children in sibling order, for an item carrying any the names of its test bindings and, for an item carrying one, its test setup.

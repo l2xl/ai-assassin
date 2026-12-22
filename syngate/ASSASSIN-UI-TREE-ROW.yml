@@ -1,7 +1,7 @@
 ---
 parents: [ASSASSIN-UI-TREE]
-test: fa0b7cb81fe521829362efc09622cf8c55f5fe4d83ba9512da9abf68f8c3c826
-review: 2504ac58b2bcb7b76c612ea93566e5e64e2b161e9329529300265bd602aa6412
+test: 0eba664523c2c85b7ef079f2081e5332f3289a92fdc0bfd3b4107374723113eb
+review: 93dfcef34bc5bd0551fb65a3fdae804b879fbeb40e619b70fdf0090667cf099c
 ---
 Tree row
 is the compound outline item joining the row title and the common item label on one line: left to right, the collapse mark of a branch or the dot of a leaf, the title, the chat state mark and, at the row's right end, the label, its icon closing the line, nothing else.

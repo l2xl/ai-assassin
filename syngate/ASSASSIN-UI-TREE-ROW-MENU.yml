@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TREE-ROW]
 order: 80
-test: ae908ead3a90b6bf784e054ba0d709e8766b7c380fb7ea9cce716ca21dc60dce
-review: 39d0bdd692e7674f40c2a3c1979a333abb05e2f184143e70c821792d886bcf40
+test: 9627185c4d646ad2a1a564048a1a38a7661cc2c0b628dc7877b26309c3b94474
+review: b78f54eb0811bc0719d919a8f9c66237a8f75fc85eeefd48bf8ac2beba5e825f
 ---
 Row menu
 opens on a right click on the row, in place of the browser's own menu, and stays open once the button is released, as an explicit drop-down of the item's structure actions, none of them one click away on the row itself; the row holds no menu button.

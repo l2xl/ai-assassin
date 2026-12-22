@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-BOTTOM, ASSASSIN-UI-TABBAR]
 order: 50
-test: ~
+test: 7894dd2e1344f6c29d9f68653b352e407ac77f0c5b0a71cafd5512b716d05573
+review: f8b7684b9e42a7c770134f071e2b31febefef04cd29b36b6fc65cd5174ad4fcc
 ---
 Bottom tab groups
 gather the test run consoles into one group and the chat run logs by their session's item, an off-context session's log by its agent.

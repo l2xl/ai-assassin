@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI, ASSASSIN-UI-TREE-ROW]
 order: 30
-test: c511b9441f6671cb52004c8c9c86a4e04edcc3e0484fb9b4287ac12c83f77eee
-review: aaa0f89755225d43990b94841e774d7a535c5e073ef5da699e3ab5142bc95188
+test: 1cef6c6c5aad5be7e945f24a7b9b99ed06429e49bb6e9ac7af7da3a46356ac2b
+review: b6b75640902a4cef7565b9f8914bebbf30359eef018317ca1f60c1553bf4b71b
 ---
 Common item label
 is the UID followed by one composite status icon — the test status as its fill, the review state as its glyph — wherever an item is shown.

@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TABBAR]
 order: 40
-test: ~
+test: 4257a3be8b2dcf2b7f70ee98aec581905d3f8cb588150698951999d5fe8905dc
+review: 7fdbee1a5e145c00d88813537bb69157ac0742640dc81f9507e74fca42bf594c
 ---
 Tab strip wheel scrolling
 turns the mouse wheel's vertical turn over a strip wider than its panel into the strip's sideways scroll.

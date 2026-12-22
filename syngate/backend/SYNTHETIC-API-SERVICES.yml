@@ -1,8 +1,8 @@
 ---
 parents: [SYNTHETIC-API]
 order: 30
-test: 5990faeff9b2fe3186cacf949213b1ea5b99d4f4563dc4d867e90bc03eeb54fc
-review: a1410717722a2a7231e28c19d17e2edb2cef580b7dcf9c3378d5e0d1d1f81ff5
+test: 2362dc9a284545f0900525fbcb2750480fee833ea8236f5c93e2ebd2f5f895cc
+review: 58941baca533b102c50b94b4436dc5447b9f9bd33914b3441aba5bc6e1a1ace2
 ---
 Services snapshot
 at `GET /api/synthetic/services` returns current role locators, unserved reasons and non-idle chats, including before the first turn.

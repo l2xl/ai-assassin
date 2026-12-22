@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-BOTTOM]
 order: 60
-test: ~
+test: adcda851a32efb0309ad97c5049af584590ad67bd8d21797609b273f5f9bc083
+review: 812771bdfe5521a475e1aa3a1324a94bc8ba91dfbcbc6a44a55cd76a00c166b1
 ---
 Bottom panel scheme
 follows the page's light and dark schemes, its consoles and logs light under a light system preference.

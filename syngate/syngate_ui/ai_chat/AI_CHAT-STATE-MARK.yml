@@ -1,7 +1,7 @@
 ---
 parents: [AI_CHAT-STATE]
-test: 559b394d43dd0dbcd0ec1a0aa8cad7b9d007e3fbc0c68e128f8d37859f1d7144
-review: 6d7b406a26fced555aee112622f0b8ad790fb710499f89114b5c5d444e027eb7
+test: 74f63decc30cc1a0dba7519637b0a8227144005aa396e0b9a6d38deb0ce0c33e
+review: 4b01483ddc7b7159dcfff161332b7788bf322aab801412a25ada4bff6f48eb80
 ---
 State mark
 is the same on the outline row, on the `▾` of an active block and on a subagent's indicator.

@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-BOTTOM]
 order: 10
-test: 9e02d9d545fcec02254171e0af93fd611a4b2fe3c740531c468abaafc5e861ca
-review: 4bca4fcd1b34746b6ab66ad98212c0f9300a316738424ed516d3c84c4d3a0d93
+test: 8178507ce09d96e003ce488ef3e7c2fff391844aade2a7e85cd9662806ce1485
+review: 15e883bd7fd144568c5a55ef613ff6d816dd042bcaefd31616d5eaaf8a76b255
 ---
 Bottom hide mark
 ▾, a round mark centred over the bottom splitter near its right end, folds the panel to a triple-stripe handle at the window's bottom-left corner, whose click unfolds the tab strip; the strip stays while the pointer hovers it, and a click on a tab there shows the panel with that tab.

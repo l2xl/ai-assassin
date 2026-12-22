@@ -1,7 +1,8 @@
 ---
 parents: [SYNGATE-MODEL]
 order: 70
-test: ~
+test: a474e9535f28f7d0ab40b98ec47a27ee21c8ea1cdd0e1b850b97b71319a2f37f
+review: 86e8fb8b85208d66bc7dc2e5fb2813700faa3fea9e3687616e6ddfc359f8eaa8
 ---
 Legacy kind attribute
 of an item file is read without a problem and ignored, and dropped when the item is next written.

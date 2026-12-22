@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TABBAR]
 order: 20
-test: ~
+test: 556db46761543131f8826b93b9a2cee2c21be2c4f0c267991f66bec50e17e047
+review: cfbc19723e10ad72d4681daa6cee033eeff66982a662f724f936548b5057551f
 ---
 Tab group
 collapses the tabs a panel gathers under one key into one handle showing its front tab, whose ▾ drop-down lists every tab of the group to select or close; a group of one tab is a plain tab.

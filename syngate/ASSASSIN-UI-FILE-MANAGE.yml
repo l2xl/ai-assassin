@@ -1,8 +1,8 @@
 ---
 parents: [SYNGATE]
 order: 120
-test: 6e513bb3d4a0c7ea36a600a67e4001e7f5dbd32f60ee164c447bb88e71a03e0e
-review: 6874d299cdccd8f2c13de5841a1516c5257ccedb32d8f5028f48fc7914f193b4
+test: aa122db722f010cba02f0c52bd50926b62b443c38d5168f41283727997b68cab
+review: 23746091dbea06c426ccfb714b97fdf36d42a289c19860441925e5e1ea5f29c0
 ---
 Item file management
 by the page creates a new item file under a chosen parent and removes the file of a childless item.

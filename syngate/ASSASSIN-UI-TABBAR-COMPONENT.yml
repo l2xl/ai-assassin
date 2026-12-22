@@ -1,6 +1,7 @@
 ---
 parents: [ASSASSIN-UI-TABBAR]
-test: ~
+test: eb350fac8afe43c7f63b4e0f7eb297c3fcdf3d850c28678617369cbf4f135aa2
+review: 9383dbb14028244825a7609787615014a097414234592ebf97bac17845b3fc79
 ---
 Tab bar component
 is the one implementation of a tab strip — its handles, groups, group drop-down and scrolling — both tab panels mounting it and no strip markup or handler existing beside it.

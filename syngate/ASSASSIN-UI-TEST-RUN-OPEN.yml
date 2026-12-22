@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TEST-RUN]
 order: 20
-test: ae1c52ce70062bb414023163b2edd69b6b81dc219b8c6050bd7d00327b67baa3
-review: 557e55ad839cc43c4025eeb2057153d91229f82cca5b8f09d0513622d118c188
+test: edc6811447b2d2dd137384a704d1e480dbf8a1e0b02aaa59e20fa925a43eb862
+review: 0e58789b6e2f4455cc9a9a9d012cfd8b666f38974b8b70f9b70f00ff0ce069bd
 ---
 Test run console opening
 follows every run the page starts or finds running: a new tab, selected and shown unless the bottom panel is folded, captioned with the run's number and action (`2. Test`).

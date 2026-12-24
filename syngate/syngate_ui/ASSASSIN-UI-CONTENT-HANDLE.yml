@@ -2,7 +2,8 @@
 parents: [ASSASSIN-UI-CONTENT]
 order: 15
 sources: [src/ai_scratcher/assassin_ui.html]
-test: ~
+test: 9a7787b7011d9e346b5bdafe659d7f302c00ea85a8eb8bad5d0c6c7aa977ea4e
+review: c1292623658069bd874c71dd771c78539b612433a09491b38ef38eb510c92242
 ---
 Block handle
 is the vertical line at the block's left edge together with the strip between it and the text, the only frame a block has, no rectangle surrounding it; a click on the handle of a block at rest activates it with a new conversation, the focus in the reply line, a click on the handle of an active block changes nothing, and a double click on it fits the block as a double click on a free part of its chat does.

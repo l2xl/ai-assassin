@@ -1,7 +1,7 @@
 ---
 parents: [ASSASSIN-UI-MARKDOWN]
-test: {draw: 7a99b660b58bd66e48c0521ca47e613237ff33ab6ba80fe20fe092b31dab4e7e, error: f7b19665cbed7137ca4c53b5c98f29fd43247f8bbb3dcb3587ebeb118abfaff7}
-review: 51cda5e9e6bc3edfbf74bb5df95eb67a42f252856c49f4e14fefae647ede2b6f
+test: {draw: 799d2da2704d4ccf6ccfd990f67a54a1f7a1f3e3140c15d41237faffa2871ad7, error: f7b19665cbed7137ca4c53b5c98f29fd43247f8bbb3dcb3587ebeb118abfaff7}
+review: b594d556a8ea47796ce16f32ab1beee613ce1d1d4104c57e2b34545a6a5fe315
 ---
 Mermaid diagram
 of a fenced block tagged `mermaid` shows as its drawing wherever markdown is rendered, drawn once per source and colour scheme in a tab; a diagram that cannot be drawn keeps its source, followed by the reason.

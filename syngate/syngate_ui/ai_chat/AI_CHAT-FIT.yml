@@ -2,7 +2,8 @@
 parents: [AI-CHAT]
 order: 440
 sources: [src/ai_scratcher/assassin_ui.html]
-test: ~
+test: 2c9775ab90cf44cd2e1b79bf5d9058ada406653b7ae535f0ac657c3c625ee3fe
+review: 24cbd65374b557da91a12eba3a18307cb9e866b91577b46a0f3b93a57e6e7b38
 ---
 Chat fit
 scrolls the content panel on a double click on a free part of an active block's chat just enough for the block, measured with its margins as the chat height measures it, to stand within the visible height.

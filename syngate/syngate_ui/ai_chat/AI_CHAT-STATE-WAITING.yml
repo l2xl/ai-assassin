@@ -1,7 +1,7 @@
 ---
 parents: [AI_CHAT-STATE]
-test: b75a0deb3835d061ad863355c789c4a0cd45df080d2abd37e966c9712b1f2cb1
-review: d1b18258dd2630c6e3d0d5addf6f4ac935fae7f787571dcb662263077fdeac16
+test: 7dadd9a1b3700594b31cf3a082a10894e03983c89909412f3da613dc357a7500
+review: 00a6b4d9d5de36b02aaf5f706d3185b502cb0696cb283768b313226ff5af140f
 ---
 Waiting chat
 waits for the user's message and is marked ○ while its chat is shown; once the done mark hides the chat, or where it was never shown, as a subagent's run, it bears no mark.

@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-025, SYNTHETIC-SKILL-REPLY]
 order: 10
-test: ea4fd39ffb0292ba5b56a71550a97bbb4bd2fcd0611b0c171e19a45e26af5b03
-review: 5f1fb60723ffced1558e90c972e1d9cf6eae3c08bc257dbabb33026dc0c068bc
+test: 56926993e1f45471dd7ab512fd5090d75b78883dad26251fd50a359b72c81f3e
+review: df4595b0f35928e2890971b681a2f141d90194d0271ed036e991151a1f344fd5
 ---
 Collapsible section
 of a rendered message is a `<details>` block with its `<summary>` line, shown folded to the summary unless marked `open`, the reader expanding or folding it and the choice kept while the log re-renders.

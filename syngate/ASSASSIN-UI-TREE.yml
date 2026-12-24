@@ -1,6 +1,7 @@
 ---
 parents: [ASSASSIN-UI]
 order: 130
+review: 4e08dbca043e069b736044207abebae16337548bc7cc6cc99fb0747b6733c8ad
 ---
 [Tree panel](design/ui/tree_panel.md)
 is the collapsible outline of the DAG on the left, one row per item occurrence — an item with several parents under each of them — doubling as the table of contents of the content panel.

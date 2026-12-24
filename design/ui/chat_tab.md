@@ -1,5 +1,3 @@
-# Chat component and chat tabs
-
 ## One chat component
 
 A chat session is rendered by one component of the page, whatever shows it: the log with its

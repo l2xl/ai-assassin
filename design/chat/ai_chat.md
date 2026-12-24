@@ -1,5 +1,3 @@
-# AI chat in the item panel
-
 The chat is a part of the item's content panel rather than a window opened next to it: the block
 shows the item's live session. The item's description is the first message of the exchange: it is
 shown once, as the content itself, since it is already in the seed context, and the replies follow

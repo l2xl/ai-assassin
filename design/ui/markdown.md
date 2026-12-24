@@ -1,5 +1,3 @@
-# Markdown renderer
-
 One renderer turns every markdown text the page shows into HTML: an item's statement, a file view, the user's and the AI's
 chat messages — queued and delivered ones included — and the texts of a turn's steps. Its output reads the same wherever it
 stands, styled by the `.md` rules of the one stylesheet, and so does what follows the HTML into the page: the diagrams. The panes

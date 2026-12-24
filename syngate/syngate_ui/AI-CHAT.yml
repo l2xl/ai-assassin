@@ -1,10 +1,7 @@
 ---
 parents: [ASSASSIN-UI-CONTENT]
 order: 150
-test: d55253be036bca58183244d8f078d07069e9449e944757c09e07b586e7e25ecc
-review: 1bb740a371bcbcfba47b6c0a9fe7affce0afd3b074936b449f1b6dcde9b87b8a
+test: ~
 ---
-AI chat
+[AI chat](design/chat/ai_chat.md)
 is part of every item's block in the content panel, the item's statement being the first message of the exchange and shown once as the content itself.
-
-[design/chat/ai_chat.md](design/chat/ai_chat.md)

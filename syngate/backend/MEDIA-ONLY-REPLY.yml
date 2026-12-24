@@ -5,4 +5,4 @@ test: d9f55bf3ae51094bcb3033cae0201ed4a696b66f23e7bf4b91eef1db8b52e07c
 review: 833fd447e55c576e691b4b1519827a1723a900e7fb8a7123b3daa6ca224fa47d
 ---
 Media-only replies
-finish the turn successfully with stored, visible parts even without text, while an answer with neither text nor media remains invalid.
+finish the turn successfully with the stored, visible parts of the turn even without text.

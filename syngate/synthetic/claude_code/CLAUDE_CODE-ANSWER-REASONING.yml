@@ -1,0 +1,8 @@
+---
+parents: [CLAUDE_CODE-060]
+order: 350
+sources: [src/ai_scratcher/claude_code.py]
+test: ~
+---
+Reasoning reply
+stands as the reply of a Claude Code text answer with nothing written ahead of it: the empty answer call is dropped as never made, and the reasoning the model wrote since its last call is the text the connector returns.

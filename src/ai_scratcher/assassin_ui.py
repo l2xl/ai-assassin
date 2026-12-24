@@ -2404,11 +2404,9 @@ class AssassinApp:
                 batch_step((), [call for call in step.get("calls") or () if isinstance(call, dict)], final=False)
             else:
                 if step.get("kind") == "media":
-                    nonlocal has_media
                     step = self._kept_media(step)
                     if not step["parts"]:
                         return
-                    has_media = True
                 turn.add_step(step, shift)
 
         def stopped(lines=(), batch=(), shown=(), inputs=()):
@@ -2425,7 +2423,6 @@ class AssassinApp:
             if closing:  # the turn is not failed at once: it is asked for its report
                 closed, text, why = True, text + synthetic.TURN_CLOSING, synthetic.CLOSED_STALL if stalled else synthetic.CLOSED_FUSE
                 wirelog.record("decision", "orchestrator", "orchestrator", {"closing": "stall" if stalled else "fuse", "rounds": bound()})
-            has_media = False  # only parts announced by this dispatch can stand in for its text
             on_step = (lambda step, shift=turn.elapsed(): heard(step, shift)) if turn else None
             phase(synthetic.MEASURING)
             context, text = self._session_context(connector, uid, message, text, session, keep, turn, data.get("retry"), done == 0 or restarted, agent, data.get("references", message))
@@ -2474,7 +2471,7 @@ class AssassinApp:
                           if synthetic.is_user_chat(agent) and tool not in schemas}
                 if absent:
                     schemas.update({tool: shape for tool, shape in synthetic.call_schemas(synthetic.load_prompts()).items() if tool in absent})
-                kind, payload = synthetic.parse_reply(reply, schemas=schemas, has_media=has_media)
+                kind, payload = synthetic.parse_reply(reply, schemas=schemas)
                 if data.get('requested_output') and kind == 'calls' and any(c['tool'] in ('setup', 'agent') for c in payload):
                     raise synthetic.protocol_error('media generation must stay on the requested model; return native media or explain the limitation')
             except synthetic.protocol_error as err:

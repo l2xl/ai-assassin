@@ -277,8 +277,6 @@ ANSWER_REFUSED = "Your last answer was refused. No calls ran: {error}\nAnswer ag
 # A calls answer that carries no call: a model that writes its plan into `text` and stops there is told where the calls go, since the bare rule gave it nothing to mend.
 NO_CALLS = ("tree calls must be a non-empty JSON list of objects: your `kind: calls` answer gave none -- the tool calls go in its `calls` field "
             "(the text said beside them is no call), each an object whose `tool` names a tool; to end the turn answer `kind: text` with the reply")
-# A blank reply needs media from the same round.
-EMPTY_ANSWER = "a text answer carries no text: write the reply that ends the turn, or hand over calls"
 RESULTS_PREAMBLE = "Results of the calls in your last answer:\n"
 # A message names an item the way a file is named: `@UID` brings the item's statement into the turn.
 REFERENCE_RE = re.compile(r"@([A-Z](?:[A-Z0-9_-]*[A-Z0-9])?)\b")
@@ -972,15 +970,13 @@ def field_error(value, schema, path):
     return None
 
 
-def parse_reply(reply, known=None, *, schemas=None, has_media=False):
+def parse_reply(reply, known=None, *, schemas=None):
     """("chat", text) for a plain answer, ("calls", [call, ...]) for the tree calls of an answer, the text said beside them split off by
     `split_reply` (`query` hands it to the chat as a message). Every call is checked against `known`, the calls the answer may carry with
-    their required fields, those of the tool library by default; a blank answer needs media kept from this dispatch."""
+    their required fields, those of the tool library by default; a blank text answer is ("chat", ""), a turn ended with no reply, never refused."""
     text, calls = split_reply(reply)
     if calls is None:
-        if not has_media and not text.strip():
-            raise protocol_error(EMPTY_ANSWER)
-        return "chat", text
+        return "chat", text if text.strip() else ""
     if isinstance(calls, list) and not calls:
         raise protocol_error(NO_CALLS)
     if not isinstance(calls, list) or not all(isinstance(call, dict) for call in calls):

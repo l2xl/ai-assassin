@@ -59,7 +59,8 @@ class turn_steps:
     text is a `message` step, but for a subagent's closing one, which is its report; the turn's answer is the structured output.
     A text of the turn's own is held back until what follows tells which it is: a message once a tool call of the CLI's own or a calls
     answer follows, the reply -- no step, kept as `text` -- on a text answer or at the result. `text` is what the model wrote ahead of
-    its last answer, "" where a call made it a message; None while no answer tool was called and nothing was written ahead of the result.
+    its last answer, "" where a call made it a message -- the turn's own reasoning since its last call where a text answer has nothing
+    written ahead of it; None while no answer tool was called and nothing was written ahead of the result.
     `prompts` are the texts of the user messages the CLI replayed as it took them, no step."""
 
     def __init__(self, on_step=None, on_calls=None):
@@ -67,6 +68,7 @@ class turn_steps:
         self.started, self.wall = time.monotonic(), time.time()
         self.steps, self.result, self.noise, self.text, self.prompts = [], None, [], None, []
         self.open, self.agents, self.top, self.seen, self.held = {}, {}, {}, set(), []
+        self.thought = []  # the turn's own reasoning since its last call, the reply of a text answer with nothing written ahead of it
         self.request_id = self.request_model = self.request_tokens = None
 
     def now(self):
@@ -156,15 +158,18 @@ class turn_steps:
     def block(self, block, parent, at):
         kind, key = block.get("type"), block.get("id")
         if kind == "thinking" and block.get("thinking"):
+            if parent is None and block["thinking"] not in self.thought:
+                self.thought.append(block["thinking"])
             self.say(("reasoning", id(parent), block["thinking"]), {"kind": "reasoning", "text": block["thinking"]}, parent, at)
         elif kind == "text" and block.get("text"):
             self.say(("message", id(parent), block["text"]), {"kind": "message", "text": block["text"]}, parent, at)
         elif kind == "tool_use" and key not in self.seen:
             name, given = block.get("name"), block.get("input") if isinstance(block.get("input"), dict) else {}
             if parent is None:
-                written = self.release(name != ANSWER_TOOL or bool(given.get("calls")))
-                if name == ANSWER_TOOL:
-                    self.text = written  # whatever text the tool was given is not read: the answer's text is what was written
+                called = name != ANSWER_TOOL or bool(given.get("calls"))
+                written, thought, self.thought = self.release(called), self.thought, []
+                if name == ANSWER_TOOL:  # whatever text the tool was given is not read: the answer's text is what was written
+                    self.text = written or ("" if called else "\n\n".join(thought))
             if name == ANSWER_TOOL:
                 if parent is None and self.on_calls and isinstance(given.get("calls"), list) and given["calls"]:
                     self.on_calls(given["calls"])  # told now: the CLI hands the answer over only once it has closed its turn

@@ -416,10 +416,7 @@ def answer_sequence(content):
             text, batch = synthetic.split_reply(envelope)
         except synthetic.protocol_error as err:
             return synthetic.malformed_answer(content, f"invalid envelope in answer sequence: {err}")
-        if batch is None:
-            if not text.strip():
-                return synthetic.malformed_answer(content, synthetic.EMPTY_ANSWER)
-        else:
+        if batch is not None:  # a blank text envelope adds nothing: the answer it ends is a reply of no text, ignored
             if not isinstance(batch, list) or not batch or not all(isinstance(call, dict) for call in batch):
                 return synthetic.malformed_answer(content, "invalid calls envelope in answer sequence: expected a non-empty list of calls")
             calls.extend(batch)

@@ -12,7 +12,9 @@ them, a connection only carries them.
   ended on as a text reply with the work it announced never done.
 - **Reply.** The `text` of a `kind: text` answer. It ends the turn and there is one per turn: what
   the chat shows last, what a delegating turn receives as its subagent's report, what the history
-  of a new session keeps.
+  of a new session keeps. A text answer with no text is ignored rather than refused: refused, a
+  model whose reply arrived as reasoning only writes it there again, round after round, the refusal
+  telling it its reply was lost. Where nothing remains to be the reply the chat shows none.
 - **Calls.** A `kind: calls` answer is executed by the harness, the results going back into the same
   session as the next round's prompt; the results of changing calls go back like those of reads, and the exchange goes on until a text
   answer ends the turn.
@@ -22,8 +24,7 @@ them, a connection only carries them.
   it.
 
 A malformed answer — invalid JSON, a call block cut off before its closing fence, an unknown tool,
-a missing field, calls written as native tool-use markup with no call block, a reply carrying
-neither text nor valid media from that dispatch — is refused to the
+a missing field, calls written as native tool-use markup with no call block — is refused to the
 model itself as its next prompt, naming what is wrong, within the rounds of the turn; nothing of it
 is applied. Before executing the first call, the harness checks every call against the tool definitions offered for that round, including an off-context agent’s tool selection. An undeclared field or a value of the wrong shape refuses the whole batch. Once execution starts, a permission or project-state refusal stops the batch but leaves earlier results in place. A bare tool object or array, a broken answer object, and standalone native markup
 (including DSML) are format mistakes, not alternate ways to run a call. The model must send a
@@ -57,8 +58,9 @@ call of the CLI's own or a calls answer follows — it was said on the way — a
 answer or at the closing `result`. The answer it returns to the harness is the object every
 connection returns, the text put back into it, so nothing past the connector tells the carriers
 apart. The reasoning written behind a held text waits with it and is a step either way, in its
-place. A text answer with nothing written ahead of it carries no text and is refused like any
-malformed answer. The structured answer skill (`call_tool_structured.md`, native delivery only) tells the
+place. A text answer with nothing written ahead of it is dropped as if never called, the rest of the
+response read as usual: the reasoning written since the last call is then the reply, and only a
+response holding nothing else ends the turn with no reply. The structured answer skill (`call_tool_structured.md`, native delivery only) tells the
 model to write its reply as text and to close the round with the tool, which takes no text.
 
 **The tool asked for.** A response of the CLI's model that ends on text without the answer tool is

@@ -1110,6 +1110,32 @@ def test_the_text_written_ahead_of_a_text_answer_or_of_the_streams_end_is_the_re
     assert dispatched(reply)[0] == {"kind": "text", "text": "All done."}
 
 
+@pytest.mark.syngate("CLAUDE_CODE-ANSWER-REASONING")
+def test_the_reasoning_since_the_last_call_is_the_reply_of_a_text_answer_with_nothing_written_ahead_of_it(tmp_path):
+    thought = lambda words: _said({"type": "thinking", "thinking": words})
+    answer = lambda **given: _said(_use("s1", "StructuredOutput", **given))
+    read, read_back = _said(_use("t1", "Read", file_path="README.md")), _result("t1", "readme text")
+    closing = {"type": "result", "subtype": "success", "is_error": False, "result": "The last words of the CLI."}
+
+    def text_of(*events):
+        """The text a turn fed the events took as its answer's."""
+        turn = synthetic.turn_steps()
+        for event in events:
+            turn.feed(json.dumps(event))
+        return turn.text
+
+    assert text_of(thought("The reply, thought."), answer(kind="text"), closing) == "The reply, thought."
+    assert text_of(thought("First."), thought("Second."), answer(kind="text"), closing) == "First.\n\nSecond."
+    assert text_of(thought("Look."), read, read_back, thought("Done."), answer(kind="text"), closing) == "Done."  # since the last call only
+    assert text_of(thought("Look."), read, read_back, answer(kind="text"), closing) == ""  # reasoning ahead of a call is no reply
+    # a text written ahead of the empty answer call is the reply as before
+    assert text_of(thought("Thinking."), _said({"type": "text", "text": "All done."}), answer(kind="text"), closing) == "All done."
+    assert text_of(_said({"type": "text", "text": "All done."}), answer(kind="text"), closing) == "All done."
+    dispatched = lambda *events: _announced(_streaming(tmp_path, list(events)), "Go.")
+    answered, steps, _ = dispatched(thought("The reply, thought."), answer(kind="text"))
+    assert answered == {"kind": "text", "text": "The reply, thought."} and {"kind": "reasoning", "text": "The reply, thought."} in _without_at(steps)
+
+
 @pytest.mark.syngate("CLAUDE_CODE-ANSWER-ASKED")
 def test_the_text_written_before_the_cli_asked_for_the_answer_tool_stays_the_answers_and_a_text_written_again_is_not_dropped(tmp_path):
     text = lambda words: {"type": "text", "text": words}

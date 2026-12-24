@@ -97,7 +97,7 @@ def picture(on_step):
 
 
 @pytest.mark.syngate("MEDIA-ONLY-REPLY")
-def test_only_stored_media_of_this_round_can_complete_a_blank_reply(server):
+def test_a_blank_reply_finishes_the_turn_with_its_stored_media_alone(server):
     base, app = server
     ref = reference(PNG, "image/png", "reply.png")
 
@@ -109,13 +109,12 @@ def test_only_stored_media_of_this_round_can_complete_a_blank_reply(server):
         on_step({"kind": "media", "parts": [{"media_type": "image/png", "data": "!"}, {**ref, "digest": "0" * 64}]})
         return ""
 
-    connection = Scripted(earlier, " ", broken, picture)
+    connection = Scripted(earlier, broken, picture)
     app.connectors = {"echo": connection}
     assert turn(base, app, "LEAF-001", "Draw")["reply"] == ""
-    assert len(connection.heard) == 4
-    assert all("carries no text" in request["text"] for request in connection.heard[2:])
+    assert len(connection.heard) == 2  # the blank answer ended the turn
     reply = live_chat(base, app, "LEAF-001")["log"][-1]
-    assert reply["role"] == "ai" and reply["text"] == "" and reply["media"] == [ref, ref]
+    assert reply["role"] == "ai" and reply["text"] == "" and reply["media"] == [ref]  # the broken parts were never stored
     assert app.media.read(ref["digest"]) == (PNG, "image/png")
 
 

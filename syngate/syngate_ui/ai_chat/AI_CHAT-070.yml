@@ -1,8 +1,8 @@
 ---
 parents: [AI-CHAT]
 order: 10
-test: e7eb669b1ece9686b1d2b83559dbda72a77db600595d20f2bdf8161030c4ff85
-review: abd0d7cd89c572d6b3033bf3f6c8f43686ef719be40698ce59677aed06159f48
+test: e4d67b3fd3c1a260e34f9885ce7b60772951204193a9e099f4915443a12fe511
+review: 5b4a4be1a761f82aa562bc33baa8a7cca084c552e22949a21a2fcd9c75218b33
 ---
 Reply line
 stands under the statement of an active block only, with the item's chat; a message sent from it goes to the exchange without touching the item.

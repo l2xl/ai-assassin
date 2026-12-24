@@ -2,7 +2,8 @@
 parents: [ASSASSIN-UI-CONTENT]
 order: 60
 sources: [src/ai_scratcher/assassin_ui.html]
-test: ~
+test: 3678ea5d7d75017f35841ca7c351a5e81df608c6f0ba2b50a00409992a3c3bd1
+review: 77a41083a865a1e5e82a543f379f3f6b0cda5c791c2e19d211e0a8364ad88075
 ---
 Source list
 shows the item's attached source files as links in a list box under the block label, one link per line, every line aligned to the right edge of the content, level with the label's.

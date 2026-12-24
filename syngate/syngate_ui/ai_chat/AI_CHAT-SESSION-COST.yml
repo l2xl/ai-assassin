@@ -1,7 +1,8 @@
 ---
 parents: [AI_CHAT-SUMMARY]
 order: 40
-test: ~
+test: 492796625cb1d1638e5086026cfaf53cc015d8c26aa5922d0206587e94782333
+review: f0a1f13eccef62e6e16c5a1639808a83df1ce567e2b15613d1d318345d0bcb82
 ---
 Session cost
 shows the total reported cost of the displayed session as a bare amount, its title naming a partial total, and is absent while no cost is reported.

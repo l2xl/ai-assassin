@@ -1,7 +1,8 @@
 ---
 parents: [AI_CHAT-SUMMARY]
 order: 50
-test: ~
+test: 9e06099a5be98fbb45651775b705e05f92155ba37dd64c103dd9949915b1ff14
+review: 7a748bf723e5d9884eecb81e90c2f00de9ef03f0c28af401f1d435aa396ae9fb
 ---
 Context usage gauge
 shows the latest measured share of the model’s context window as a circular scale with its percentage, and is absent while usage cannot be determined.

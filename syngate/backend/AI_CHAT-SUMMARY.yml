@@ -1,6 +1,7 @@
 ---
 parents: [AI-CHAT]
 order: 5
+review: 11551c2783bbdd854f6c5f8e027dc6db3c316f9c07ad9e56a0baeeb81eacc838
 ---
 Session summary
 shows the readings of the displayed session — its cost and its context usage — above the reply editor as bare values without words, in a chat tab as in an item block.

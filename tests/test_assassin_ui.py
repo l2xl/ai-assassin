@@ -625,8 +625,8 @@ def test_linked_images_and_audio_open_inline_and_follow_disk_changes(server, chr
     base, app = server
     audio = linked_media(app)
     page = Page(chrome, f"{base}/?token={app.token}")
-    page.wait(f"{LEAF_BLOCK}?.querySelectorAll('a.filelink').length === 2")
-    page.eval(f"{LEAF_BLOCK}.querySelectorAll('a.filelink').forEach((link) => link.click())")
+    page.wait(f"{LEAF_BLOCK}?.querySelectorAll('.block-text a.filelink').length === 2")
+    page.eval(f"{LEAF_BLOCK}.querySelectorAll('.block-text a.filelink').forEach((link) => link.click())")
     image, player = (f"{LEAF_BLOCK}.querySelector('.file-view {tag}')" for tag in ("img", "audio"))
     page.wait(f"{image}?.naturalWidth === 1 && {player}?.duration === 1")
     assert page.eval(f"{player}.controls && !{player}.autoplay")
@@ -2085,7 +2085,7 @@ def linked_page(server, chrome):
     (docs / "NOTES.md").write_text("# Notes\n")
     (app.syngate_dir / "LEAF-001.yml").write_text("---\nparents: [ROOT]\ntest: ~\nsources: [docs/NOTES.md]\n---\nIt shall leaf, see [the guide](docs/GUIDE.md).\n")
     page = item_page(server, chrome)
-    page.wait(f"{LEAF_BLOCK}.querySelector('a.filelink')")
+    page.wait(f"{LEAF_BLOCK}.querySelector('.block-text a.filelink')")
     return page
 
 
@@ -2099,7 +2099,7 @@ def test_the_panes_carry_no_inline_styles_and_border_mounted_controls_share_one_
     enter_reply(page, "LEAF-001")
     send(page, "LEAF-001", "Hi")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
-    page.eval(f"{LEAF_BLOCK}.querySelector('a.filelink').click()")
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-text a.filelink').click()")
     page.wait(f"{GUIDE} && {GUIDE}.querySelector('.md')")
     assert page.eval("document.querySelectorAll('#tree [style], #doc [style]').length") == 0
     looks = "(() => { const seen = new Set(); for (const el of document.querySelectorAll('%s')) { const s = getComputedStyle(el);" \
@@ -2183,7 +2183,7 @@ def test_the_handle_is_the_line_at_the_blocks_left_edge_activating_the_block_and
 @pytest.mark.syngate("ASSASSIN-UI-CONTENT-FILE-PLACEMENT")
 def test_a_referenced_file_opens_inside_the_block_of_the_item_that_references_it(server, chrome):
     page = linked_page(server, chrome)
-    page.eval(f"{LEAF_BLOCK}.querySelector('a.filelink').click()")
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-text a.filelink').click()")
     page.wait(f"{GUIDE} && {GUIDE}.querySelector('.md')")
     assert page.eval("[...document.querySelectorAll('#doc .block')].map((el) => el.dataset.path)") == ["ROOT", "ROOT/LEAF-001"]  # no block of its own
     assert page.eval(f"[{GUIDE}.dataset.path, {GUIDE}.parentElement.className, Boolean({LEAF_BLOCK}.contains({GUIDE}))]") == ["ROOT/LEAF-001#docs/GUIDE.md", "block-files", True]
@@ -2204,7 +2204,7 @@ def test_sub_elements_are_delimited_by_rules_and_shifts_with_their_tools_on_thei
     enter_reply(page, "LEAF-001")
     send(page, "LEAF-001", "Hi")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
-    page.eval(f"{LEAF_BLOCK}.querySelector('a.filelink').click()")
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-text a.filelink').click()")
     page.wait(f"{GUIDE} && {GUIDE}.querySelector('.md')")
     edges = "(() => { const s = getComputedStyle(%s); return [s.borderTopStyle, s.borderBottomStyle, s.borderLeftStyle, s.borderRightStyle, parseFloat(s.marginLeft) > 0]; })()"
     assert page.eval(edges % GUIDE) == ["solid", "solid", "none", "none", True]
@@ -2257,6 +2257,102 @@ def test_the_document_fills_the_width_the_splitter_leaves_with_a_left_margin_nar
     page.eval("setTreeWidth(0)")
     page.tab.set_viewport_size({"width": 1280, "height": 900})
     page.wait("innerWidth === 1280")
+
+
+@pytest.mark.syngate("ASSASSIN-UI-CONTENT-SOURCES")
+def test_the_source_list_is_a_shrink_wrapped_box_under_the_label_the_text_wraps_around_scrolling_or_collapsing_to_an_expandable_panel_by_its_room(server, chrome):
+    base, app = server
+    sources = [f"src/{'x' * (3 + i)}.py" for i in range(14)]  # links of growing length
+
+    def write(text, count=14):
+        (app.syngate_dir / "LEAF-001.yml").write_text("---\nparents: [ROOT]\ntest: ~\nsources: [" + ", ".join(sources[:count]) + "]\n---\n" + text + "\n")
+
+    write("Short\n\nIt shall leaf.")
+    page = item_page(server, chrome)
+    page.wait(f"{LEAF_BLOCK}.querySelectorAll('.block-sources a').length === 14")
+    look = ("(() => { const block = %s, body = block.querySelector('.block-body'), box = block.querySelector('.block-sources'), more = box.querySelector('.sources-more'), s = getComputedStyle(box),"
+            " at = box.getBoundingClientRect(), label = block.querySelector('legend').getBoundingClientRect(), bb = body.getBoundingClientRect(), text = block.querySelector('.block-text'), tb = text.getBoundingClientRect(),"
+            " shown = [...box.querySelectorAll('a')].filter((a) => a.checkVisibility()), rects = shown.map((a) => a.getBoundingClientRect()), compact = box.classList.contains('compact'),"
+            " span = (a) => { const r = document.createRange(); r.selectNodeContents(a); return r.getBoundingClientRect().width; }, content = at.left + box.clientWidth, mr = more.getBoundingClientRect(),"
+            " lines = []; for (const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT), n = walker; n.nextNode();) { const r = document.createRange(); r.selectNodeContents(n.currentNode); lines.push(...r.getClientRects()); }"
+            " box.scrollTop = 1e6; const scrolled = box.scrollTop > 0; box.scrollTop = 0;"
+            " return {gap: Math.round((at.top - label.bottom) * 10) / 10, edge: Math.abs(at.right - label.right) < 1, flush: bb.height <= tb.height + 1, inside: at.bottom <= bb.bottom + 0.5,"
+            " lines: rects.length > 0 && rects.every((r, i) => !i || r.top >= rects[i - 1].bottom - 1), shown: rects.length,"
+            " compact, handle: more.checkVisibility() && mr.right <= at.right + 0.5,"
+            " scrolls: ['auto', 'scroll'].includes(s.overflowY) && box.scrollHeight > box.clientHeight && scrolled,"
+            " beside: lines.every((r) => r.bottom <= at.top + 1 || r.top >= at.bottom - 1 || r.right <= at.left + 0.5) && lines.some((r) => r.top < at.top),"
+            " below: lines.some((r) => r.top >= at.bottom - 1 && r.right > at.left + 20),"
+            " fit: shown.every((a, i) => Math.abs(rects[i].width - span(a)) < 1.5),"
+            " align: compact ? Math.abs(mr.right - at.right) < 1 && mr.left - rects[0].right > 0 && mr.left - rects[0].right < 6 : rects.every((r) => Math.abs(r.right - content) < 1.5) && rects.some((r) => r.width < box.clientWidth - 1),"
+            " wrap: compact ? at.width >= rects[0].width + mr.width - 1 : Math.abs(box.clientWidth - Math.max(...rects.map((r) => r.width))) < 1.5,"
+            " bare: ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].every((k) => s[k] === '0px')}; })()") % LEAF_BLOCK
+    panel_js = ("(() => { const box = %s.querySelector('.block-sources'), rest = box.querySelector(':scope > .sources-rest'), at = box.getBoundingClientRect(), r = rest.getBoundingClientRect(),"
+             " first = box.querySelector(':scope > a').getBoundingClientRect(), rows = [...rest.querySelectorAll('a')].map((a) => a.getBoundingClientRect()), up = box.classList.contains('up');"
+             " return {open: box.classList.contains('open') && rest.checkVisibility(), up, seam: Math.abs(r.left - at.left) < 1 && Math.abs(r.right - at.right) < 1 && Math.abs(up ? r.bottom - at.top : r.top - at.bottom) < 1.5,"
+             " each: rows.length === %d && rows.every((x) => Math.abs(x.right - first.right) < 1.5) && rows.every((x) => up ? x.bottom <= first.top + 1 : x.top >= first.bottom - 1),"
+             " hit: [...rest.querySelectorAll('a'), box.querySelector(':scope > a')].every((a) => { const r = a.getBoundingClientRect(); return a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }),"
+             " padded: Math.min(...rows.map((x) => x.left)) - r.left >= 6 && (up ? Math.min(...rows.map((x) => x.top)) - r.top >= 4 && at.bottom - first.bottom >= 4 : r.bottom - Math.max(...rows.map((x) => x.bottom)) >= 4),"
+             " uncut: [...rest.querySelectorAll('a'), box.querySelector(':scope > a')].every((a) => a.scrollWidth <= a.clientWidth + 1),"
+             " once: box.querySelectorAll('a').length === %d}; })()")
+    panel = lambda count: panel_js % (LEAF_BLOCK, count - 1, count)  # the expanded panel's rows, drawn and reachable by the pointer
+    handle, box = f"{LEAF_BLOCK}.querySelector('.sources-more')", f"{LEAF_BLOCK}.querySelector('.block-sources')"
+    frame = "new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)))"
+
+    def press(element):
+        """A real click at the middle of the element, the pointer first moved over it: nothing may cover it there."""
+        x, y = page.eval(f"(() => {{ const r = {element}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+        assert page.eval(f"{element}.contains(document.elementFromPoint({x}, {y}))"), "the element is covered at its middle"
+        page.mouse("mouseMoved", x, y)
+        page.mouse("mousePressed", x, y)
+        page.mouse("mouseReleased", x, y)
+
+    page.wait(f"{box}.classList.contains('compact')")
+    short = page.eval(look)
+    assert 0 <= short.pop("gap") <= 6  # a minimal gap under the label
+    short.pop("below")
+    assert short == {"edge": True, "flush": True, "inside": True, "lines": True, "shown": 1, "compact": True, "handle": True, "scrolls": False, "beside": True,
+                     "fit": True, "align": True, "wrap": True, "bare": True}  # no room for two lines: a one-row panel, the first link and the handle, no height added
+    press(handle)
+    page.wait(f"{box}.classList.contains('open')")
+    assert page.eval(panel(14)) == {"open": True, "up": False, "seam": True, "each": True, "hit": True, "padded": True, "uncut": True, "once": True}  # the same panel expanded: the others joined under the first, every source once
+    page.eval(f"{box}.querySelector(':scope > .sources-rest a').click()")
+    page.wait(f"{LEAF_BLOCK}.querySelector('.file-view[data-file=\"src/xxxx.py\"]')")
+    assert page.eval(f"{box}.classList.contains('open')") is False  # a pick opens the file in the block and folds the panel
+    try:
+        page.eval(f"{LEAF_BLOCK}.querySelector('.file-view [data-act=\"close\"]').click()")
+        page.eval("document.querySelector('#doc .block[data-uid=\"ROOT\"] .block-body').style.minHeight = '500px'")  # a tall block above: room above the handle
+        foot = round(page.eval(f"{handle}.getBoundingClientRect().bottom")) + 20  # a window ending just below the handle: no room below it
+        page.tab.set_viewport_size({"width": 1280, "height": foot})
+        page.wait(f"innerHeight === {foot}")
+        page.eval(frame)
+        press(handle)
+        page.wait(f"{box}.classList.contains('open')")
+        assert page.eval(panel(14)) == {"open": True, "up": True, "seam": True, "each": True, "hit": True, "padded": True, "uncut": True, "once": True}  # no room below: expanded upwards
+        page.eval("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+        assert page.eval(f"{box}.classList.contains('open')") is False
+    finally:
+        page.tab.set_viewport_size({"width": 1280, "height": 900})
+        page.wait("innerHeight === 900")
+    write("Medium\n\n" + " ".join(["It shall leaf and keep a long statement running down the page."] * 8))
+    page.wait(f"{LEAF_BLOCK}.querySelector('.block-text').textContent.startsWith('Medium') && !{box}.classList.contains('compact')")
+    medium = page.eval(look)
+    assert 0 <= medium.pop("gap") <= 6
+    medium.pop("below")
+    assert medium == {"edge": True, "flush": True, "inside": True, "lines": True, "shown": 14, "compact": False, "handle": False, "scrolls": True, "beside": True,
+                      "fit": True, "align": True, "wrap": True, "bare": True}  # room for more than one line: every link, right-aligned in a box as wide as the longest, scrolling
+    write("Long\n\n" + " ".join(["It shall leaf and keep a long statement running down the page."] * 40), 3)
+    page.wait(f"{LEAF_BLOCK}.querySelector('.block-text').textContent.startsWith('Long') && {LEAF_BLOCK}.querySelectorAll('.block-sources a').length === 3")
+    long = page.eval(look)
+    assert 0 <= long.pop("gap") <= 6
+    assert long == {"edge": True, "flush": True, "inside": True, "lines": True, "shown": 3, "compact": False, "handle": False, "scrolls": False, "beside": True, "below": True,
+                    "fit": True, "align": True, "wrap": True, "bare": True}  # a short list in a tall block: the text runs beside it, then beneath it at full width
+    write("File view\nopens a linked project file inline as rendered markdown, verbatim text, an image preview or a native audio player. Only markdown is editable.", 2)
+    page.wait(f"{LEAF_BLOCK}.querySelector('.block-text').textContent.startsWith('File view') && {LEAF_BLOCK}.querySelectorAll('.block-sources a').length === 2 && {box}.classList.contains('compact')")
+    press(handle)  # a statement of two lines and two sources: the handle expands the panel with the second, and folds it again
+    page.wait(f"{box}.classList.contains('open')")
+    assert page.eval(panel(2)) == {"open": True, "up": False, "seam": True, "each": True, "hit": True, "padded": True, "uncut": True, "once": True}
+    press(handle)
+    assert page.eval(f"{box}.classList.contains('open')") is False
 
 
 class CallsConnector(EchoConnector):
@@ -2874,7 +2970,7 @@ def test_an_item_reference_in_a_statement_message_or_file_is_a_jump_link_to_its_
     (app.root / "docs" / "NOTES.md").write_text("# Notes\n\nSee @LEAF-002 and @NOPE-1.\n")
     (syngate_dir / "LEAF-001.yml").write_text("---\nparents: [ROOT]\ntest: ~\n---\nIt shall leaf after @LEAF-002, like [ROOT], not @NOPE-1 nor `@LEAF-002`; see [notes](docs/NOTES.md).\n")
     page = item_page(server, chrome)
-    page.wait(f"{LEAF_BLOCK}.querySelector('a.filelink')")
+    page.wait(f"{LEAF_BLOCK}.querySelector('.block-text a.filelink')")
     links = "[...%s.querySelectorAll('a.jump')].map((a) => a.dataset.uid + ':' + a.textContent)"
     text = f"{LEAF_BLOCK}.querySelector('.block-body .block-text')"
     assert page.eval(links % text) == ["LEAF-002:@LEAF-002", "ROOT:ROOT"]  # written as typed; an unknown UID and a code span stay text
@@ -2884,7 +2980,7 @@ def test_an_item_reference_in_a_statement_message_or_file_is_a_jump_link_to_its_
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
     assert page.eval(links % f"{LEAF_BLOCK}.querySelector('.chat-msg.user')") == ["LEAF-002:@LEAF-002"]
     assert "LEAF-002:@LEAF-002" in page.eval(links % f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
-    page.eval(f"{LEAF_BLOCK}.querySelector('a.filelink').click()")
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-text a.filelink').click()")
     notes = f"{LEAF_BLOCK}.querySelector('.file-view[data-file=\"docs/NOTES.md\"]')"
     page.wait(f"{notes} && {notes}.querySelector('.md')")
     assert page.eval(links % notes) == ["LEAF-002:@LEAF-002"]
@@ -3835,7 +3931,7 @@ def test_a_mermaid_block_shows_as_its_drawing_in_statements_files_and_both_roles
     shown = f"(() => {{ const box = {BLOCK2}.querySelector('.block-body .md-mermaid'); return [box.querySelector('pre').hidden, box.querySelector('img').naturalWidth > 0, box.querySelector('img').getBoundingClientRect().width <= box.getBoundingClientRect().width]; }})()"
     page.wait(f"{BLOCK2}.querySelector('.block-body .md-mermaid img').complete")
     assert page.eval(shown) == [True, True, True]  # the drawing in place of the source, within the width it stands in
-    page.eval(f"{BLOCK2}.querySelector('a.filelink').click()")
+    page.eval(f"{BLOCK2}.querySelector('.block-text a.filelink').click()")
     page.wait(f"{BLOCK2}.querySelector('.file-view .md-mermaid img.md-diagram')")
     enter_reply(page, "LEAF-001")
     send(page, "LEAF-001", "Mine:\\n\\n```mermaid\\ngraph LR\\n  E --> F\\n```")

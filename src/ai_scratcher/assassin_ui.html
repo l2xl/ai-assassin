@@ -204,7 +204,25 @@ body.tree-folded #tree-edge { display: none; }
 .block.selected { background: var(--sel-fill); }
 .block.editing { background: color-mix(in oklab, var(--sel) 7%, transparent); }
 .block-text { font-size: 0.9rem; line-height: 1.55; overflow-wrap: anywhere; }
-.block-sources { display: flex; flex-wrap: wrap; gap: 0.2em 0.8em; margin-top: 0.4rem; font-size: 0.78rem; color: var(--dim); }
+/* The source list: a box at the right edge under the label, as wide as its longest link, one link a line, every line right-aligned and nothing but the text
+   drawn -- no padding, border or underline past it --, taking the room beside the text and adding none to the block. With room for
+   more than one line it scrolls its links; with room for one line or less and several links (.compact, set by the page) it shows the first and a handle
+   listing them all in a popup. A float under the label, so the text wraps around it as around the label. */
+.block-sources { float: right; clear: right; max-width: clamp(9rem, 28%, 18rem); margin: 0 0 0.2rem 0.8rem; overflow: hidden auto; scrollbar-width: thin; font-size: 0.78rem; color: var(--dim); text-align: right; }
+.block-sources.measuring { display: none; }
+.block-sources a { display: block; width: fit-content; max-width: 100%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block-sources > .sources-rest { display: contents; }
+.block-sources > .sources-more { display: none; flex: none; justify-content: center; width: 1.05rem; margin: 0; padding: 0; border: none; background: none; color: var(--dim); font-size: 0.75rem; line-height: 1.5; }
+.block-sources.compact { box-sizing: content-box; position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 0.2rem; overflow: visible; }
+.block-sources.compact > a { flex: 0 1 auto; min-width: 0; margin-left: 0; }
+.block-sources.compact > .sources-more { display: inline-flex; }
+/* Expanded, the one panel is the first row and the others hanging under it -- or above it --, one outline running round both, padded at the left and the far edge -- the padding taken from the margins, so the text beside does not move. */
+.block-sources.compact > .sources-rest { display: none; position: absolute; left: 0; right: 0; top: 100%; z-index: 5; max-height: 60vh; overflow: auto; padding: 0 1.25rem 0.4rem 0.5rem; background: var(--panel); box-shadow: -1px 0 var(--line), 1px 0 var(--line), 0 1px var(--line); }
+.block-sources.compact.open { z-index: 5; margin-left: 0.3rem; padding-left: 0.5rem; background: var(--panel); box-shadow: -1px 0 var(--line), 1px 0 var(--line), 0 -1px var(--line); }  /* no clip-path: it would clip the panel hanging off the box */
+.block-sources.compact.open > .sources-rest { display: block; }
+.block-sources.compact.open > .sources-more { transform: rotate(180deg); }
+.block-sources.compact.open.up { margin-bottom: -0.2rem; padding-bottom: 0.4rem; box-shadow: -1px 0 var(--line), 1px 0 var(--line), 0 1px var(--line); }
+.block-sources.compact.open.up > .sources-rest { top: auto; bottom: 100%; padding: 0.4rem 1.25rem 0 0.5rem; box-shadow: -1px 0 var(--line), 1px 0 var(--line), 0 -1px var(--line); }
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md pre, .md blockquote, .md table { margin: 0.35em 0; }
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 0.9em 0 0.3em; line-height: 1.3; }
@@ -1504,8 +1522,10 @@ async function commitWithAi(uid) {
 
 // The statement, then the key source files as links opening inside the block like any linked file.
 function viewHtml(uid, it) {
-  const sources = it.sources.length ? `<div class="block-sources md">📎 ${it.sources.map((path) => linkHtml(path, path, "")).join("")}</div>` : "";
-  return `<div class="block-text md">${md(currentText(uid, "description"), "")}</div>${sources}`;
+  const links = it.sources.map((path) => linkHtml(path, path, ""));  // the first apart: the row a collapsed panel keeps, the others its drop-down
+  const sources = it.sources.length ? `<div class="block-sources md" role="group" aria-label="source files">${links[0]}<div class="sources-rest">${links.slice(1).join("")}</div>`
+    + '<button type="button" class="sources-more" title="expand the list of source files" aria-label="expand the list of source files" aria-expanded="false">▾</button></div>' : "";
+  return sources + `<div class="block-text md">${md(currentText(uid, "description"), "")}</div>`;  // the box first: a float, the text flows around it
 }
 
 function renderEditor(body, uid, field, readOnly, why) {
@@ -2650,6 +2670,51 @@ function resetChat(chat, strength) {
   updateChat(chat.ref, strength === "chat" ? { erase: true } : strength === "begin" ? { begin: true } : { reset: true });
 }
 
+// The source list of a block takes the room beside its text: with room for more than one line it scrolls its links, with room for one line or less and several links
+// it is .compact -- the first link and a handle. The room changes with the text and the width, so the body is watched.
+// The room is the body as its text alone makes it, less what the label above the box takes: the box never grows the block, and the text, wrapping around it, stays
+// independent of what the box measures.
+// What the page measures of the box -- the height it may take, the width its list needs -- reaches the stylesheet as a rule per measured value, picked by the
+// body's data attribute: the panes carry no inline style.
+const sourceSheet = new CSSStyleSheet(), sourceRules = new Set();
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, sourceSheet];
+function reserveSources(attr, px, rule) {
+  if (sourceRules.has(attr + px)) return;
+  sourceRules.add(attr + px);
+  sourceSheet.insertRule(`.block-body[data-${attr}="${px}"] > .block-sources${rule}`, sourceSheet.cssRules.length);
+}
+const sourceFit = new ResizeObserver((entries) => { for (const { target } of entries) requestAnimationFrame(() => fitSources(target)); });
+function fitSources(body) {
+  const box = body.querySelector(":scope > .block-sources");
+  if (!box) return;
+  box.classList.remove("compact");
+  const links = box.querySelectorAll("a"), line = links[0].offsetHeight, width = box.offsetWidth, top = box.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  box.classList.add("measuring");
+  const room = Math.max(line, Math.floor(body.getBoundingClientRect().height - top));
+  box.classList.remove("measuring");
+  if (body.dataset.sourcesH !== String(room)) { reserveSources("sources-h", room, `:not(.compact) { max-height: ${room}px; }`); body.dataset.sourcesH = room; }
+  if (body.dataset.sourcesW !== String(width)) { reserveSources("sources-w", width, `.compact { min-width: calc(${width}px + 1.25rem); }`); body.dataset.sourcesW = width; }  // the collapsed panel as wide as the expanded
+  const compact = links.length > 1 && room < 2 * line;
+  box.classList.toggle("compact", compact);
+  if (!compact) box.classList.remove("open", "up");
+}
+// The handle of a collapsed box expands the same panel over the content -- the others hanging under the first link, or above it where there is no room below.
+function closeSources() {
+  for (const box of document.querySelectorAll(".block-sources.open")) {
+    box.classList.remove("open", "up");
+    box.querySelector(":scope > .sources-more").setAttribute("aria-expanded", "false");
+  }
+}
+function toggleSources(box) {
+  const opening = !box.classList.contains("open");
+  closeSources();
+  if (!opening) return;
+  box.classList.add("open");
+  box.querySelector(":scope > .sources-more").setAttribute("aria-expanded", "true");
+  const pane = $("doc-pane").getBoundingClientRect(), at = box.getBoundingClientRect(), below = pane.bottom - at.bottom - 8, above = at.top - pane.top - 8;
+  if (box.querySelector(":scope > .sources-rest").offsetHeight > below && above > below) box.classList.add("up");
+}
+
 function decorateBlock(el, row) {
   const it = item(row.uid), selected = state.panel && row.path === state.path, editing = state.editing === row.path;
   const handle = el.querySelector(":scope > .block-handle"), active = editing || state.views.has(row.path);
@@ -2667,6 +2732,8 @@ function decorateBlock(el, row) {
   else {
     body.dataset.mode = "view";
     setHtml(body, viewHtml(row.uid, it));
+    sourceFit.observe(body);
+    fitSources(body);
   }
   decorateFiles(el.querySelector(".block-files"), row.path);
   decorateChat(el, row);
@@ -3021,6 +3088,7 @@ function openMenu(html, anchor, props = {}) {
 }
 
 function hideMenus() {
+  closeSources();
   for (const id of ["status-menu", "tests-pop", "help-pop"]) if ($(id).matches(":popover-open")) $(id).hidePopover();
   syncSelection();
 }
@@ -4331,9 +4399,12 @@ $("new-agent").addEventListener("click", newAgentTab);
 doc.addEventListener("click", (event) => {
   const el = event.target.closest(".block"), view = event.target.closest(".file-view"), target = event.target;
   if (!el) return;
+  const more = target.closest(".sources-more");
+  if (more) { toggleSources(more.closest(".block-sources")); return; }
   const link = target.closest("a.filelink, a.jump");
   if (link) {
     event.preventDefault();
+    closeSources();
     if (link.dataset.uid) select(link.dataset.uid, null, { origin: "doc", focus: "block", smooth: true });
     else openFile(link.dataset.file, (view || el).dataset.path, link.dataset.frag);
     return;
@@ -4348,6 +4419,7 @@ doc.addEventListener("click", (event) => {
     openStatusPopup(state.docRows.find((r) => r.path === path), target.closest(".status"));
     return;
   }
+  if (target.closest(".block-sources")) return;
   if (!getSelection().isCollapsed) return;
   if (state.path !== path || !state.panel) select(uid, path, { origin: "doc" });
   startEditing(path);
@@ -4463,6 +4535,9 @@ selTools.addEventListener("click", (event) => {
   } else extractItem(row, text, tool.classList.contains("msg-sibling"));
   getSelection().removeAllRanges();
 });
+// An expanded source panel folds with a click elsewhere or Esc.
+document.addEventListener("pointerdown", (event) => { if (!event.target.closest(".block-sources")) closeSources(); });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeSources(); });
 $("help").addEventListener("click", toggleHelp);
 $("page-update").addEventListener("click", async () => {
   await flushAll();

@@ -1,0 +1,10 @@
+---
+parents: [ASSASSIN-UI-CONTENT]
+order: 60
+sources: [src/ai_scratcher/assassin_ui.html]
+test: ~
+---
+Source list
+shows the item's attached source files as links in a list box under the block label, one link per line, every line aligned to the right edge of the content, level with the label's.
+
+The box is as wide as its longest link, with no spacing, padding or line extending beyond the text at either side (the expanded panel apart). It adds no height or spacing to the block: it takes the room beside the block's text, with a minimal gap below the label and none to the next block, and the text wraps around it as around the label — beside it while it lasts, beneath it once the list ends — leaving no empty space. Given room for more than one line it scrolls its links; given room for one line or less and several links it collapses to a one-row panel showing the first link with a drop-down handle at its right, which expands the same panel over the content to every link once — the first staying where it is, the others joined to it — downwards or, where there is no room below, upwards, its left and far edges padded alike so that no link looks cut off.

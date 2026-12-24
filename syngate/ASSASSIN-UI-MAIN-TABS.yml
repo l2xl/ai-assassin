@@ -1,8 +1,7 @@
 ---
 parents: [ASSASSIN-UI]
 order: 132
-test: d68030e75326d46ecfd3b8032dae52d670b4f17ee6cedd966a8c16082fe335ad
-review: 605d13350e47ad947459ddb49edf7b5f002c6356e22f54e8b2122aa5272dfd38
+test: ~
 ---
-Main tab panel
+Main tab bar
 fills the window right of the outline, the content panel its first tab captioned with the project title, the chat tabs after it, the keys button ? closing its tab strip on the right.

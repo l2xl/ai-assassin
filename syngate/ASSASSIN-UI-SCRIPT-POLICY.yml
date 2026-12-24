@@ -1,0 +1,8 @@
+---
+parents: [ASSASSIN-UI]
+order: 10
+test: ~
+review: ef589ca18d5b07462791a24d39a6f025c0c511e9bbfd01116396ba24a19982ca
+---
+Page script policy
+lets the page run only its own script, carrying the nonce the server served it with, and load nothing from elsewhere.

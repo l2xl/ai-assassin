@@ -1,6 +1,7 @@
 ---
 parents: [ASSASSIN-UI-MAIN-TABS]
-test: ~
+test: 41af6a6708f70ce774669543d24ab72a81bdc11b4e4bc3ab5612066dcd030925
+review: 10bcdbc0bee169dd9fa9ababe11370c08844685792eeb8ef9fae3dfefc669d1a
 ---
 [Chat tab](design/ui/chat_tab.md)
 of the main tab panel shows one chat session alone, captioned with the session's address and the mark of its chat state, its ✕ removing the tab and nothing of the session.

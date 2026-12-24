@@ -320,11 +320,8 @@ textarea.chat-input { cursor: text; }
 .context-usage svg { display: block; width: 1.1rem; height: 1.1rem; fill: none; stroke-width: 2; }
 .context-usage-track { stroke: var(--line); }
 .context-usage-fill { stroke: var(--accent); }
-.reply-wait { display: block; position: relative; height: 0; color: var(--dim); }
-.reply-wait .spinner { position: absolute; left: -1.4rem; top: calc(0.35rem + 1px + 0.1em); }
-.block:not([aria-busy]) .reply-wait { display: none; }
 /* The clear mark of the reply line takes its place before the field and stands on the block's right border line level with the line's
-   first line, while the open chat's line holds text: the left padding is the spinner's, the mention hint opens under the field's left edge. */
+   first line, while the open chat's line holds text: the mention hint opens under the field's left edge. */
 .reply-clear { position: absolute; right: calc(-0.5px - var(--mark) / 2); margin-top: calc((0.9rem * 1.55 - var(--mark)) / 2); z-index: 2; }
 .block-chat > .reply-clear { display: none; }
 .chatting .block-chat:has(> .chat-input:not(:placeholder-shown)) > .reply-clear { display: inline-flex; }
@@ -1135,6 +1132,18 @@ function itemState(uid) {
   return found.filter(([name]) => name).sort((a, b) => STATE_ORDER.indexOf(a[0]) - STATE_ORDER.indexOf(b[0]))[0] || [null, null];
 }
 // The title of a state mark names the state and, for blocked, what is asked.
+// A row title is the first line as plain text: links, images, emphasis, code spans and heading marks reduced to the text they show.
+const plainTitle = (line) => {
+  let text = String(line), was;
+  do {
+    was = text;
+    text = text.replace(/!?\[([^\[\]]*)\]\([^)]*\)/g, "$1").replace(/!?\[([^\[\]]*)\]\[[^\]]*\]/g, "$1");
+  } while (text !== was);
+  return text.replace(/<((?:https?|ftp|mailto):[^>\s]*)>/g, "$1").replace(/<\/?[a-zA-Z][^>]*>/g, "")
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+)/, "").replace(/`+([^`]*)`+/g, "$1")
+    .replace(/(\*\*|\*|~~)(\S(?:.*?\S)?)\1/g, "$2").replace(/(^|\W)(__|_)(\S(?:.*?\S)?)\2(?!\w)/g, "$1$3")
+    .replace(/\\([\\`*_{}\[\]()#+\-.!<>~])/g, "$1").replace(/\s+/g, " ").trim();
+};
 const stateTitle = (name, chat) => (name === "blocked" && chat?.asked ? `blocked — ${chat.asked}` : STATE_MARKS[name][1]);
 // The sessions the ▾ of an active block lists: every one of the item but the one shown -- the live one too over a fresh view, where it holds
 // messages -- and the mark of the first state among them, a filed one counting only while it is blocked, working or awaiting its agents.
@@ -1180,7 +1189,7 @@ function decorateRow(el, row) {
   handle.draggable = it.parents.length > 0;
   handle.title = it.path + (handle.draggable ? " — drag to move, Ctrl+drag to add a parent, Alt+Shift+arrows move by keyboard, a right click on the row or m lists every action" : "");
   const title = el.querySelector(".title");
-  title.textContent = title.title = it.title;
+  title.textContent = title.title = plainTitle(it.title);
   if (state.flash === row.uid) el.classList.add("flash");
 }
 
@@ -2107,8 +2116,8 @@ function sessionCostHtml(chat) {
       else missing++;
     }
   }
-  const amount = reported ? `$${total.toFixed(2)}${missing ? " reported · some costs unavailable" : ""}` : "unavailable";
-  return `<span class="session-cost">session cost ${amount}</span>`;
+  if (!reported) return "";
+  return `<span class="session-cost" title="session cost${missing ? " reported · some costs unavailable" : ""}">$${total.toFixed(2)}</span>`;
 }
 
 function renderContextUsage(chat) {
@@ -2119,14 +2128,14 @@ function renderContextUsage(chat) {
     const message = chat.log[i];
     if (message.role === "ai" && !message.agent_report && !message.notice) usage = message.steps?.findLast(measured);
   }
+  if (!usage) return "";
   const track = '<circle class="context-usage-track" cx="10" cy="10" r="8"/>';
-  if (!usage) return `<span class="context-usage"><svg viewBox="0 0 20 20" aria-hidden="true">${track}</svg>context usage unavailable</span>`;
 
   const percent = Math.min(usage.context_tokens / usage.context_window, 1) * 100;
   const amount = `${Math.round(percent)}%`;
-  return `<span class="context-usage"><span role="meter" aria-label="context usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">`
+  return `<span class="context-usage" title="context usage"><span role="meter" aria-label="context usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">`
     + `<svg viewBox="0 0 20 20" aria-hidden="true">${track}<circle class="context-usage-fill" cx="10" cy="10" r="8" pathLength="100"`
-    + ` transform="rotate(-90 10 10)" stroke-dasharray="${percent} 100"/></svg></span><span aria-hidden="true">context usage ${amount}</span></span>`;
+    + ` transform="rotate(-90 10 10)" stroke-dasharray="${percent} 100"/></svg></span><span aria-hidden="true">${amount}</span></span>`;
 }
 
 function decorateChat(el, h) {
@@ -2138,15 +2147,15 @@ function decorateChat(el, h) {
   if (kept?.turn) el.setAttribute("aria-busy", "true"); else el.removeAttribute("aria-busy");
   if (chat && kept && (!h.tab || state.tab === h.session) && state.seen.get(key) !== messagesOf(kept)) { state.seen.set(key, messagesOf(kept)); persistSeen(); }
   if (!box.firstChild) box.innerHTML = '<div class="chat-log" role="log" aria-live="polite"></div><div class="session-summary" hidden></div>'
-    + '<span class="reply-wait"><span class="spinner"></span></span>'
     + `<div class="reply-media"></div><button type="button" class="reply-clear" title="clear the message">${MARK.remove}</button>`
     + '<input type="file" class="reply-file" multiple hidden>'
     + '<textarea class="block-text chat-input" spellcheck="true"></textarea>';
   const summary = box.querySelector(".session-summary");
-  summary.hidden = !chat;
-  setHtml(summary, chat ? sessionCostHtml(chat) + renderContextUsage(chat) : "");
+  const readings = chat && (chat.log.length || chat.turn) ? sessionCostHtml(chat) + renderContextUsage(chat) : "";  // values only, none before the chat began
+  summary.hidden = !readings;
+  setHtml(summary, readings);
   if (chat && state.replies.has(key)) { if (!box.lastChild.value) box.lastChild.value = state.replies.get(key); state.replies.delete(key); }
-  box.lastChild.placeholder = state.setup ? state.setup : kept?.turn ? "Waiting AI response" : chat ? "Type message · Ctrl/⌘+Enter sends" : "Type a message to start new chat";
+  box.lastChild.placeholder = state.setup ? state.setup : chat ? "Type message · Ctrl/⌘+Enter sends" : "Type a message to start new chat";
   box.lastChild.tabIndex = chat || editing ? 0 : -1;
   if (!chat) {
     setHtml(box.querySelector(".reply-media"), "");

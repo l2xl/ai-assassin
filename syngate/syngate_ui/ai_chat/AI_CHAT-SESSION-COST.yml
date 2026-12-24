@@ -1,7 +1,7 @@
 ---
-parents: [AI_CHAT-070]
+parents: [AI_CHAT-SUMMARY]
 order: 40
 test: ~
 ---
-Session cost line
-shows the total reported cost of the displayed session above its reply editor, with unavailable costs identified.
+Session cost
+shows the total reported cost of the displayed session as a bare amount, its title naming a partial total, and is absent while no cost is reported.

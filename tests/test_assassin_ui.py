@@ -668,7 +668,7 @@ def test_the_page_renders_every_tree_item_from_the_served_model(page):
     assert page.eval("[document.title, document.getElementById('project-title').textContent]") == ["Root branch · AI Assassin", "Root branch"]  # the tree names the page
 
 
-@pytest.mark.syngate("ASSASSIN-UI-TREE-ROW-TITLE")
+@pytest.mark.syngate("ASSASSIN-UI-TREE-ROW-TITLE", "layout")
 def test_a_row_title_is_the_first_line_in_the_text_colour_cut_with_an_ellipsis_where_the_row_runs_out_of_room(page, syngate_tree):
     syngate_dir, make_item = syngate_tree
     first = "A title that runs past the edge of a narrow outline"
@@ -695,6 +695,21 @@ def violated_page(page, syngate_tree):
     page.wait("document.querySelector('#tree [data-uid=\"LEAF-002\"]')")
     page.eval("select('LEAF-002', 'ROOT/LEAF-002')")
     return page
+
+
+@pytest.mark.syngate("ASSASSIN-UI-TREE-ROW-TITLE", "plain")
+def test_a_row_title_shows_the_plain_text_of_a_first_line_holding_links_and_formatting(page, syngate_tree):
+    syngate_dir, make_item = syngate_tree
+    lines = {"LEAF-002": ("[Title](http://titlelink.com) row", "Title row"),
+             "LEAF-003": ("**Bold** and `code` with ![alt](http://x.io/i.png) and [a *b*][ref] <https://z.io>", "Bold and code with alt and a b https://z.io"),
+             "LEAF-004": ("# [![logo](i.png)](http://x.io) snake_case_name", "logo snake_case_name")}
+    for uid, (first, _) in lines.items():
+        make_item(syngate_dir, uid, f"{first}\n\nIt shall hold.\n", parents=("ROOT",), tests=None)
+    for uid in lines:
+        page.wait(f"document.querySelector('#tree [data-uid=\"{uid}\"] .title')")
+    look = "(uid) => { const el = document.querySelector('#tree [data-uid=\"' + uid + '\"] .title'); return [el.textContent, el.title, el.querySelector('a') === null]; }"
+    for uid, (_, plain) in lines.items():
+        assert page.eval(f"({look})('{uid}')") == [plain, plain, True]
 
 
 LABEL = "(() => { const el = document.querySelector('%s'), mark = el.querySelector('.status');" \
@@ -1045,7 +1060,6 @@ def test_enter_on_a_row_only_selection_activates_the_block_and_opens_the_editor(
 
 REST_HINT = "Type a message to start new chat"
 OPEN_HINT = "Type message · Ctrl/⌘+Enter sends"
-WAIT_HINT = "Waiting AI response"
 
 
 @pytest.mark.syngate("AI_CHAT-070")
@@ -1067,7 +1081,7 @@ def test_the_reply_line_stands_under_the_statement_of_an_active_block_only_and_s
 
 @pytest.mark.syngate("AI_CHAT-REPLY-HINT")
 @pytest.mark.syngate("AI_CHAT-REPLY-DRAFT")
-def test_while_a_turn_runs_the_reply_line_shows_a_spinner_at_its_left_and_its_draft_is_queued_not_refused(server, chrome):
+def test_while_a_turn_runs_the_reply_line_keeps_its_hint_and_shows_no_spinner_and_its_draft_is_queued_not_refused(server, chrome):
     base, app = server
     gated = GatedConnector()
     page = open_chat(server, chrome, echo=gated)
@@ -1075,9 +1089,8 @@ def test_while_a_turn_runs_the_reply_line_shows_a_spinner_at_its_left_and_its_dr
     assert page.eval(hint) == [OPEN_HINT, css_color(page, "--dim")]  # the empty line names its state
     send(page, "LEAF-001", "Slow one")
     page.wait(f"{LEAF}.querySelector('.block-ai .chat-stop')")
-    spinner = f"(() => {{ const spin = {LEAF}.querySelector('.reply-wait .spinner'), line = {LEAF}.querySelector('.chat-input'), box = spin.getBoundingClientRect();" \
-              " return [line.placeholder, box.width > 0, box.right <= line.getBoundingClientRect().left]; })()"
-    assert page.eval(spinner) == [WAIT_HINT, True, True]  # beside the field, never over its text
+    waiting = f"[{LEAF}.querySelector('.chat-input').placeholder, {LEAF}.querySelectorAll('.reply-wait').length, {LEAF}.querySelectorAll('.block-chat > .chat-input ~ .spinner, .block-chat > .spinner').length]"
+    assert page.eval(waiting) == [OPEN_HINT, 0, 0]  # the hint stays and no spinner stands by the field: the log's spinners show the progress
     page.eval(f"{LEAF}.querySelector('.chat-input').value = 'Next one'")  # the line stays editable while the AI answers
     assert page.eval(f"{LEAF}.querySelector('.chat-input').value") == "Next one"
     queue(page, "Next one")  # its send queues the draft instead of refusing it
@@ -1087,7 +1100,7 @@ def test_while_a_turn_runs_the_reply_line_shows_a_spinner_at_its_left_and_its_dr
     assert [m["text"] for m in app.chats["LEAF-001"].queue] == ["Next one"]
     gated.release.set()
     page.wait(f"{LEAF}.querySelectorAll('.chat-msg.user').length === 2 && {LEAF}.querySelectorAll('.chat-msg.ai').length === 2 && !{LEAF}.querySelector('.block-ai .chat-stop')")
-    assert page.eval(spinner)[:2] == [OPEN_HINT, False]
+    assert page.eval(waiting) == [OPEN_HINT, 0, 0]
     assert [m["role"] for m in app.chats["LEAF-001"].log] == ["user", "ai", "user", "ai"]  # the turn ended: the draft went as the next turn
 
 
@@ -1098,7 +1111,7 @@ def test_activating_the_block_of_a_hidden_chat_joins_a_running_turn_else_shows_a
     send(page, "LEAF-001", "Slow one")
     page.wait(f"{LEAF}.querySelector('.block-ai .chat-stop')")
     page.eval("hideChat('ROOT/LEAF-001')")
-    assert page.eval(f"[{LEAF}.querySelectorAll('.chat-msg').length, {LEAF}.querySelector('.chat-input').placeholder]") == [0, WAIT_HINT]
+    assert page.eval(f"[{LEAF}.querySelectorAll('.chat-msg').length, {LEAF}.querySelector('.chat-input').placeholder]") == [0, REST_HINT]
     enter_reply(page, "LEAF-001")
     assert page.eval(f"[...{LEAF}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)") == ["Slow one"]
     gated.release.set()
@@ -1259,23 +1272,25 @@ def test_session_cost_above_the_reply_editor_totals_only_the_displayed_sessions_
 
     page = item_page(server, chrome, echo=UsageConnector())
     summary = f"{LEAF_BLOCK}.querySelector('.session-summary')"
-    cost = f"{summary}.querySelector('.session-cost').textContent"
+    cost = f"{summary}.querySelector('.session-cost')"
     assert page.eval(f"{summary}.hidden") is True
     enter_reply(page, "LEAF-001")
-    assert page.eval(cost) == "session cost unavailable"
-    assert page.eval(f"{summary}.getBoundingClientRect().bottom <= {LEAF_BLOCK}.querySelector('.chat-input').getBoundingClientRect().top")
-    for count, (message, expected) in enumerate([
-        ("first", "session cost $0.13"),
-        ("second", "session cost $0.13 reported · some costs unavailable"),
-        ("third", "session cost $0.50 reported · some costs unavailable"),
+    assert page.eval(f"{summary}.hidden") is True  # the chat has not begun: no line at all
+    for count, (message, expected, partial) in enumerate([
+        ("first", "$0.13", False),
+        ("second", "$0.13", True),
+        ("third", "$0.50", True),
     ], 1):
         send(page, "LEAF-001", message)
         page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === {count}")
-        assert page.eval(cost) == expected
+        assert page.eval(f"{cost}.textContent") == expected  # the bare value, no words
+        assert page.eval(f"{cost}.title.includes('unavailable')") is partial
+        assert page.eval(f"{summary}.querySelectorAll('.context-usage').length") == 0  # no measurement: no gauge
+        assert page.eval(f"{summary}.getBoundingClientRect().bottom <= {LEAF_BLOCK}.querySelector('.chat-input').getBoundingClientRect().top")
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
     assert page.eval(f"{summary}.hidden") is True
     enter_reply(page, "LEAF-001")
-    assert page.eval(cost) == "session cost unavailable"
+    assert page.eval(f"{summary}.hidden") is True
 
 
 @pytest.mark.syngate("AI_CHAT-CONTEXT-USAGE")
@@ -1283,44 +1298,44 @@ def test_context_usage_gauge_shows_the_latest_measurement_in_the_displayed_sessi
     class UsageConnector(EchoConnector):
         def dispatch(self, context, text, model=None, effort=None, modes=(), session=None, on_step=None, stopped=None):
             tokens, window = {"first": (2000, 8000), "second": (5000, 8000), "third": (None, None)}[heard(text)]
+            cost = None if heard(text) == "first" else 0.0625  # the first turn reports no cost: the gauge stands alone
             on_step({"kind": "usage", "seconds": 1, "input_tokens": 7000, "cached_tokens": 1000, "output_tokens": 20,
-                     "context_tokens": tokens, "context_window": window, "at": 1})
+                     "context_tokens": tokens, "context_window": window, "cost_usd": cost, "at": 1})
             return {"kind": "text", "text": "Replied."}, "session-1"
 
     page = item_page(server, chrome, echo=UsageConnector())
     summary = f"{LEAF_BLOCK}.querySelector('.session-summary')"
-    gauge = f"{summary}.querySelector(':scope > .session-cost + .context-usage')"
+    gauge = f"{summary}.querySelector(':scope > .context-usage')"
 
-    def assert_summary_geometry():
+    def assert_summary_geometry(paired):
         for width in ("", "14rem"):
             gap, right, above, centers, fits = page.eval(f"""(() => {{
                 const summary = {summary}, panel = summary.parentElement;
                 panel.style.maxWidth = {json.dumps(width)};
                 const rect = (el) => el.getBoundingClientRect();
-                const cost = rect(summary.querySelector('.session-cost')), gauge = rect({gauge});
-                const editor = rect(panel.querySelector('.chat-input'));
-                const result = [gauge.left - cost.right, editor.right - gauge.right,
-                    editor.top - rect(summary).bottom, (cost.top + cost.bottom - gauge.top - gauge.bottom) / 2,
-                    cost.left >= editor.left - 1 && summary.scrollWidth <= summary.clientWidth + 1];
+                const costEl = summary.querySelector('.session-cost'), gauge = rect({gauge});
+                const cost = costEl ? rect(costEl) : null, editor = rect(panel.querySelector('.chat-input'));
+                const result = [cost ? gauge.left - cost.right : 1, editor.right - gauge.right,
+                    editor.top - rect(summary).bottom, cost ? (cost.top + cost.bottom - gauge.top - gauge.bottom) / 2 : 0,
+                    (!cost || cost.left >= editor.left - 1) && summary.scrollWidth <= summary.clientWidth + 1];
                 panel.style.maxWidth = '';
                 return result;
             }})()""")
             assert 0 < gap <= 12 and abs(right) <= 1 and above >= 0 and abs(centers) <= 1 and fits, width
 
     enter_reply(page, "LEAF-001")
-    assert page.eval(f"{summary}.querySelector('.session-cost').textContent") == "session cost unavailable"
-    assert page.eval(f"{gauge}.textContent") == "context usage unavailable"
-    assert_summary_geometry()
+    assert page.eval(f"{summary}.hidden") is True  # nothing before the chat began
     for count, (message, percent) in enumerate([("first", 25), ("second", 62.5), ("third", 62.5)], 1):
         send(page, "LEAF-001", message)
         page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === {count}")
-        assert page.eval(f"{gauge}.textContent") == f"context usage {round(percent + 0.01)}%"
+        assert page.eval(f"{gauge}.textContent") == f"{round(percent + 0.01)}%"  # the bare value, no words
         assert page.eval(f"Number({gauge}.querySelector('[role=meter]').getAttribute('aria-valuenow'))") == percent
         assert page.eval(f"parseFloat({gauge}.querySelector('.context-usage-fill').getAttribute('stroke-dasharray'))") == percent
-    assert_summary_geometry()
+        assert page.eval(f"{summary}.querySelectorAll('.session-cost').length") == (0 if count == 1 else 1)  # no cost reported: none shown
+        assert_summary_geometry(count > 1)
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
     enter_reply(page, "LEAF-001")
-    assert page.eval(f"{gauge}.textContent") == "context usage unavailable"
+    assert page.eval(f"{summary}.hidden") is True
 
 
 MENTION = "(() => { const pop = document.getElementById('mention-hint'); return [pop.matches(':popover-open'), [...pop.querySelectorAll('.mention-entry')].map((e) => e.dataset.kind + ':' + e.dataset.value + (e.getAttribute('aria-selected') === 'true' ? '*' : ''))]; })()"
@@ -2722,7 +2737,7 @@ def test_sending_while_a_turn_runs_or_with_an_empty_statement_keeps_the_editor_a
     page.eval(CTRL_ENTER % "document.querySelector('#doc .block.editing textarea')")
     assert page.eval(TOASTS) == ["toast info:a turn of LEAF-001 is running — wait for it or stop it"]
     held = f"[state.editing, {LEAF}.querySelector('.chat-input').placeholder, {LEAF}.querySelector('.chat-pill').classList.contains('busy'), Boolean({LEAF}.querySelector('.chat-send'))]"
-    assert page.eval(held) == ["ROOT/LEAF-001", WAIT_HINT, True, False]
+    assert page.eval(held) == ["ROOT/LEAF-001", OPEN_HINT, True, False]
     assert [m["role"] for m in live_chat(base, app, "LEAF-001")["log"]] == ["user"]
     gated.release.set()
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai')")

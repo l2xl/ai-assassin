@@ -1,0 +1,10 @@
+---
+parents: [AI-CHAT]
+order: 5
+---
+Session summary
+shows the readings of the displayed session — its cost and its context usage — above the reply editor as bare values without words, in a chat tab as in an item block.
+
+It is absent until the chat holds a message or a turn and whenever neither reading is available; the cost stands left of the gauge, the pair aligned to the editor’s right edge even in narrow panels.
+
+[design/chat/session_summary.md](design/chat/session_summary.md)

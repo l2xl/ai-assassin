@@ -1,6 +1,7 @@
 ---
-parents: [AI_CHAT-SESSION-COST]
+parents: [AI_CHAT-SUMMARY]
+order: 50
 test: ~
 ---
 Context usage gauge
-shows the latest measured share of the model’s context window in a circular scale immediately to the right of the session cost, as a compact pair aligned to the reply editor’s right edge even in narrow panels, and marks usage unavailable when it cannot be determined.
+shows the latest measured share of the model’s context window as a circular scale with its percentage, and is absent while usage cannot be determined.

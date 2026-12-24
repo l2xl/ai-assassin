@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-TREE-ROW]
 order: 10
-test: 91ac3180bce4e3e046fd7848328feceabc498adf13d65fae07bbdd9f800ba58a
+test: {layout: ~, plain: ~}
 review: 7a397d93fae9524fa9c7cb4133d8a7d6454fbe457545542072f17caa9c749977
 ---
 Row title
-is the first line of the item's body in the full-size text colour, cut with an ellipsis where it runs out of room, the whole line in its tooltip.
+is the first line of the item's body as plain text — its markdown formatting and links reduced to their text, so `[Title](http://titlelink.com) row` reads `Title row` — in the full-size text colour, cut with an ellipsis where it runs out of room, the whole plain line in its tooltip.

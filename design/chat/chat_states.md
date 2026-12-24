@@ -13,14 +13,15 @@ it was started from.
 | **failed** | `⚠` red | ended its last turn on an error |
 | **stopped** | `■` dim | had its last turn stopped |
 | **unread** | `●` accent | holds a reply this tab has not shown |
-| **waiting** | `○` dim | waits for the user's message |
+| **waiting** | `○` dim | waits for the user's message — marked only while its chat is shown |
 
 - Blocked stands first because it is the one state only the user ends. A chat whose subagent is
   blocked is blocked itself, its mark leading to the chat that holds the request.
 - The state is the server's, sent with the chat, so every page shows the same; only *unread* is
   the tab's own.
 - Whether a chat is shown or hidden is not a state: a hidden chat carries the mark of its state
-  on its outline row.
+  on its outline row — all but a waiting one, which bears no mark once the done mark hides it or
+  while it was never opened, as a subagent's run, since it leaves the user nothing to notice.
 - An item's mark on its outline row is that of its live session, unless another session of the
   item, one a delegation began, is blocked, working or awaiting its agents: then the first of those
   states stands, so a delegated run shows on its item. The `▾` of an active block carries the first

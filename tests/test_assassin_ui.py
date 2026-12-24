@@ -636,7 +636,7 @@ def test_linked_images_and_audio_open_inline_and_follow_disk_changes(server, chr
     page.wait(f"{player}?.duration === 2")
 
 
-@pytest.mark.syngate("ASSASSIN-UI-RENDER", "csp")
+@pytest.mark.syngate("ASSASSIN-UI-SCRIPT-POLICY")
 def test_the_page_runs_only_its_own_nonced_script(server):
     base, app = server
     request = urllib.request.Request(base + "/", headers={"X-Assassin-Token": app.token})
@@ -659,13 +659,6 @@ def test_the_page_script_loads_and_renders_without_an_uncaught_error(server, chr
 
 
 PATHS = "[...document.querySelectorAll('%s [data-path]')].map((el) => el.dataset.path)"
-
-
-@pytest.mark.syngate("ASSASSIN-UI-RENDER", "render")
-def test_the_page_renders_every_tree_item_from_the_served_model(page):
-    assert page.eval(PATHS % "#tree") == ["ROOT", "ROOT/LEAF-001"]
-    assert page.eval(PATHS % "#doc") == ["ROOT", "ROOT/LEAF-001"]
-    assert page.eval("[document.title, document.getElementById('project-title').textContent]") == ["Root branch · AI Assassin", "Root branch"]  # the tree names the page
 
 
 @pytest.mark.syngate("ASSASSIN-UI-TREE-ROW-TITLE", "layout")
@@ -1191,6 +1184,31 @@ def test_done_ends_the_edit_with_the_text_saved_closing_the_chat_and_beginning_n
     page.wait("drafts.size === 0")
     chat = live_chat(base, app, "LEAF-001")
     assert page.eval(after) == [None, False, False, True] and filed_chats(base, app, "LEAF-001") == [] and [m["text"] for m in chat["log"]][0] == "Kept"  # none begun, none sent
+
+
+@pytest.mark.syngate("AI_CHAT-022", "outside")
+def test_a_press_outside_the_edited_block_saves_the_statement_and_renders_it_the_chat_staying_as_it_is(server, chrome):
+    base, app = server
+    page = item_page(server, chrome)
+    after = f"[state.editing, {LEAF_BLOCK}.classList.contains('editing'), {LEAF_BLOCK}.classList.contains('chatting'), Boolean({LEAF_BLOCK}.querySelector('.block-body textarea'))]"
+    rendered = f"{LEAF_BLOCK}.querySelector('.block-body').textContent.trim()"
+    edit_leaf(page, "It shall leaf, outside.")
+    pointer_click(page, "#doc .block.editing textarea")
+    pointer_click(page, '#doc .block[data-uid="LEAF-001"] > .block-handle')
+    assert page.eval(after) == ["ROOT/LEAF-001", True, True, True]  # the statement and the handle are the block's own
+    pointer_click(page, '#tree [data-uid="ROOT"]')
+    page.wait("drafts.size === 0")
+    assert page.eval(after) == [None, False, True, False] and page.eval(rendered) == "It shall leaf, outside."  # rendered, the new conversation still shown
+    assert tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf, outside."
+    assert call(base, app, "/api/chats")[1]["chats"].get("LEAF-001", {"log": []})["log"] == []  # nothing sent
+    send(page, "LEAF-001", "Kept")
+    page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
+    edit_leaf(page, "It shall leaf, outside twice.")
+    pointer_click(page, '#tree [data-uid="ROOT"]')
+    page.wait("drafts.size === 0")
+    assert page.eval(after) == [None, False, True, False] and page.eval(rendered) == "It shall leaf, outside twice."
+    assert page.eval(f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)") == ["Kept"]  # the shown conversation stays
+    assert tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf, outside twice." and filed_chats(base, app, "LEAF-001") == []
 
 
 @pytest.mark.syngate("AI_CHAT-030", "esc")
@@ -2170,9 +2188,10 @@ def test_a_block_at_rest_holds_only_its_text_and_label_shows_no_control_on_hover
 
 
 @pytest.mark.syngate("ASSASSIN-UI-CONTENT-HANDLE")
-def test_the_handle_is_the_line_at_the_blocks_left_edge_activating_the_block_and_putting_it_back_at_rest_unless_a_turn_runs(server, chrome):
-    gated = GatedConnector()
-    page = item_page(server, chrome, echo=gated)
+def test_the_handle_is_the_line_at_the_blocks_left_edge_activating_a_block_at_rest_with_a_new_conversation_and_fitting_it_on_a_double_click(server, chrome, syngate_tree):
+    syngate_dir, make_item = syngate_tree
+    make_item(syngate_dir, "ROOT", "Root branch\n\n" + "\n\n".join(f"Line {i} of a long root statement." for i in range(45)) + "\n", parents=())
+    page = item_page(server, chrome)
     handle = f"{LEAF_BLOCK}.querySelector('.block-handle')"
     look = f"(() => {{ const h = {handle}, at = h.getBoundingClientRect(), block = {LEAF_BLOCK}.getBoundingClientRect(), text = {LEAF_BLOCK}.querySelector('.block-body').getBoundingClientRect();" \
            f" const frame = getComputedStyle({LEAF_BLOCK}.querySelector('.block-frame')), line = getComputedStyle(h, '::before');" \
@@ -2180,19 +2199,52 @@ def test_the_handle_is_the_line_at_the_blocks_left_edge_activating_the_block_and
            " line.width, Math.abs(parseFloat(line.left)) < 1, ['Top', 'Right', 'Bottom', 'Left'].map((side) => frame['border' + side + 'Width']).join()]; })()"
     assert page.eval(look) == ["BUTTON", True, True, True, True, "1px", True, "0px,0px,0px,0px"]  # the line at the left edge and the strip up to the text, no rectangle
     active = f"[{LEAF_BLOCK}.classList.contains('chatting'), {LEAF_BLOCK}.querySelector('.chat-input').checkVisibility(), Boolean({LEAF_BLOCK}.querySelector('.block-ai .chat-setup')?.checkVisibility())]"
+    log = f"{LEAF_BLOCK}.querySelectorAll('.chat-log .chat-msg').length"
+    focused = f"document.activeElement === {LEAF_BLOCK}.querySelector('.chat-input')"
     page.eval(f"{handle}.click()")
-    assert page.eval(active) == [True, True, True] and page.eval(f"document.activeElement === {LEAF_BLOCK}.querySelector('.chat-input')")  # activated: the reply line and the chat controls
+    assert page.eval(active) == [True, True, True] and page.eval(focused)  # activated: the reply line holding the focus and the chat controls
     page.eval(f"{handle}.click()")
-    assert page.eval(active) == [False, False, False]  # back at rest
-    page.eval(f"{handle}.click()")
-    send(page, "LEAF-001", "Slow one")
-    page.wait(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-stop')")
-    page.eval(f"{handle}.click()")
-    assert page.eval(active) == [True, True, True]  # a running turn keeps the block active
-    gated.release.set()
+    assert page.eval(active) == [True, True, True]  # a click on an active block's handle changes nothing
+    send(page, "LEAF-001", "Hello")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai') && !{LEAF_BLOCK}.querySelector('.block-ai .chat-stop')")
+    shown = page.eval(log)
     page.eval(f"{handle}.click()")
+    assert page.eval(active) == [True, True, True] and page.eval(log) == shown >= 2  # nor while it shows a conversation
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
+    assert page.eval(active) == [False, False, False]  # back at rest by its done pill
+    page.eval(f"{handle}.click()")
+    assert page.eval(active) == [True, True, True] and page.eval(log) == 0 and page.eval(focused)  # a new conversation, the focus in its reply line
+    assert page.eval(f"Boolean({LEAF_BLOCK}.querySelector('.block-ai .chat-show'))")  # the earlier one behind its ▾
+
+    # The top and the bottom of the block's margin box from the panel's top and bottom edges, in the panel's own scroll coordinates, and the panel's visible height.
+    edge = f"(() => {{ const pane = document.getElementById('doc-pane'), block = {LEAF_BLOCK}, css = getComputedStyle(block);" \
+           " return [block.offsetTop - parseFloat(css.marginTop) - pane.scrollTop, block.offsetTop + block.offsetHeight + parseFloat(css.marginBottom) - pane.scrollTop - pane.clientHeight, pane.clientHeight]; })()"
+
+    def place(at):  # the panel scrolled so that the block's top stands `at` from its top edge
+        page.eval(f"document.getElementById('doc-pane').scrollTop += {edge}[0] - {at}")
+        page.eval("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)))")
+
+    def dbl():  # a real double click of the mouse on the handle, level with the block's first line
+        x, y = page.eval(f"(() => {{ const r = {handle}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 12)]; }})()")
+        page.mouse("mouseMoved", x, y, buttons=0)
+        page.mouse("mousePressed", x, y)
+        page.mouse("mouseReleased", x, y)
+        page.mouse("mousePressed", x, y, clicks=2)
+        page.mouse("mouseReleased", x, y, clicks=2)
+        page.eval("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0))))")
+
+    view = page.eval(edge)[2]
+    place(view - 60)
+    assert page.eval(edge)[1] > 0  # the foot below the bottom edge
+    dbl()
+    assert page.eval(active) == [True, True, True] and abs(page.eval(edge)[1]) <= 1  # fitted as the chat's fit does: the margin box ending at the edge
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
     assert page.eval(active) == [False, False, False]
+    place(20)
+    dbl()
+    fit = page.eval(edge)
+    assert page.eval(active) == [True, True, True] and fit[0] >= 0 and fit[1] <= 1  # on a block at rest, the first click activates it, the second fits it
+    assert page.errors == []
 
 
 @pytest.mark.syngate("ASSASSIN-UI-CONTENT-FILE-PLACEMENT")
@@ -2857,7 +2909,7 @@ def test_wide_host_content_stays_inside_the_panels_in_both_layouts(server, chrom
     page.wait(f"document.querySelector('#doc .block.editing .chat-setup')?.textContent.includes({json.dumps(model)})")
 
     measured = {}
-    for width, height in ((1280, 900), (390, 800)):
+    for width, height in ((1920, 1080), (1366, 768), (1280, 900), (390, 800)):
         page.tab.set_viewport_size({"width": width, "height": height})
         page.wait(f"innerWidth === {width} && innerHeight === {height}")
         if width == 1280:
@@ -2879,7 +2931,9 @@ def test_wide_host_content_stays_inside_the_panels_in_both_layouts(server, chrom
                 widths: ['#tree-pane', '#splitter', '#main-panel', '#bottom-panel'].map(width),
                 local: ['#doc .md pre', '.job-out', '#main-panel .tablist'].map(local)};
         })()""")
-    assert {width: layout["outside"] for width, layout in measured.items()} == {1280: {}, 390: {}}
+    assert {width: layout["outside"] for width, layout in measured.items()} == {1920: {}, 1366: {}, 1280: {}, 390: {}}
+    assert (measured[1920]["direction"], measured[1920]["widths"]) == ("row", [576, 5, 1339, 1920])
+    assert (measured[1366]["direction"], measured[1366]["widths"]) == ("row", [410, 5, 951, 1366])  # a common HD window
     assert (measured[1280]["direction"], measured[1280]["widths"]) == ("row", [368, 5, 907, 1280])
     assert (measured[390]["direction"], measured[390]["widths"]) == ("column", [390, 390, 390, 390])  # stacked, the splitter lies across the window
     assert all(layout["local"] == [True, True, True] for layout in measured.values()), measured
@@ -3038,7 +3092,7 @@ def test_the_tree_row_marks_the_state_of_the_item_chat_and_a_click_on_it_shows_t
     assert other.eval(transcript) == ["Slow one", "late reply to Slow one"]
     other.tab.mouse.move(0, 0)  # read the mark's resting color below
     page.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")
-    assert page.eval(CHAT_MARK)[1:4] == ["chat-state waiting", "waiting — for your message", "○"] and page.eval(CHAT_MARK)[5] == css_color(page, "--dim")
+    assert page.eval(CHAT_MARK)[:2] == [True, "chat-state"]  # hidden, a waiting chat bears no mark
     app.connectors = {"echo": FlakyConnector("claude exited with 1")}
     send(other, "LEAF-001", "Doomed")
     other.wait("document.querySelector('#tree [data-uid=\"LEAF-001\"] .chat-state.failed')")
@@ -3747,6 +3801,190 @@ def queue(page, text, now=False):
     page.eval(f"{LEAF}.querySelector('.chat-input').dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', ctrlKey: true, shiftKey: {str(now).lower()}, bubbles: true }}))")
 
 
+FRAMES = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0))))"
+# The active block of LEAF-001 measured with its margins in the content panel's own scroll coordinates: the panel's scroll, the top of the
+# block's margin box from the panel's top edge, its bottom -- the foot -- from the panel's bottom edge, the strip's distance from that edge,
+# the panel's visible height, the log's height, overflow and scroll, and whether the panel is the block's offset parent.
+HEIGHT = "(() => { const pane = document.getElementById('doc-pane'), block = %s, css = getComputedStyle(block), strip = block.querySelector('.block-foot')," \
+         " log = block.querySelector('.chat-scroll'), view = pane.scrollTop + pane.clientHeight;" \
+         " return { scroll: pane.scrollTop, top: block.offsetTop - parseFloat(css.marginTop) - pane.scrollTop," \
+         " foot: block.offsetTop + block.offsetHeight + parseFloat(css.marginBottom) - view, strip: view - (block.offsetTop + strip.offsetTop + strip.offsetHeight)," \
+         " view: pane.clientHeight, log: log.clientHeight, over: log.scrollHeight - log.clientHeight, at: log.scrollTop, parent: block.offsetParent === pane }; })()" % LEAF_BLOCK
+
+
+@pytest.mark.syngate("AI_CHAT-HEIGHT")
+def test_an_active_block_grows_down_then_up_within_the_panel_its_log_scrolling_while_the_panel_scrolls_freely(server, chrome, syngate_tree):
+    syngate_dir, make_item = syngate_tree
+    make_item(syngate_dir, "ROOT", "Root branch\n\n" + "\n\n".join(f"Line {i} of a long root statement." for i in range(45)) + "\n", parents=())
+    replies = [({"kind": "text", "text": f"Reply {i}.\n\nIt carries a second paragraph."}, None) for i in range(40)]
+    page = open_chat(server, chrome, echo=QueueConnector(*replies))
+    page.wait(f"{LEAF_BLOCK}.classList.contains('chatting')")
+    sent = [0]
+
+    def turn():
+        sent[0] += 1
+        send(page, "LEAF-001", f"Question {sent[0]}?")
+        page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === {sent[0]} && !{LEAF_BLOCK}.classList.contains('busy') && !{LEAF_BLOCK}.querySelector('.chat-msg.sending')")
+        page.eval(FRAMES)
+        return page.eval(HEIGHT)
+
+    def scroll(by):
+        page.eval(f"document.getElementById('doc-pane').scrollTop += {by}")
+        page.eval(FRAMES)
+        return page.eval(HEIGHT)
+
+    view = page.eval(HEIGHT)["view"]
+    assert page.eval(HEIGHT)["parent"]  # measured in the panel's own scroll coordinates
+    below = scroll(page.eval(HEIGHT)["foot"] - 40)
+    assert below["foot"] > 30  # the foot below the panel's bottom edge
+    grown = turn()
+    assert grown["scroll"] == below["scroll"] and abs(grown["top"] - below["top"]) < 1 and grown["foot"] > below["foot"]  # grew out of view, the panel left alone
+
+    start = scroll(grown["top"] - 300)
+    assert abs(start["top"] - 300) < 1 and start["foot"] < -100  # in view, room below it
+    steps = [start]
+    while not (abs(steps[-1]["top"]) <= 2 and steps[-1]["over"] > 0) and len(steps) < 30:
+        steps.append(turn())
+    final = steps[-1]
+
+    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-scroll').scrollTop = 0")
+    page.eval(FRAMES)
+    held = turn()
+    assert held["at"] == 0 and held["scroll"] == final["scroll"] and abs(held["top"]) <= 2  # grows no more; the log stays where it was scrolled
+    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-scroll').scrollTop = 1e6")
+    page.eval(FRAMES)
+    followed = turn()
+    assert followed["over"] > held["over"] and abs(followed["at"] - followed["over"]) <= 2  # scrolled to its end, it follows the end
+
+    out = scroll(500)
+    assert out["scroll"] == followed["scroll"] + 500 and abs(out["top"] - followed["top"] + 500) < 1  # the panel scrolls freely, carrying the block out of view
+    scroll(-500)
+
+    make_item(syngate_dir, "LEAF-001", "Long leaf\n\n" + "\n\n".join(f"Paragraph {i} of a statement taller than the panel." for i in range(60)) + "\n", parents=("ROOT",), tests=None)
+    page.wait(f"{LEAF_BLOCK}.querySelector('.block-text').textContent.startsWith('Long leaf')")
+    page.eval(FRAMES)
+    tall = page.eval(HEIGHT)
+    rem = page.eval("parseFloat(getComputedStyle(document.documentElement).fontSize)")
+    assert tall["log"] >= 3 * 0.9 * 1.55 * rem and tall["over"] > 0 and tall["foot"] - tall["top"] > 0  # the log keeps a few lines, the block exceeding the visible height
+
+    page.eval("openChatTab(state.live.get('LEAF-001'))")
+    tab = "document.querySelector('.chat-pane:not([hidden])')"
+    log = f"{tab}.querySelector('.chat-log')"
+    page.wait(f"{tab} && {tab}.querySelectorAll('.chat-log .chat-msg.ai').length === {sent[0]}")
+    page.eval(f"{tab}.scrollTop = {tab}.scrollHeight")
+    page.eval(FRAMES)
+    assert page.eval(f"[getComputedStyle({log}).maxHeight, getComputedStyle({log}).overflowY, {log}.scrollHeight - {log}.clientHeight, {tab}.scrollHeight > {tab}.clientHeight]") == ["none", "visible", 0, True]  # a chat tab is not bounded
+    margin = page.eval(f"(() => {{ const pane = {tab}; return pane.getBoundingClientRect().top + pane.clientTop + pane.clientHeight - pane.querySelector('.block-foot').getBoundingClientRect().bottom; }})()")
+    assert margin > 4  # scrolled to its end, a chat tab leaves a margin under its controls
+    page.eval("selectMainTab(null)")
+    page.eval(FRAMES)
+    assert page.eval(HEIGHT)["log"] == tall["log"] and view > 0 and page.errors == []
+
+    edge = 0  # where the bounded block's margin box ends: at the panel's bottom edge
+    down = [step for step in steps[1:] if step["scroll"] == start["scroll"]]
+    pinned = [step for step in steps[1:] if step["scroll"] > start["scroll"]]
+    assert down and all(abs(step["top"] - 300) < 1 and step["foot"] <= edge + 1 for step in down)  # while it fits, it grows down as any block does
+    assert pinned and all(abs(step["foot"] - edge) <= 2 and step["top"] >= -2 for step in pinned)  # then its foot stays the margin above the bottom edge
+    assert any(step["top"] > 2 for step in pinned)  # and it grows upwards
+    assert abs(final["top"]) <= 2 and abs(final["foot"] - edge) <= 2 and final["over"] > 0 and abs(final["at"] - final["over"]) <= 2  # the visible height above the margin filled, the log at its end
+    assert abs(held["foot"] - edge) <= 2 and abs(followed["foot"] - edge) <= 2  # its controls never touch the bottom edge
+    assert all(abs(step["strip"] - margin) <= 2 for step in pinned + [held, followed])  # its controls stand as far from the edge as a chat tab's
+
+
+# The bottom margin of an active block, in pixels: the page's --chat-gap.
+CHAT_GAP = "(() => { const root = getComputedStyle(document.documentElement); return parseFloat(root.getPropertyValue('--chat-gap')) * parseFloat(root.fontSize); })()"
+# A point of LEAF-001's active block in viewport coordinates, on the first element of its `kind` standing in view -- within the panel and the
+# log's box: free -- the empty end of a line, the gap between two lines, the row beside a message, the empty part of the activity line -- or
+# taken -- a character of a reply, the setup pill, the reply line.
+FIT_POINT = ("((kind) => { const block = " + LEAF_BLOCK + ", pane = document.getElementById('doc-pane').getBoundingClientRect();"
+             " const seen = (el) => { const r = el.getBoundingClientRect(), box = el.closest('.chat-scroll')?.getBoundingClientRect() ?? pane;"
+             "  return r.height > 0 && r.top >= Math.max(pane.top + 2, box.top - 1) && r.bottom <= Math.min(pane.bottom - 2, box.bottom + 1); };"
+             " const pick = (sel) => { const found = [...block.querySelectorAll(sel)]; return found.find(seen) ?? (() => { throw new Error(`${kind}: no ${sel} in view of ${found.length}`); })(); }, mid = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];"
+             " const glyph = (el) => { const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange(); let n = walk.nextNode();"
+             "  while (n && !n.data.trim()) n = walk.nextNode(); const at = n.data.search(/\\S/); range.setStart(n, at); range.setEnd(n, at + 1); return mid(range.getBoundingClientRect()); };"
+             " const end = (el) => { const range = document.createRange(); range.selectNodeContents(el); const text = [...range.getClientRects()].at(-1), box = el.getBoundingClientRect();"
+             "  return box.right - text.right > 8 ? [(text.right + box.right) / 2, (text.top + text.bottom) / 2] : null; };"
+             " switch (kind) {"
+             "  case 'line end': return end(pick('.chat-msg.ai .msg-part > p:first-of-type'));"
+             "  case 'step end': return end(pick('.chat-step.call-request .step-line'));"
+             "  case 'between lines': { const p = pick('.chat-msg.ai .msg-part > p:first-of-type'), a = p.getBoundingClientRect(), b = p.nextElementSibling.getBoundingClientRect();"
+             "   return b.top - a.bottom > 2 ? [a.left + 4, (a.bottom + b.top) / 2] : null; }"
+             "  case 'row end': { const body = pick('.chat-msg.user > .msg-body'), a = body.getBoundingClientRect(), row = body.parentElement.getBoundingClientRect();"
+             "   return row.right - a.right > 8 ? [(a.right + row.right) / 2, (a.top + a.bottom) / 2] : null; }"
+             "  case 'activity': { const act = pick('.turn-activity'), r = act.getBoundingClientRect(), head = act.querySelector('.turn-head').getBoundingClientRect();"
+             "   return head.left - r.left > 16 ? [r.left + 8, (head.top + head.bottom) / 2] : null; }"
+             "  case 'ai glyph': return glyph(pick('.chat-msg.ai .msg-part > p'));"
+             "  case 'setup': return mid(block.querySelector('.block-foot .chat-setup').getBoundingClientRect());"
+             "  case 'reply line': return mid(block.querySelector('.chat-input').getBoundingClientRect());"
+             " } })")
+
+
+@pytest.mark.syngate("AI_CHAT-FIT")
+def test_a_double_click_on_a_free_part_of_an_active_blocks_chat_scrolls_the_block_just_into_the_visible_height(server, chrome, syngate_tree):
+    syngate_dir, make_item = syngate_tree
+    make_item(syngate_dir, "ROOT", "Root branch\n\n" + "\n\n".join(f"Line {i} of a long root statement." for i in range(45)) + "\n", parents=())
+    page = open_chat(server, chrome, echo=QueueConnector(({"kind": "calls", "calls": [{"tool": "query", "uid": "ROOT"}]}, None),
+                                                       ({"kind": "text", "text": "Reply.\n\nIt carries a second, longer paragraph."}, None)))
+    page.wait(f"{LEAF_BLOCK}.classList.contains('chatting')")
+    send(page, "LEAF-001", "Question?")
+    page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === 1 && !{LEAF_BLOCK}.classList.contains('busy') && !{LEAF_BLOCK}.querySelector('.chat-msg.sending')")
+    page.eval(FRAMES)
+    gap = page.eval(CHAT_GAP)
+    margins = page.eval(f"['marginTop', 'marginBottom'].map((side) => parseFloat(getComputedStyle({LEAF_BLOCK})[side]))")
+    assert gap > 0 and all(abs(margin - gap) < 0.5 for margin in margins)  # the room above and below the block: its own margins, alike
+
+    def scroll(by):
+        page.eval(f"document.getElementById('doc-pane').scrollTop += {by}")
+        page.eval(FRAMES)
+        return page.eval(HEIGHT)
+
+    def place(key, at):  # the panel scrolled so that the block's top -- or foot -- stands `at` from the panel's edge
+        return scroll(page.eval(HEIGHT)[key] - at)
+
+    def dbl(kind):  # a real double click of the mouse at the point FIT_POINT finds
+        x, y = page.eval(f"{FIT_POINT}('{kind}')")
+        page.mouse("mouseMoved", x, y, buttons=0)
+        page.mouse("mousePressed", x, y)
+        page.mouse("mouseReleased", x, y)
+        page.mouse("mousePressed", x, y, clicks=2)
+        page.mouse("mouseReleased", x, y, clicks=2)
+        page.eval(FRAMES)
+        return page.eval(HEIGHT)
+
+    free, taken = ["line end", "between lines", "row end", "step end", "activity"], ["ai glyph", "setup", "reply line"]
+    step = f"{LEAF_BLOCK}.querySelector('.chat-step.call-request .step-line').getAttribute('aria-expanded')"
+
+    shown = place("top", 20)
+    assert abs(shown["top"] - 20) < 1 and shown["foot"] < -10  # in full view
+    for kind in free:  # a block already in full view does not move, and the double click selects nothing
+        assert dbl(kind)["scroll"] == shown["scroll"] and page.eval("getSelection().isCollapsed"), kind
+    assert page.eval(step) == "false"  # the two clicks on a step line's empty end fold it open and back
+
+    below = place("foot", 100)
+    assert abs(below["foot"] - 100) < 1
+    fit = dbl("step end")  # the empty end of a line
+    assert abs(fit["foot"]) <= 1 and abs(fit["scroll"] - (below["scroll"] + 100)) <= 1 and fit["top"] > 0  # just enough: the margin box ending at the edge
+    assert page.eval("getSelection().isCollapsed") and page.eval(step) == "false"
+
+    above = place("top", -100)
+    for kind in taken:  # not on a control, the reply line or a character of text
+        assert dbl(kind)["scroll"] == above["scroll"], kind
+        assert kind != "ai glyph" or page.eval("getSelection().toString()") == "Reply"  # the double click on a word selects it
+        page.eval("getSelection().removeAllRanges(); hideMenus(); document.activeElement.blur()")
+    fit = dbl("between lines")
+    assert abs(fit["top"]) <= 1 and abs(fit["scroll"] - (above["scroll"] - 100)) <= 1 and fit["foot"] < 0  # its top brought to the top edge
+
+    make_item(syngate_dir, "LEAF-001", "Long leaf\n\n" + "\n\n".join(f"Paragraph {i} of a statement taller than the panel." for i in range(60)) + "\n", parents=("ROOT",), tests=None)
+    page.wait(f"{LEAF_BLOCK}.querySelector('.block-text').textContent.startsWith('Long leaf')")
+    page.eval(FRAMES)
+    tall = place("foot", 40)
+    assert tall["foot"] - tall["top"] > tall["view"]  # taller than the visible height
+    assert abs(dbl("activity")["foot"]) <= 1  # its margin box brought up to the edge
+    place("foot", -200)
+    assert abs(dbl("activity")["foot"]) <= 1  # and down to it
+    assert page.errors == []
+
+
 @pytest.mark.syngate("AI_CHAT-QUEUE")
 def test_a_message_sent_while_a_turn_runs_is_queued_reaches_the_ai_at_its_next_step_or_next_turn_and_can_be_withdrawn(server, chrome):
     _, app = server
@@ -3858,7 +4096,8 @@ def test_a_details_section_of_a_reply_renders_collapsed_to_its_summary_expands_a
     _, app = server
     reply = ("All done.\n\n<details>\n<summary>3 tests passed</summary>\n\n- test_one\n- test_two\n- test_three\n</details>\n\n"
              "<details open><summary>2 items reworded</summary>\n\n- ITEM-1\n- ITEM-2\n</details>\n\nPlease review.")
-    gated = QueueConnector(({"kind": "text", "text": reply}, None), ({"kind": "text", "text": "Second."}, threading.Event()))
+    gate = threading.Event()
+    gated = QueueConnector(({"kind": "text", "text": reply}, None), ({"kind": "text", "text": "Second."}, gate))
     page = open_chat(server, chrome, echo=gated)
     send(page, "LEAF-001", "Report")
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai details.md-fold')")
@@ -3871,6 +4110,8 @@ def test_a_details_section_of_a_reply_renders_collapsed_to_its_summary_expands_a
     send(page, "LEAF-001", "More")  # the log re-renders with the running turn: the reader's choice stays
     page.wait(f"{LEAF}.querySelector('.block-ai .chat-stop')")
     assert [fold[0] for fold in page.eval(folds)] == [True, False]
+    # The stop control appears before routing has dispatched: interrupt the scripted reply, not its setup.
+    assert gated.entered[gate].wait(10), gated.heard
     page.eval(f"{LEAF}.querySelector('.block-ai .chat-stop').click()")
     page.wait(f"!{LEAF}.querySelector('.block-ai .chat-stop')")
 

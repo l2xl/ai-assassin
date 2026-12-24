@@ -4,4 +4,4 @@ test: b75a0deb3835d061ad863355c789c4a0cd45df080d2abd37e966c9712b1f2cb1
 review: d1b18258dd2630c6e3d0d5addf6f4ac935fae7f787571dcb662263077fdeac16
 ---
 Waiting chat
-waits for the user's message and is marked ○, shown or hidden alike.
+waits for the user's message and is marked ○ while its chat is shown, bearing no mark while the done mark hides it or it was never opened, as a subagent's run.

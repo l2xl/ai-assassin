@@ -27,6 +27,7 @@
   --gray: #7a7f87; --yellow: #d9a63d; --yellow-text: #9a6f1c; --green: #3f7d52; --red: #a8482e; --red-soft: #a8482e14;
   --tip-ok: #7fc990; --tip-fail: #e58a70; --tip-dim: #9aa4b1;
   --indent: 1.05rem; --doc-indent: 1.1rem; --block-pad: 2.2rem; --mark: 1.25rem; --prune-col: 3.4rem;
+  --chat-gap: 1.9rem;  /* the room a chat leaves under its session: a chat tab's bottom padding, and an active block's top and bottom margins, the strip at its foot straddling into the bottom one */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -38,7 +39,8 @@
   }
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+/* The page is the window: its panels share exactly its width and height, so the page itself never scrolls -- a panel scrolls its own content. */
+html, body { width: 100%; height: 100%; overflow: hidden; }
 body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
 button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0.3em 0.8em; cursor: pointer; }
 button:not(.pill):hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
@@ -86,8 +88,9 @@ body.tree-folded #tree-pane { display: none; }
 #splitter::after { content: ""; position: absolute; inset: 0 -6px; }
 #splitter:hover, #splitter:focus-visible, #splitter.dragging { background: var(--accent); outline: none; }
 /* The document fills the pane: its left margin holds only the fold marks sticking out of a top-level block's left border by half a mark,
-   the right one the message hover band (.chat-msg::after) is computed from. */
-#doc-pane { min-height: 0; overflow: auto; background: var(--panel); padding: 1.1rem 1.6rem 0 calc(var(--mark) / 2 + 0.2rem); }
+   the right one the message hover band (.chat-msg::after) is computed from. The pane is the offset parent of its blocks, so a block's place is
+   told in the pane's own scroll coordinates. */
+#doc-pane { position: relative; min-height: 0; overflow: auto; background: var(--panel); padding: 1.1rem 1.6rem 0 calc(var(--mark) / 2 + 0.2rem); }
 #doc { padding-bottom: 70vh; }
 /* The tab panels are the page's own markup: a strip of role=tab buttons over the role=tabpanel bodies, the selected tab joining the body below it. */
 #main-panel { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); background: var(--panel); }
@@ -181,10 +184,10 @@ body.tree-folded #tree-edge { display: none; }
 /* The pane reads as one document: a block at rest shows its text and its label only, holding no room for the reply line or the chat
    controls and showing no control on hover, the blocks at rest following one another at the spacing of a text's paragraphs. Its one frame is
    the handle -- the line at its left edge and the strip up to the text, no rectangle around it --, shown while the block is hovered, holds the
-   focus or is active (its chat shown, or its statement edited); a click on it activates the block or puts it back at rest. An active block
-   makes room below for the strip straddling its foot. */
+   focus or is active (its chat shown, or its statement edited); a click on it activates the block. An active block keeps above and below it
+   alike, as its margins, the room a chat leaves under its session (--chat-gap), the strip at its foot straddling into the bottom one. */
 .block { position: relative; min-width: 0; margin: 0; border-radius: 8px; scroll-margin-top: 0.6rem; outline: none; transition: background-color 0.15s; }
-.block.chatting, .block.editing { margin: 0.4rem 0 1.5rem; }
+.block.chatting, .block.editing { margin: var(--chat-gap) 0; }
 .block-frame, .chat-tab-block { min-width: 0; padding: 0.35rem 0.95rem 0.8rem var(--block-pad); }
 .block:not(.chatting, .editing) > .block-frame { padding-block: 0.2rem; }
 .chat-tab-block { border-width: 1px; border-style: solid; }
@@ -253,6 +256,14 @@ body.tree-folded #tree-edge { display: none; }
 .sub-foot .pill { color: var(--dim); }
 .chat-log { display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 0.5rem; }
 .chat-log:empty { display: none; }
+/* The log scrolls in a box of its own, bounded by the page so an active block of the document holds within the panel's visible height; the
+   box reaches the block's border lines, so the marks standing on them stay inside it, the log keeping its own edges. In a chat tab the box
+   is no box at all: the log is not bounded there. */
+#doc .block-chat > .chat-scroll { overflow: hidden auto; scrollbar-width: thin; margin: 0 calc(-0.95rem - var(--mark) / 2) 0.5rem calc(-1 * var(--block-pad) - var(--mark) / 2);
+  padding-inline: calc(var(--block-pad) + var(--mark) / 2) calc(0.95rem + var(--mark) / 2); }
+#doc .chat-scroll > .chat-log { margin-bottom: 0; }
+#doc .chat-scroll:has(> .chat-log:empty) { display: none; }
+.chat-tab-block .chat-scroll { display: contents; }
 /* A message is a full-width row of the log whose body is the bubble: the user's text flush left as the description, the AI's reply shifted
    right and highlighted -- the roles switch one body style. */
 .chat-msg { position: relative; display: flex; font-size: 0.9rem; line-height: 1.55; overflow-wrap: anywhere; }
@@ -578,7 +589,7 @@ body.bottom-folded #bottom-panel .tabstrip { padding-right: 0.6rem; border-top: 
 #main-panel .tab .state-mark { flex: none; margin-right: 0.4em; font-size: 0.75rem; }
 #main-panel .tab-close { color: var(--dim); }
 #doc-pane[hidden], .chat-pane[hidden] { display: none; }
-.chat-pane { min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--panel); padding: 0.7rem 1.6rem 1.9rem calc(var(--mark) / 2 + 0.2rem); }
+.chat-pane { min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--panel); padding: 0.7rem 1.6rem var(--chat-gap) calc(var(--mark) / 2 + 0.2rem); }
 .chat-tab-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.9em; padding: 0 0.95rem 0.3rem 0.5rem; font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; color: var(--dim); }
 .chat-tab-head .chat-tab-address { font-weight: 600; color: var(--text); }
 .chat-tab-head .chat-tab-gone { color: var(--red); }
@@ -586,7 +597,7 @@ body.bottom-folded #bottom-panel .tabstrip { padding-right: 0.6rem; border-top: 
 .chat-tab-head a:hover, .chat-msg.link a:hover, .msg-from a.session-link:hover, .step-kind a.session-link:hover { text-decoration: underline; }
 .block.chat-tab-block { flex: 1 0 auto; display: flex; flex-direction: column; margin-bottom: 0; border-color: var(--line); }
 .chat-tab-block > .block-chat { flex: 1 0 auto; display: flex; flex-direction: column; margin-top: 0; padding-top: 0; border-top: none; }
-.chat-tab-block > .block-chat > .chat-log { flex: 1 0 auto; justify-content: flex-start; }
+.chat-tab-block > .block-chat > .chat-scroll > .chat-log { flex: 1 0 auto; justify-content: flex-start; }
 .chat-msg.link { font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; color: var(--dim); }
 #status-menu .menu-row { display: flex; align-items: stretch; }
 #status-menu .menu-row > :first-child { flex: 1 1 auto; min-width: 0; }
@@ -1126,9 +1137,11 @@ function sessionState(chat, seen, shown) {
   return named === "waiting" && !shown && messagesOf(chat) > (state.seen.get(seen) ?? 0) ? "unread" : named;
 }
 // An item's mark is its live session's, unless another session of the item -- a delegated one -- is busy: blocked, working or awaiting its agents.
+// A waiting live session is marked only while its chat is shown: hidden or never opened, it leaves the user nothing to notice.
 const STATE_ORDER = ["blocked", "working", "agents", "failed", "stopped", "unread", "waiting"];
 function itemState(uid) {
-  const found = [[sessionState(liveOf(uid), uid, chatShown(uid)), liveOf(uid)], ...filedOf(uid).map((chat) => [STATE_ORDER.slice(0, 3).includes(chat.state) ? chat.state : null, chat])];
+  const shown = chatShown(uid), own = sessionState(liveOf(uid), uid, shown);
+  const found = [[own === "waiting" && !shown ? null : own, liveOf(uid)], ...filedOf(uid).map((chat) => [STATE_ORDER.slice(0, 3).includes(chat.state) ? chat.state : null, chat])];
   return found.filter(([name]) => name).sort((a, b) => STATE_ORDER.indexOf(a[0]) - STATE_ORDER.indexOf(b[0]))[0] || [null, null];
 }
 // The title of a state mark names the state and, for blocked, what is asked.
@@ -2146,7 +2159,7 @@ function decorateChat(el, h) {
   el.classList.toggle("busy", Boolean(chat && busy(chat)));
   if (kept?.turn) el.setAttribute("aria-busy", "true"); else el.removeAttribute("aria-busy");
   if (chat && kept && (!h.tab || state.tab === h.session) && state.seen.get(key) !== messagesOf(kept)) { state.seen.set(key, messagesOf(kept)); persistSeen(); }
-  if (!box.firstChild) box.innerHTML = '<div class="chat-log" role="log" aria-live="polite"></div><div class="session-summary" hidden></div>'
+  if (!box.firstChild) box.innerHTML = '<div class="chat-scroll"><div class="chat-log" role="log" aria-live="polite"></div></div><div class="session-summary" hidden></div>'
     + `<div class="reply-media"></div><button type="button" class="reply-clear" title="clear the message">${MARK.remove}</button>`
     + '<input type="file" class="reply-file" multiple hidden>'
     + '<textarea class="block-text chat-input" spellcheck="true"></textarea>';
@@ -2159,7 +2172,7 @@ function decorateChat(el, h) {
   box.lastChild.tabIndex = chat || editing ? 0 : -1;
   if (!chat) {
     setHtml(box.querySelector(".reply-media"), "");
-    setHtml(box.firstChild, h.tab ? '<div class="chat-msg note"><span class="spinner"></span> reading the session…</div>' : "");
+    setHtml(box.querySelector(".chat-log"), h.tab ? '<div class="chat-msg note"><span class="spinner"></span> reading the session…</div>' : "");
     setHtml(tools, "");  // a block at rest shows no control: the item's sessions are listed by the ▾ of the active block
     return;
   }
@@ -2248,9 +2261,12 @@ function showChat(row, byEdit = false) {
   return chatAt(row);
 }
 
+// The reply line takes the focus: a block of the document is brought into view as its fit does, a chat tab's line scrolled to.
 function focusChat(path) {
-  const input = chatInput(path);
-  if (input) { input.focus({ preventScroll: true }); input.scrollIntoView({ block: "nearest" }); }
+  const input = chatInput(path), block = input?.closest("#doc .block");
+  if (!input) return;
+  input.focus({ preventScroll: true });
+  if (block) fitBlock(block); else input.scrollIntoView({ block: "nearest" });
 }
 
 function openChat(row, picked = false) {
@@ -2622,12 +2638,14 @@ function enterReply(el) {
   if (state.editing === row.path) finishEditing(row);
 }
 
-// The handle activates the block -- its chat shown with the reply line and the controls: a new, fresh conversation when the item's chat
-// holds messages and is shown nowhere in this tab, the old one filed behind ▾ by the first send; a running turn joined instead -- or puts an
-// active block back at rest, never while a turn of its chat runs.
-function toggleBlock(row) {
-  if (!state.views.has(row.path) && state.editing !== row.path) return openChat(row);
-  if (!busy(chatOf(row.uid))) closeChat(row);
+// The handle activates a block at rest -- its chat shown with the reply line, the focus in it, and the controls: a new, fresh conversation when
+// the item's chat holds messages and is shown nowhere in this tab, the old one filed behind ▾ by the first send; a running turn joined instead.
+// A click on the handle of an active block changes nothing -- its ▴ done, cancel or Esc puts it back at rest --, and the second click of a
+// double click fits the block as a double click on a free part of its chat does.
+function handleClick(row, clicks = 1) {
+  if (clicks < 2) { if (!state.views.has(row.path) && state.editing !== row.path) openChat(row); return; }
+  const el = blockEl(row.path);
+  if (el) requestAnimationFrame(() => fitBlock(el));
 }
 
 // The setup the menu stands at: the chat's own until another connector or model is clicked, a connector of its own starting from its
@@ -2729,7 +2747,7 @@ function decorateBlock(el, row) {
   const handle = el.querySelector(":scope > .block-handle"), active = editing || state.views.has(row.path);
   el.tabIndex = el.querySelector("legend .status").tabIndex = handle.tabIndex = selected ? 0 : -1;
   handle.setAttribute("aria-expanded", String(active));
-  handle.title = active ? "put the block back at rest — its chat is kept" : "activate the block — its chat with the reply line";
+  handle.title = active ? "double-click to fit the block within the panel" : "activate the block — a new conversation with the reply line";
   handle.setAttribute("aria-label", handle.title);
   el.classList.toggle("selected", selected);
   el.classList.toggle("in-sel", selected || Boolean(state.path && row.path.startsWith(state.path + "/")));
@@ -2746,7 +2764,98 @@ function decorateBlock(el, row) {
   }
   decorateFiles(el.querySelector(".block-files"), row.path);
   decorateChat(el, row);
+  fitChat(el);
 }
+
+// ---- chat height: an active block of the document held within the content panel's visible height (design/chat/ai_chat.md) ----
+
+// One measure serves the sizing and every scroll fitting an active block: its extent -- its margin box, both margins being --chat-gap, the
+// strip at its foot straddling into the bottom one -- in the content panel's own scroll coordinates, the panel being the offset parent of its blocks, against
+// the panel's visible span in the same coordinates. The scroll box of the log takes the height the rest of the extent leaves of the visible
+// height -- LOG_LINES lines at least -- through a rule of its own in the page's sheet, the panes carrying no inline style, and follows the log's
+// end while it is scrolled there; a block growing while its extent ended in view is fitted again.
+const LOG_LINES = 4, fitSheet = new CSSStyleSheet(), fitRules = new Map();
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, fitSheet];
+const fitWatch = new ResizeObserver((entries) => requestAnimationFrame(() => {
+  for (const { target } of entries) target.id === "doc-pane" ? fitAll() : fitChat(target);
+}));
+// The extent of the block `el`: the top and the bottom of its margin box in the panel's scroll coordinates.
+function extentOf(el) {
+  const css = getComputedStyle(el);
+  return { top: el.offsetTop - parseFloat(css.marginTop), bottom: el.offsetTop + el.offsetHeight + parseFloat(css.marginBottom) };
+}
+const spanOf = (pane) => ({ top: pane.scrollTop, bottom: pane.scrollTop + pane.clientHeight });
+// The scroll bringing the extent within the visible span just enough: its bottom to the span's bottom where it ends below it or is the taller,
+// else its top to the span's top where it begins above it; none where it stands in full view.
+function fitBy(el, pane) {
+  const at = extentOf(el), span = spanOf(pane), over = at.bottom - span.bottom, under = at.top - span.top;
+  return over > under ? over : under < 0 ? under : Math.max(over, 0);
+}
+const endsInView = (el, pane) => extentOf(el).bottom <= spanOf(pane).bottom + 1;
+// A double click on a free point of an active block's chat fits the block: the panel scrolled by fitBy. A free point of the log,
+// the messages or the strip is on no control, link or field and over no character of text -- the empty end of a line and the gaps between
+// lines are free, a step line's too, its box spanning the line --, and the double click there selects nothing.
+const CHAT_CONTROL = "button:not(.step-line), a, input, textarea, select, label, summary, img, audio, video, .pill, .media-chip";
+function overGlyph(x, y) {
+  let node, offset;
+  if (document.caretPositionFromPoint) { const at = document.caretPositionFromPoint(x, y); node = at?.offsetNode; offset = at?.offset; }
+  else { const at = document.caretRangeFromPoint?.(x, y); node = at?.startContainer; offset = at?.startOffset; }
+  if (!node || node.nodeType !== Node.TEXT_NODE) return false;
+  const range = document.createRange();
+  for (const i of [offset - 1, offset]) {
+    if (i < 0 || i >= node.length) continue;
+    range.setStart(node, i);
+    range.setEnd(node, i + 1);
+    for (const r of range.getClientRects()) if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+  }
+  return false;
+}
+function chatFreeAt(el, x, y) {
+  const hit = document.elementFromPoint(x, y);
+  return Boolean(hit && hit.closest(".block") === el && hit.closest(".block-chat, .block-foot") && !hit.closest(CHAT_CONTROL)) && !overGlyph(x, y);
+}
+function fitBlock(el) {
+  const pane = $("doc-pane"), by = fitBy(el, pane);
+  if (Math.abs(by) >= 0.5) pane.scrollTop += by;
+}
+function fitAll() { for (const el of $("doc").querySelectorAll(".block.chatting")) fitChat(el); }
+function fitChat(el) {
+  const log = el.querySelector(":scope > .block-frame > .block-chat > .chat-scroll");
+  if (!el.isConnected || !el.classList.contains("chatting") || !log) {
+    if (!el._fit) return;
+    el._fit = null;
+    fitWatch.unobserve(el);
+    if (log?.dataset.fit) fitRules.get(log.dataset.fit).style.removeProperty("max-height");
+    return;
+  }
+  const pane = $("doc-pane"), view = pane.clientHeight;
+  if (!view) return;  // the document's tab is not shown
+  if (!log.dataset.fit) {
+    const n = fitSheet.cssRules.length;
+    fitSheet.insertRule(`#doc .block-chat > .chat-scroll[data-fit="${n}"] {}`, n);
+    fitRules.set(String(n), fitSheet.cssRules[n]);
+    log.dataset.fit = n;
+  }
+  const rule = fitRules.get(log.dataset.fit), was = el._fit, rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const before = extentOf(el), rest = before.bottom - before.top - log.offsetHeight;
+  const room = Math.max(Math.floor(view - rest), Math.ceil(LOG_LINES * 0.9 * 1.55 * rem)) + "px";
+  if (rule.style.maxHeight !== room) rule.style.maxHeight = room;
+  if (log._atEnd ?? true) log.scrollTop = log.scrollHeight;
+  const after = extentOf(el), height = after.bottom - after.top, by = fitBy(el, pane);
+  if (was?.footIn && height > was.height + 0.5 && by > 0) pane.scrollTop += by;
+  el._fit = { height, footIn: endsInView(el, pane) };
+  if (!was) fitWatch.observe(el);
+}
+fitWatch.observe($("doc-pane"));
+// Whether a block's extent ends in view is what the panel's scroll leaves it; whether a log is at its end, what its own scroll leaves it.
+$("doc-pane").addEventListener("scroll", () => {
+  const pane = $("doc-pane");
+  for (const el of $("doc").querySelectorAll(".block.chatting")) if (el._fit) el._fit.footIn = endsInView(el, pane);
+}, { passive: true });
+$("doc").addEventListener("scroll", (event) => {
+  const log = event.target;
+  if (log.classList?.contains("chat-scroll")) log._atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+}, { capture: true, passive: true });
 
 // ---- tab bar: the one strip of tab handles both tab panels mount (design/ui/tab_bar.md) ----
 
@@ -4319,6 +4428,18 @@ document.addEventListener("focusout", (event) => {
   const draft = drafts.get(draftKey(el.dataset.uid, el.dataset.field));
   if (draft) flush(draft);
 });
+// A press outside the edited block -- its statement, handle and chat -- ends the edit: the statement saved and rendered again, the chat left
+// shown as it is. A menu or popover over the page and the conflict bar are no such press.
+document.addEventListener("pointerdown", (event) => {
+  const row = state.editing && !state.rebuilding && state.docRows.find((r) => r.path === state.editing), el = row && blockEl(row.path);
+  const target = event.target.nodeType === 1 ? event.target : event.target.parentElement;
+  if (!el || !target || el.contains(target) || target.closest("[popover], #conflicts")) return;
+  const view = state.views.get(row.path);
+  if (view) { view.byEdit = false; persistViews(); }
+  state.editing = null;
+  renderDoc();
+  flushAll();
+}, true);
 document.addEventListener("visibilitychange", () => { if (document.hidden) flushAll(); else settleStale(); });
 window.addEventListener("pagehide", flushAll);
 
@@ -4421,8 +4542,8 @@ doc.addEventListener("click", (event) => {
   if (view) { if (target.closest('[data-act="close"]')) closeFile(view.dataset.file); return; }  // a file view is edited on double click only
   const uid = el.dataset.uid;
   const path = el.dataset.path;
-  if (target.closest(".block-handle")) { toggleBlock(state.docRows.find((r) => r.path === path)); return; }
-  if (target.closest(".block-ai, .block-chat")) return;  // the chat component's own
+  if (target.closest(".block-handle")) { handleClick(state.docRows.find((r) => r.path === path), event.detail); return; }
+  if (target.closest(".block-foot, .block-chat")) return;  // the chat component's own: a click beside the strip starts no edit
   if (target.closest("legend .status")) {
     if (state.editing !== path) select(uid, path, { origin: "doc", focus: "block" });
     openStatusPopup(state.docRows.find((r) => r.path === path), target.closest(".status"));
@@ -4568,6 +4689,16 @@ $("bottom-hide").addEventListener("click", () => setBottomFolded(!document.body.
 doc.addEventListener("dblclick", (event) => {
   const view = event.target.closest(".file-view");
   if (view && !state.files.get(view.dataset.file)?.media_type && !event.target.closest("[data-act], a")) startEditing(view.dataset.path);
+});
+// The fit follows the second click of a double click rather than its dblclick, which the browser drops once the first click re-rendered the
+// node under the pointer -- a step line folding open --; heard at the document, after the click's own handlers, on the block under the pointer.
+document.addEventListener("click", (event) => {
+  const hit = event.detail === 2 && event.button === 0 && document.elementFromPoint(event.clientX, event.clientY), el = hit && hit.closest("#doc .block.chatting");
+  if (el && chatFreeAt(el, event.clientX, event.clientY)) fitBlock(el);
+});
+doc.addEventListener("mousedown", (event) => {
+  const el = event.detail >= 2 && event.button === 0 && event.target.closest(".block.chatting");
+  if (el && chatFreeAt(el, event.clientX, event.clientY)) event.preventDefault();  // a double click on a free point selects nothing
 });
 
 $("counts").addEventListener("click", (event) => {

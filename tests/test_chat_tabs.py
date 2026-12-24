@@ -174,7 +174,7 @@ def test_the_item_block_and_a_chat_tab_mount_the_one_chat_component_a_message_se
     both = ["#doc .block[data-uid=\"LEAF-001\"]", "#main-panel .chat-pane[data-session=\"LEAF-001/1\"]"]
     page.wait(f"document.querySelector('{both[1]} .chat-msg.ai')")
     shape = lambda root: (f"(() => {{ const host = document.querySelector('{root}').closest('.chat-host') || document.querySelector('{root} .chat-host'); return [host.className.includes('chat-host'), "
-                          "Boolean(host.querySelector(':scope > .block-chat > .chat-log')), Boolean(host.querySelector(':scope > .block-chat .chat-input')), "
+                          "Boolean(host.querySelector(':scope > .block-chat .chat-log')), Boolean(host.querySelector(':scope > .block-chat .chat-input')), "
                           "Boolean(host.querySelector('.block-ai .chat-setup')), Boolean(host.querySelector('.chat-send'))]; })()")
     assert page.eval(shape(both[0])) == page.eval(shape(both[1])) == [True, True, True, True, True]  # the same markup, the same strip
     log = lambda root: f"[...document.querySelectorAll('{root} .chat-log .chat-msg')].map((el) => el.className + ':' + el.querySelector('.msg-part').textContent.trim())"

@@ -143,19 +143,22 @@ def test_a_chat_with_a_held_turn_a_blocked_subagent_or_a_blocking_alert_is_block
 
 
 @pytest.mark.syngate("AI_CHAT-STATE-WAITING")
-def test_a_chat_waiting_for_the_users_message_is_waiting_and_marked_by_a_circle_shown_or_hidden_alike(server, chrome):
+def test_a_chat_waiting_for_the_users_message_is_marked_by_a_circle_only_while_its_chat_is_shown(server, chrome):
     _, app = server
-    gated = GatedConnector()
+    gated = RunningAgentConnector()
     gated.release.set()
     page = open_chat(server, chrome, echo=gated)
-    send(page, "LEAF-001", "Quick one")
+    send(page, "LEAF-001", "Quick one")  # delegated to a session of ROOT, which answers at once
     page.wait(row_state("LEAF-001", "waiting"))
     assert snapshot(app, "LEAF-001")["state"] == "waiting"
     hidden, name, title, glyph, _, _, color = mark_of(page, "LEAF-001")
     assert [hidden, name, glyph, color] == [False, "chat-state waiting", "○", css_color(page, "--dim")] and title.startswith("waiting")
-    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")  # hidden: the row keeps the mark
-    assert mark_of(page, "LEAF-001")[1] == "chat-state waiting" and page.eval(block_mark("LEAF-001", ".chat-show")) is None
-    enter_reply(page, "LEAF-001")  # a fresh view: the arrow listing the chat carries the mark of the same state
+    page.wait("state.chats.get('ROOT/1')?.state === 'waiting'")  # the subagent's run waits too, never opened: its item bears no mark
+    assert app.chats_snapshot()["chats"]["ROOT/1"]["state"] == "waiting" and mark_of(page, "ROOT")[:2] == [True, "chat-state"]
+    page.eval(f"{LEAF_BLOCK}.querySelector('.chat-hide').click()")  # hidden by the done mark: no mark on the row
+    assert mark_of(page, "LEAF-001")[:2] == [True, "chat-state"] and page.eval(block_mark("LEAF-001", ".chat-show")) is None
+    assert snapshot(app, "LEAF-001")["state"] == "waiting"  # still the server's state: only the mark is gone
+    enter_reply(page, "LEAF-001")  # a fresh view shows the item's chat again: the row and the arrow listing the chat carry the circle
     page.wait(block_mark("LEAF-001", ".chat-show .state-mark.waiting"))
     assert page.eval(block_mark("LEAF-001", ".chat-show") + ".textContent") == "○▾" and mark_of(page, "LEAF-001")[1] == "chat-state waiting"
 
@@ -210,9 +213,12 @@ def test_the_title_of_a_state_mark_names_its_state_and_for_blocked_what_is_asked
     page.eval("state.seen.set('ROOT', 2)")  # the settled replies count as shown: waiting, not unread
     titles = {}
     for name in ("blocked", "working", "agents", "failed", "stopped", "waiting"):
+        if name == "waiting":
+            enter_reply(page, "ROOT")  # a waiting chat is marked only while shown
         settle(app, "ROOT", name)
         page.wait(row_state("ROOT", name))
         titles[name] = mark_of(page, "ROOT")[2]
+    page.eval(block_mark("ROOT", ".chat-hide") + ".click()")
     page.eval("state.seen.set('ROOT', 0); renderChatMarks()")
     page.wait(row_state("ROOT", "unread"))
     titles["unread"] = mark_of(page, "ROOT")[2]

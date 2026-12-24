@@ -1,0 +1,8 @@
+---
+parents: [AI-CHAT]
+order: 430
+sources: [src/ai_scratcher/assassin_ui.html]
+test: ~
+---
+Chat height
+holds an active block, measured with its margins, within the content panel's visible height, the log of the turns scrolling inside it.

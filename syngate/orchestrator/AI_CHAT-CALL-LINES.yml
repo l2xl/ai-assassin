@@ -1,5 +1,5 @@
 ---
-parents: [AI-CHAT]
+parents: [ASSASSIN-UI-CHAT-COMPONENT]
 order: 97
 test: {live: 095040d5f563cbf47c7e41a672438c01380f0c1849997ee1a9eee165e483366e, page: e37b728098a45113c98e44df025004cc4ba34aafaeafdea2f563a9798eb2e3d9,
   early: d33fc05b2b85faa889f80ea4cc59a115751f8e93a2e4fe3b092c5b56be6b2f18}

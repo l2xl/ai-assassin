@@ -651,7 +651,7 @@ def test_the_page_script_loads_and_renders_without_an_uncaught_error(server, chr
     base, app = server
     opened = Page(chrome, f"{base}/?token={app.token}")
     opened.wait("document.querySelector('#tree [data-path]') && document.querySelector('#doc [data-path]')")
-    field = opened.tab.locator('#filter')
+    field = opened.tab.locator('#search')
     field.click()
     opened.tab.keyboard.type('LEAF')
     assert field.input_value() == 'LEAF'
@@ -1001,6 +1001,28 @@ def edit_leaf(page, text):
 LEAF_BLOCK = "document.querySelector('#doc .block[data-uid=\"LEAF-001\"]')"
 
 
+# The mounts of the chat component for LEAF-001: its block of the document and the chat tab of its first session, each by the selector of the
+# mount's block and as the JS expression of it -- one host markup, so one set of selectors reads either.
+MOUNT_CSS = {"block": '#doc .block[data-uid="LEAF-001"]', "tab": '#main-panel .chat-pane[data-session="LEAF-001/1"] > .block'}
+MOUNTS = {mount: f"document.querySelector('{css}')" for mount, css in MOUNT_CSS.items()}
+EDITED = {"block": "ROOT/LEAF-001", "tab": "tab:LEAF-001/1"}  # what the page holds as edited while the thesis of the mount is its editor
+both_mounts = pytest.mark.parametrize("mount", ["block", "tab"])
+
+
+def mounted(page, mount):
+    """The JS expression of the block `mount` holds the chat of LEAF-001's first session in, its chat tab opened and selected first."""
+    if mount == "tab":
+        page.eval("openChatTab('LEAF-001/1')")
+        page.wait(f"{MOUNTS['tab']}?.querySelector('.chat-input')")
+    return MOUNTS[mount]
+
+
+def edit_thesis(page, host, text):
+    """Open the description editor by a click on the thesis of the mount's block `host` and type `text` as its statement."""
+    page.eval(f"{host}.querySelector('.block-body .block-text').click()")
+    page.eval(f"(() => {{ const field = {host}.querySelector('.block-body textarea'); field.value = {text!r}; field.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()")
+
+
 def tree_item(server, uid):
     base, app = server
     return call(base, app, "/api/tree")[1]["items"][uid]
@@ -1126,7 +1148,8 @@ def test_activating_the_block_of_a_hidden_chat_joins_a_running_turn_else_shows_a
 
 
 @pytest.mark.syngate("AI_CHAT-022", "send")
-def test_editing_the_description_offers_the_ai_controls_and_sends_the_saved_statement_first_or_into_the_shown_conversation(server, chrome):
+@both_mounts
+def test_editing_the_description_offers_the_ai_controls_and_sends_the_saved_statement_first_or_into_the_shown_conversation(server, chrome, mount):
     page = item_page(server, chrome)
     edit_leaf(page, "It shall leaf better.")
     controls = f"[...{LEAF_BLOCK}.querySelectorAll('.block-ai .chat-setup, .block-ai .chat-mode, .block-ai .chat-advanced')].length"
@@ -1138,15 +1161,23 @@ def test_editing_the_description_offers_the_ai_controls_and_sends_the_saved_stat
     assert tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf better."
     assert page.eval(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai').textContent").endswith("It shall leaf better.|It shall leaf better.|model-b|low|edit,internet|None")
     assert page.eval(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.user').length") == 0  # the first message is the content itself
-    edit_leaf(page, "It shall leaf by keyboard.")
-    page.eval(CTRL_ENTER % "document.querySelector('#doc .block.editing textarea')")
-    page.wait(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg.ai').length === 2")
+    host = mounted(page, mount)  # the conversation shown, in the item's block or in the chat tab of its session
+    editor = f"{host}.querySelector('.block-body textarea')"
+    edit_thesis(page, host, "It shall leaf by keyboard.")
+    entered = f"[state.editing, document.activeElement === {editor}, {host}.querySelectorAll('.block-ai .chat-setup, .block-ai .chat-mode, .block-ai .chat-advanced').length, Boolean({host}.querySelector('.block-ai .chat-send'))]"
+    assert page.eval(entered) == [EDITED[mount], True, 6, False]  # the thesis turns into the editor, the chat's controls beside it, nothing sent
+    page.eval(CTRL_ENTER % editor)
+    page.wait(f"{host}.querySelectorAll('.chat-msg.ai').length === 2")
     assert tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf by keyboard."
     announced = assassin_ui.STATEMENT_NOTE.format(uid="LEAF-001", statement="It shall leaf by keyboard.")
-    assert page.eval(f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg.user .msg-part p')].map((el) => el.textContent)") == announced.split("\n\n")  # rendered as markdown
+    assert page.eval(f"[...{host}.querySelectorAll('.chat-msg.user .msg-part p')].map((el) => el.textContent)") == announced.split("\n\n")  # rendered as markdown
     base, app = server
     assert live_chat(base, app, "LEAF-001")["log"][-1]["text"].endswith(f"|{announced}|model-b|low|edit,internet|session-1")  # into the shown conversation
     assert page.eval("filedOf('LEAF-001').length") == 0
+    assert page.eval(f"[state.editing, Boolean({editor}), {host}.querySelector('.block-body .block-text').textContent.trim()]") == [None, False, "It shall leaf by keyboard."]  # sent, the statement rendered again
+    if mount == "tab":
+        assert page.eval(f"[state.tab, {host}.classList.contains('chatting')]") == ["LEAF-001/1", True]  # bound to its session, the tab goes on showing it: it hides none and begins no other
+        return
     page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
     edit_leaf(page, "It shall leaf by keyboard.")  # unchanged, and the chat hidden: Ctrl+Enter begins a new conversation all the same
     page.eval(CTRL_ENTER % "document.querySelector('#doc .block.editing textarea')")
@@ -1155,7 +1186,8 @@ def test_editing_the_description_offers_the_ai_controls_and_sends_the_saved_stat
 
 
 @pytest.mark.syngate("AI_CHAT-022", "done")
-def test_done_ends_the_edit_with_the_text_saved_closing_the_chat_and_beginning_no_conversation(server, chrome):
+@both_mounts
+def test_done_ends_the_edit_with_the_text_saved_beginning_no_conversation_and_closing_the_chat_a_mount_hides(server, chrome, mount):
     base, app = server
     page = item_page(server, chrome)
     strip = f"[...{LEAF_BLOCK}.querySelectorAll('.block-ai .pill')].map((el) => el.className.split(' ').pop() + ':' + el.textContent.trim())"
@@ -1173,21 +1205,27 @@ def test_done_ends_the_edit_with_the_text_saved_closing_the_chat_and_beginning_n
     enter_reply(page, "LEAF-001")
     send(page, "LEAF-001", "Kept")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
-    edit_leaf(page, "It shall leaf, done twice.")
-    assert page.eval(f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)") == ["Kept"]  # the shown conversation goes on
-    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
+    host, shown = mounted(page, mount), mount == "tab"  # bound to its session a tab shows it always: done leaves the editor with the tab as it was
+    after = f"[state.editing, {host}.classList.contains('editing'), {host}.classList.contains('chatting'), document.activeElement === {host}]"
+    assert page.eval(f"Boolean({host}.querySelector('.block-ai .chat-hide'))") is not shown  # at rest the done pill is of a mount that hides its chat
+    edit_thesis(page, host, "It shall leaf, done twice.")
+    assert page.eval(f"{host}.querySelector('.block-ai .pill').className.split(' ').pop() + ':' + {host}.querySelector('.block-ai .pill').textContent.trim()") == "chat-hide:▴ done"
+    assert page.eval(f"[...{host}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)") == ["Kept"]  # the shown conversation goes on
+    page.eval(f"{host}.querySelector('.block-ai .chat-hide').click()")
     page.wait("drafts.size === 0")
-    assert page.eval(after) == [None, False, False, True]  # the editor and the chat close together
-    edit_leaf(page, "It shall leaf, done thrice.")
-    assert page.eval(f"{LEAF_BLOCK}.querySelectorAll('.chat-msg').length") == 0  # a hidden chat is no chat: the editor shows a new conversation
-    page.eval(KEY % (f"{LEAF_BLOCK}.querySelector('.block-body textarea')", "Escape"))
+    assert page.eval(after) == [None, False, shown, True] and tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf, done twice."  # the editor closes, and with it the chat a mount hides
+    edit_thesis(page, host, "It shall leaf, done thrice.")
+    assert page.eval(f"{host}.querySelectorAll('.chat-msg').length") == (2 if shown else 0)  # a hidden chat is no chat: the editor shows a new conversation
+    page.eval(KEY % (f"{host}.querySelector('.block-body textarea')", "Escape"))
     page.wait("drafts.size === 0")
     chat = live_chat(base, app, "LEAF-001")
-    assert page.eval(after) == [None, False, False, True] and filed_chats(base, app, "LEAF-001") == [] and [m["text"] for m in chat["log"]][0] == "Kept"  # none begun, none sent
+    assert page.eval(after) == [None, False, shown, True] and tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf, done thrice."
+    assert filed_chats(base, app, "LEAF-001") == [] and [m["role"] for m in chat["log"]] == ["user", "ai"] and chat["log"][0]["text"] == "Kept"  # none begun, none sent
 
 
 @pytest.mark.syngate("AI_CHAT-022", "outside")
-def test_a_press_outside_the_edited_block_saves_the_statement_and_renders_it_the_chat_staying_as_it_is(server, chrome):
+@both_mounts
+def test_a_press_outside_the_edited_mount_saves_the_statement_and_renders_it_the_chat_staying_as_it_is(server, chrome, mount):
     base, app = server
     page = item_page(server, chrome)
     after = f"[state.editing, {LEAF_BLOCK}.classList.contains('editing'), {LEAF_BLOCK}.classList.contains('chatting'), Boolean({LEAF_BLOCK}.querySelector('.block-body textarea'))]"
@@ -1203,11 +1241,18 @@ def test_a_press_outside_the_edited_block_saves_the_statement_and_renders_it_the
     assert call(base, app, "/api/chats")[1]["chats"].get("LEAF-001", {"log": []})["log"] == []  # nothing sent
     send(page, "LEAF-001", "Kept")
     page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
-    edit_leaf(page, "It shall leaf, outside twice.")
+    host = mounted(page, mount)
+    after = f"[state.editing, {host}.classList.contains('editing'), {host}.classList.contains('chatting'), Boolean({host}.querySelector('.block-body textarea'))]"
+    rendered = f"{host}.querySelector('.block-body').textContent.trim()"
+    edit_thesis(page, host, "It shall leaf, outside twice.")
+    page.eval(f"{host}.querySelector('.chat-msg.ai .msg-body').scrollIntoView({{ block: 'center' }})")
+    pointer_click(page, MOUNT_CSS[mount] + " .chat-msg.ai .msg-body")
+    assert page.eval("state.editing") == EDITED[mount]  # the chat is the mount's own, as its thesis is
     pointer_click(page, '#tree [data-uid="ROOT"]')
-    page.wait("drafts.size === 0")
+    page.wait("drafts.size === 0 && !state.editing")
     assert page.eval(after) == [None, False, True, False] and page.eval(rendered) == "It shall leaf, outside twice."
-    assert page.eval(f"[...{LEAF_BLOCK}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)") == ["Kept"]  # the shown conversation stays
+    assert page.eval(f"[...{host}.querySelectorAll('.chat-msg.user')].map((el) => el.textContent)") == ["Kept"]  # the shown conversation stays
+    assert page.eval("state.tab") == ("LEAF-001/1" if mount == "tab" else None)  # in the mount that showed it
     assert tree_item(server, "LEAF-001")["description_raw"].strip() == "It shall leaf, outside twice." and filed_chats(base, app, "LEAF-001") == []
 
 
@@ -2630,13 +2675,13 @@ def test_while_a_turn_runs_the_hide_pill_is_a_stop_button_pressed_once_and_the_t
     page.wait(f"{LEAF}.querySelector('.chat-msg.stopped')")
     assert turn.stopped and gated.interrupted and turn.outcome["status"] == 409
     stopped = page.eval(f"{LEAF}.querySelector('.chat-msg.stopped').textContent").strip()
-    assert stopped == "turn stopped" and [step["lines"][0][:13] for step in turn.steps if step["kind"] == "calls"] == ["- LEAF-001: {"]  # what was read stays in the steps
+    assert stopped == "turn stopped" and [step["lines"][0][:9] for step in turn.steps if step["kind"] == "calls"] == ["- ROOT: {"]  # what was read stays in the steps
     assert page.eval(f"getComputedStyle({LEAF}.querySelector('.chat-msg.stopped .msg-body'), '::before').content") == '"■ stopped — "'
     assert page.eval(f"[...{LEAF}.querySelectorAll('.chat-msg.stopped .msg-tools button')].map((el) => el.className)") == ["msg-fold"]  # not an error: no retry, nothing to keep
     assert page.eval(pills) == [True, False, False] and page.eval("state.stopping.size") == 0
     assert page.eval(f"{LEAF}.querySelector('.chat-msg.stopped + .turn-activity .turn-head').textContent").startswith("2 tool calls · 2 subagents · 1 file changed · ")  # a tally, never a fold
     request = f"[...{LEAF}.querySelectorAll('.chat-step.call-request .step-line')].find((line) => line.textContent.startsWith('queryROOT'))"
-    response = f"[...{LEAF}.querySelectorAll('.chat-step.call-response .call-text')].find((text) => text.textContent.startsWith('LEAF-001: '))"  # every call a request line and its response
+    response = f"[...{LEAF}.querySelectorAll('.chat-step.call-response .call-text')].find((text) => text.textContent.startsWith('ROOT: '))"  # every call a request line and its response
     page.eval(f"{request}.click()")
     assert page.eval(f"[{request}.tagName, {response}.closest('.turn-step').querySelector('.step-line').tagName, [...{request}.parentElement.querySelectorAll('.step-detail .step-label')].map((el) => el.textContent)]") == ["BUTTON", "BUTTON", ["call"]]  # a read is not applied
 
@@ -2779,25 +2824,28 @@ def test_every_reply_closes_with_an_activity_header_carrying_start_wall_time_and
 
 
 @pytest.mark.syngate("AI_CHAT-022", "refusal")
-def test_sending_while_a_turn_runs_or_with_an_empty_statement_keeps_the_editor_and_says_so(server, chrome):
+@both_mounts
+def test_sending_while_a_turn_runs_or_with_an_empty_statement_keeps_the_editor_and_says_so(server, chrome, mount):
     base, app = server
     gated = GatedConnector()
     page = open_chat(server, chrome, echo=gated)
     send(page, "LEAF-001", "Slow one")
     page.wait(f"{LEAF}.querySelector('.block-ai .chat-stop')")
-    edit_leaf(page, "It shall leaf meanwhile.")
-    page.eval(CTRL_ENTER % "document.querySelector('#doc .block.editing textarea')")
+    host = mounted(page, mount)
+    editor = f"{host}.querySelector('.block-body textarea')"
+    edit_thesis(page, host, "It shall leaf meanwhile.")
+    page.eval(CTRL_ENTER % editor)
     assert page.eval(TOASTS) == ["toast info:a turn of LEAF-001 is running — wait for it or stop it"]
-    held = f"[state.editing, {LEAF}.querySelector('.chat-input').placeholder, {LEAF}.querySelector('.chat-pill').classList.contains('busy'), Boolean({LEAF}.querySelector('.chat-send'))]"
-    assert page.eval(held) == ["ROOT/LEAF-001", OPEN_HINT, True, False]
+    held = f"[state.editing, {host}.querySelector('.chat-input').placeholder, {host}.querySelector('.chat-pill').classList.contains('busy'), Boolean({host}.querySelector('.chat-send'))]"
+    assert page.eval(held) == [EDITED[mount], OPEN_HINT, True, False]
     assert [m["role"] for m in live_chat(base, app, "LEAF-001")["log"]] == ["user"]
     gated.release.set()
     page.wait(f"{LEAF}.querySelector('.chat-msg.ai')")
     page.eval("document.getElementById('toasts').replaceChildren()")
-    edit_leaf(page, " ")
-    page.eval(CTRL_ENTER % "document.querySelector('#doc .block.editing textarea')")
+    edit_thesis(page, host, " ")
+    page.eval(CTRL_ENTER % editor)
     page.wait("document.querySelector('#toasts .toast')")
-    assert page.eval(TOASTS) == ["toast info:the statement is empty — nothing to send"] and page.eval("state.editing") == "ROOT/LEAF-001"
+    assert page.eval(TOASTS) == ["toast info:the statement is empty — nothing to send"] and page.eval("state.editing") == EDITED[mount]
     assert [m["role"] for m in live_chat(base, app, "LEAF-001")["log"]] == ["user", "ai"]
 
 
@@ -2877,7 +2925,7 @@ def test_the_setup_menu_offers_a_new_session_and_a_confirmed_new_chat_both_refus
 
 LAYOUT = "(() => { const tree = document.getElementById('tree-pane'), width = (el) => Math.round(el.getBoundingClientRect().width), pad = (sel) => parseFloat(getComputedStyle(document.querySelector(sel)).paddingLeft);" \
          " return [innerWidth, getComputedStyle(document.querySelector('main')).flexDirection, getComputedStyle(document.getElementById('splitter')).display, width(tree)," \
-         " Math.round(parseFloat(getComputedStyle(tree).maxHeight)) || null, width(document.getElementById('doc-pane')), pad('#tree .kids'), pad('#doc .kids'), width(document.getElementById('filter'))]; })()"
+         " Math.round(parseFloat(getComputedStyle(tree).maxHeight)) || null, width(document.getElementById('doc-pane')), pad('#tree .kids'), pad('#doc .kids'), width(document.getElementById('search'))]; })()"
 
 
 @pytest.mark.syngate("ASSASSIN-UI-LAYOUT-WIDTH")
@@ -2955,7 +3003,7 @@ def test_the_panes_stack_under_60rem_and_everything_stays_shown_without_hover(vi
     page.eval("setTreeWidth(600)")  # a remembered width does not apply while stacked
     narrow = page.eval(LAYOUT)
     assert narrow[:6] == [390, "column", "block", 390, round(0.38 * 800), 390]  # stacked: the outline capped, the splitter under it, the document at full width
-    assert narrow[6:8] == pytest.approx([wide[6] / 2, wide[7] / 2]) and narrow[8] > wide[8]  # half the depth shift in both panes, the filter spanning the outline
+    assert narrow[6:8] == pytest.approx([wide[6] / 2, wide[7] / 2]) and narrow[8] > wide[8]  # half the depth shift in both panes, the search field spanning the outline
     pane = "document.getElementById('doc-pane')"
     assert page.eval(f"{pane}.scrollWidth <= {pane}.clientWidth")  # the six source links wrap: the document never scrolls sideways
     page.eval(f"{pane}.scrollTop = 1e6")
@@ -3477,8 +3525,8 @@ def test_the_bottom_hide_mark_folds_the_panel_to_a_corner_handle_whose_click_unf
 
 
 @pytest.mark.syngate("ASSASSIN-UI-TREE-HEAD")
-def test_the_tree_panel_heads_with_the_title_syngate_status_states_and_filter_and_the_page_has_no_header(page):
-    inside = "['project-title', 'counts', 'gate-banner', 'engine-state', 'engine-restart', 'page-update', 'save-state', 'filter']" \
+def test_the_tree_panel_heads_with_the_title_syngate_status_states_and_search_and_the_page_has_no_header(page):
+    inside = "['project-title', 'counts', 'gate-banner', 'engine-state', 'engine-restart', 'page-update', 'save-state', 'search']" \
              ".map((id) => Boolean(document.getElementById(id).closest('#tree-head')))"
     assert page.eval(inside) == [True] * 8
     assert page.eval("[document.querySelector('header'), document.getElementById('help').closest('#tree-pane')]") == [None, None]  # no header; the keys button stays out
@@ -3541,10 +3589,10 @@ def test_the_keys_walk_the_focused_pane_tab_reaches_the_selected_row_its_tools_a
     gated = GatedConnector()
     page = item_page(server, chrome, echo=gated)
     page.eval("select('LEAF-002', 'ROOT/LEAF-002')")
-    page.eval("document.getElementById('filter').focus()")
+    page.eval("document.getElementById('search').focus()")
     assert [tab(page) for _ in range(11)] == ["LEAF-002 row", "status", "splitter", "tree-collapse", "tab-doc", "new-agent", "help", "LEAF-002 block", "block-handle", "status", "body"]  # the selected row, its tools, the main tab strip, the selected block, its handle and label: nothing else in the way
     assert page.eval("[...document.querySelectorAll('#tree .row:not(.selected) button, #doc .block:not(.selected) legend .status, #doc .block:not(.selected) > .block-handle')].every((el) => el.tabIndex === -1)")
-    page.eval("document.getElementById('filter').focus()")
+    page.eval("document.getElementById('search').focus()")
     tab(page)
     press(page, "ArrowUp", "ArrowUp", 38)
     assert page.eval(f"[state.selected, {FOCUS}, getComputedStyle(document.activeElement).outlineStyle]") == ["LEAF-001", "LEAF-001 row", "solid"]  # the tree walks its rows, the focus ring with it
@@ -3555,10 +3603,10 @@ def test_the_keys_walk_the_focused_pane_tab_reaches_the_selected_row_its_tools_a
     press(page, "ArrowDown", "ArrowDown", 40)
     assert page.eval(f"[state.selected, {FOCUS}, getComputedStyle(document.activeElement).outlineStyle]") == ["LEAF-001", "LEAF-001 block", "solid"]  # the document walks its blocks
     press(page, "/", "Slash", 191)
-    assert page.eval(FOCUS) == "filter"
+    assert page.eval(FOCUS) == "search"
     press(page, "?", "Slash", 191, 8)
-    assert page.eval("[document.getElementById('help-pop').matches(':popover-open'), document.getElementById('filter').value]") == [False, "?"]  # not while typing
-    page.eval("(() => { const f = document.getElementById('filter'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); f.blur(); })()")
+    assert page.eval("[document.getElementById('help-pop').matches(':popover-open'), document.getElementById('search').value]") == [False, "?"]  # not while typing
+    page.eval("(() => { const f = document.getElementById('search'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); f.blur(); })()")
     press(page, "?", "Slash", 191, 8)
     assert page.eval("document.getElementById('help-pop').matches(':popover-open')")
     press(page, "?", "Slash", 191, 8)
@@ -3630,20 +3678,69 @@ def test_every_control_is_a_button_with_a_focus_ring_operable_by_keyboard(server
     assert page.eval(f"[{LEAF_BLOCK}.classList.contains('chatting'), document.activeElement === {LEAF_BLOCK}]") == [False, True]  # Enter hides the chat, the block takes the focus back
 
 
-@pytest.mark.syngate("ASSASSIN-UI-FILTER")
-def test_the_filter_and_the_status_chips_narrow_both_panes_keeping_ancestors_and_unfolding_to_every_match(violated_page, server):
+SEARCH_TYPED = "(() => { const f = document.getElementById('search'); f.value = '%s'; f.dispatchEvent(new Event('input', { bubbles: true })); })()"
+SEARCH_AT = "[state.selected, state.path, document.querySelector('#tree .row.selected')?.dataset.path, document.querySelector('#doc .block.selected')?.dataset.path]"
+SEARCH_INVALID = "document.getElementById('search').getAttribute('aria-invalid')"
+
+
+@pytest.mark.syngate("ASSASSIN-UI-SEARCH")
+def test_the_search_selects_the_first_match_as_it_is_typed_unfolding_the_outline_and_scrolling_both_panes_to_it(page, syngate_tree):
+    syngate_dir, make_item = syngate_tree
+    make_item(syngate_dir, "ROOT", "Root branch\n\n" + "\n\n".join(f"Line {i} of a long root statement." for i in range(45)) + "\n", parents=())
+    make_item(syngate_dir, "LEAF-002", "**Frozen** thing\n\nIt shall freeze.\n", parents=("ROOT",), tests=None)
+    make_item(syngate_dir, "LEAF-004", "Nested\n\nIt shall hide a needle.\n", parents=("LEAF-001",), tests=None)
+    page.wait("state.model.items['LEAF-004'] && state.model.items['LEAF-002'] && state.model.items['ROOT'].description_raw.includes('Line 44')")
+    pane, block = "document.getElementById('doc-pane')", "document.querySelector('#doc .block[data-uid=\"%s\"]')"
+    assert page.eval(PATHS % "#tree") == ["ROOT", "ROOT/LEAF-001", "ROOT/LEAF-002"] and page.eval(f"!inView({block % 'LEAF-002'}, {pane})")  # LEAF-004 folded away, LEAF-002 below the long root
+    page.eval(SEARCH_TYPED % "freeze")
+    assert page.eval(SEARCH_AT) == ["LEAF-002", "ROOT/LEAF-002", "ROOT/LEAF-002", "ROOT/LEAF-002"]  # selected in both panes
+    assert page.eval(f"inView({block % 'LEAF-002'}, {pane})")  # the document scrolled to it
+    assert page.eval(PATHS % "#doc") == ["ROOT", "ROOT/LEAF-001", "ROOT/LEAF-001/LEAF-004", "ROOT/LEAF-002"]  # nothing is narrowed
+    page.eval(SEARCH_TYPED % "SHALL")
+    assert page.eval(SEARCH_AT)[:2] == ["LEAF-001", "ROOT/LEAF-001"]  # of several matches the first of the document, whatever the case
+    page.eval(SEARCH_TYPED % "frozen thing")
+    assert page.eval(SEARCH_AT)[:2] == ["LEAF-002", "ROOT/LEAF-002"]  # the header as the outline shows it, its markdown reduced to the text
+    page.eval(SEARCH_TYPED % "leaf-001")
+    assert page.eval(SEARCH_AT)[:2] == ["LEAF-001", "ROOT/LEAF-001"]  # a UID
+    page.eval(f"{pane}.scrollTop = 0")
+    assert page.eval(f"!inView({block % 'LEAF-004'}, {pane})") and page.eval(PATHS % "#tree") == ["ROOT", "ROOT/LEAF-001", "ROOT/LEAF-002"]
+    page.eval(SEARCH_TYPED % "")
+    assert page.eval(SEARCH_AT)[0] == "LEAF-001" and page.eval(SEARCH_INVALID) is None  # no text, nothing searched
+    page.tab.locator('#search').click()
+    page.tab.keyboard.type("needle")
+    page.wait("state.selected === 'LEAF-004'")  # found while it is typed
+    assert page.eval(SEARCH_AT) == ["LEAF-004"] + ["ROOT/LEAF-001/LEAF-004"] * 3
+    assert page.eval(PATHS % "#tree") == ["ROOT", "ROOT/LEAF-001", "ROOT/LEAF-001/LEAF-004", "ROOT/LEAF-002"]  # the outline unfolded down to it
+    assert page.eval(f"[inView({block % 'LEAF-004'}, {pane}), {FOCUS}]") == [True, "search"]  # the document scrolled to it, the focus staying in the field
+    page.eval(SEARCH_TYPED % "no such text")
+    assert page.eval(SEARCH_AT)[0] == "LEAF-004" and page.eval(SEARCH_INVALID) == "true"  # nothing found: the selection stays, the field is marked
+    assert page.eval("getComputedStyle(document.getElementById('search')).borderTopColor") == css_color(page, "--red")
+    page.eval(SEARCH_TYPED % "freeze")
+    assert page.eval(SEARCH_INVALID) is None and page.eval(SEARCH_AT)[0] == "LEAF-002"
+
+
+@pytest.mark.syngate("ASSASSIN-UI-SEARCH-CLEAR")
+def test_the_clear_mark_is_a_round_button_at_the_field_end_shown_while_it_holds_text_and_empties_it_keeping_the_selection(page):
+    clear, field = "document.getElementById('search-clear')", page.tab.locator('#search')
+    assert page.eval(f"getComputedStyle({clear}).display") == "none"  # no text, no mark
+    field.click()
+    page.tab.keyboard.type("leaf")
+    look = "(() => { const f = document.getElementById('search'), box = f.getBoundingClientRect(), el = document.getElementById('search-clear'), r = el.getBoundingClientRect();" \
+           " return [el.tagName, getComputedStyle(el).borderRadius, Boolean(el.querySelector('svg')), el.getAttribute('aria-label'), Math.abs(r.width - r.height) < 1," \
+           " r.right <= box.right && box.right - r.right < 16, r.top >= box.top && r.bottom <= box.bottom && Math.abs((r.top + r.bottom) / 2 - (box.top + box.bottom) / 2) < 2," \
+           " parseFloat(getComputedStyle(f).paddingRight) >= r.width]; })()"
+    assert page.eval(look) == ["BUTTON", "50%", True, "clear the search", True, True, True, True]  # round, with a cross, inside the field's end, the text kept clear of it
+    assert page.eval("state.selected") == "LEAF-001"
+    assert tab(page) == "search-clear"  # in the Tab order while shown
+    page.tab.locator('#search-clear').click()
+    assert page.eval(f"[document.getElementById('search').value, state.search, state.selected, {FOCUS}, getComputedStyle({clear}).display]") == ["", "", "LEAF-001", "search", "none"]
+
+
+@pytest.mark.syngate("ASSASSIN-UI-STATUS-FILTER")
+def test_the_status_chips_narrow_both_panes_to_the_chosen_statuses_keeping_ancestors_and_unfolding_to_every_match_and_refuse_a_move(violated_page, server):
     page, (_, app) = violated_page, server
     page.eval("toggle('ROOT')")
     assert page.eval(PATHS % "#tree") == ["ROOT"]
-    typed = "(() => { const f = document.getElementById('filter'); f.value = '%s'; f.dispatchEvent(new Event('input', { bubbles: true })); })()"
-    page.eval(typed % "freeze")
-    assert page.eval(PATHS % "#tree") == ["ROOT", "ROOT/LEAF-002"] and page.eval(PATHS % "#doc") == ["ROOT", "ROOT/LEAF-002"]  # a text match, its ancestor kept, the outline unfolded to it
-    page.eval(typed % "leaf-001")
-    assert page.eval(PATHS % "#tree") == ["ROOT", "ROOT/LEAF-001"]  # a UID match, whatever the case
-    page.eval("move('LEAF-001', 'ROOT', 'ROOT', null)")
-    assert page.eval(TOASTS) == ["toast info:clear the filters to move items"]
-    page.eval(typed % "")
-    assert page.eval(PATHS % "#tree") == ["ROOT"] and page.eval(PATHS % "#doc") == ["ROOT", "ROOT/LEAF-001", "ROOT/LEAF-002"]
     with open(app.run_coverage, "a") as coverage:
         coverage.write(json.dumps({"tags": ["LEAF-001"], "passed": True, "name": "", "log": ""}) + "\n")
     page.wait("document.querySelector('#counts .chip.st-test_passed')")
@@ -3651,9 +3748,11 @@ def test_the_filter_and_the_status_chips_narrow_both_panes_keeping_ancestors_and
     assert page.eval(f"{chip}.textContent") == "1 passed"
     page.eval(f"{chip}.click()")
     assert page.eval(f"[{chip}.classList.contains('on'), getComputedStyle({chip}, '::after').content]") == [True, '" ×"']
-    assert page.eval(PATHS % "#tree") == ["ROOT", "ROOT/LEAF-001"] and page.eval(PATHS % "#doc") == ["ROOT", "ROOT/LEAF-001"]  # the chosen status only, with its ancestor
+    assert page.eval(PATHS % "#tree") == ["ROOT", "ROOT/LEAF-001"] and page.eval(PATHS % "#doc") == ["ROOT", "ROOT/LEAF-001"]  # the chosen status only, with its ancestor, the folded outline unfolded to it
+    page.eval("move('LEAF-001', 'ROOT', 'ROOT', null)")
+    assert page.eval(TOASTS) == ["toast info:clear the status filter to move items"]
     page.eval(f"{chip}.click()")
-    assert page.eval(PATHS % "#doc") == ["ROOT", "ROOT/LEAF-001", "ROOT/LEAF-002"]
+    assert page.eval(PATHS % "#tree") == ["ROOT"] and page.eval(PATHS % "#doc") == ["ROOT", "ROOT/LEAF-001", "ROOT/LEAF-002"]
 
 
 @pytest.mark.syngate("ASSASSIN-UI-LIVE")
@@ -3808,7 +3907,7 @@ FRAMES = "new Promise((done) => requestAnimationFrame(() => requestAnimationFram
 HEIGHT = "(() => { const pane = document.getElementById('doc-pane'), block = %s, css = getComputedStyle(block), strip = block.querySelector('.block-foot')," \
          " log = block.querySelector('.chat-scroll'), view = pane.scrollTop + pane.clientHeight;" \
          " return { scroll: pane.scrollTop, top: block.offsetTop - parseFloat(css.marginTop) - pane.scrollTop," \
-         " foot: block.offsetTop + block.offsetHeight + parseFloat(css.marginBottom) - view, strip: view - (block.offsetTop + strip.offsetTop + strip.offsetHeight)," \
+         " foot: block.offsetTop + block.offsetHeight + parseFloat(css.marginBottom) - view, strip: pane.getBoundingClientRect().top + pane.clientTop + pane.clientHeight - strip.getBoundingClientRect().bottom," \
          " view: pane.clientHeight, log: log.clientHeight, over: log.scrollHeight - log.clientHeight, at: log.scrollTop, parent: block.offsetParent === pane }; })()" % LEAF_BLOCK
 
 
@@ -3869,11 +3968,11 @@ def test_an_active_block_grows_down_then_up_within_the_panel_its_log_scrolling_w
 
     page.eval("openChatTab(state.live.get('LEAF-001'))")
     tab = "document.querySelector('.chat-pane:not([hidden])')"
-    log = f"{tab}.querySelector('.chat-log')"
+    log = f"{tab}.querySelector('.block-chat > .chat-scroll')"
     page.wait(f"{tab} && {tab}.querySelectorAll('.chat-log .chat-msg.ai').length === {sent[0]}")
     page.eval(f"{tab}.scrollTop = {tab}.scrollHeight")
     page.eval(FRAMES)
-    assert page.eval(f"[getComputedStyle({log}).maxHeight, getComputedStyle({log}).overflowY, {log}.scrollHeight - {log}.clientHeight, {tab}.scrollHeight > {tab}.clientHeight]") == ["none", "visible", 0, True]  # a chat tab is not bounded
+    assert page.eval(f"[getComputedStyle({log}).maxHeight !== 'none', getComputedStyle({log}).overflowY, {log}.scrollHeight > {log}.clientHeight, {tab}.scrollHeight - {tab}.clientHeight <= 1]") == [True, "auto", True, True]  # a chat tab is bounded as a block is: its log scrolls, the tab does not
     margin = page.eval(f"(() => {{ const pane = {tab}; return pane.getBoundingClientRect().top + pane.clientTop + pane.clientHeight - pane.querySelector('.block-foot').getBoundingClientRect().bottom; }})()")
     assert margin > 4  # scrolled to its end, a chat tab leaves a margin under its controls
     page.eval("selectMainTab(null)")
@@ -3888,7 +3987,7 @@ def test_an_active_block_grows_down_then_up_within_the_panel_its_log_scrolling_w
     assert any(step["top"] > 2 for step in pinned)  # and it grows upwards
     assert abs(final["top"]) <= 2 and abs(final["foot"] - edge) <= 2 and final["over"] > 0 and abs(final["at"] - final["over"]) <= 2  # the visible height above the margin filled, the log at its end
     assert abs(held["foot"] - edge) <= 2 and abs(followed["foot"] - edge) <= 2  # its controls never touch the bottom edge
-    assert all(abs(step["strip"] - margin) <= 2 for step in pinned + [held, followed])  # its controls stand as far from the edge as a chat tab's
+    assert all(abs(step["strip"] - margin) <= 2 for step in pinned + [held, followed]), (margin, [step["strip"] for step in pinned + [held, followed]])  # its controls stand as far from the edge as a chat tab's
 
 
 # The bottom margin of an active block, in pixels: the page's --chat-gap.

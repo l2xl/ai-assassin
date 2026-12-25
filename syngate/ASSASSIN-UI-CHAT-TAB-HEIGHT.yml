@@ -1,0 +1,8 @@
+---
+parents: [ASSASSIN-UI-CHAT-TAB]
+order: 50
+sources: [src/ai_scratcher/assassin_ui.html, tests/test_chat_tabs.py]
+test: ~
+---
+Chat tab height
+gives the chat frame the visible height of the tab's body, so a session longer than the tab never moves its thesis or its reply line out of view.

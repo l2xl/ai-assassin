@@ -1,0 +1,8 @@
+---
+parents: [ASSASSIN-UI-CHAT-COMPONENT]
+order: 10
+sources: [src/ai_scratcher/assassin_ui.html, tests/test_chat_tabs.py]
+test: ~
+---
+Chat frame
+holds the chat within the height its mount gives it, by the one implementation every mount uses: the item thesis stays at its top, the reply line and the strip at its foot, and only the log of the turns scrolls between them, following its end while it is scrolled to the end.

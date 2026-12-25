@@ -52,14 +52,20 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 code, .mono { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
 
 /* The page has no header: the tree panel's head, pinned over the scrolling outline, holds the title, the syngate status, the engine, page update
-   and save states and the filter; a line of it holding nothing shown takes no room. */
+   and save states and the search; a line of it holding nothing shown takes no room. */
 #tree-head { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 0.35rem; margin: 0 -0.4rem 0.4rem; padding: 0.5rem 0.6rem 0.5rem 0.8rem; background: var(--bg); border-bottom: 1px solid var(--line); }
 .head-line { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
 .head-line.wrap { flex-wrap: wrap; row-gap: 0.3rem; }
 .head-line.wrap:not(:has(> :not([hidden]):not(:empty))) { display: none; }
 #project-title { flex: 1 1 auto; min-width: 0; max-width: 100%; font-size: 1rem; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #tree-head .counts { display: flex; flex: none; flex-wrap: wrap; gap: 0.4rem; max-width: 100%; }
-#filter { width: 100%; }
+/* The search field spans the panel; the round clear mark stands inside its end while the field holds text, the browser's own one hidden. */
+.search-box { position: relative; display: flex; }
+#search { width: 100%; padding-right: calc(var(--mark) + 0.6rem); }
+#search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+#search[aria-invalid=true] { border-color: var(--red); color: var(--red); }
+.search-clear { position: absolute; right: 0.35rem; top: 50%; transform: translateY(-50%); }
+.search-box:has(> #search:placeholder-shown) > .search-clear { display: none; }
 #gate-banner { color: var(--red); font-size: 0.82rem; }
 #engine-state { color: var(--yellow-text); font-size: 0.82rem; white-space: nowrap; }
 #engine-state.failed { color: var(--red); }
@@ -188,10 +194,8 @@ body.tree-folded #tree-edge { display: none; }
    alike, as its margins, the room a chat leaves under its session (--chat-gap), the strip at its foot straddling into the bottom one. */
 .block { position: relative; min-width: 0; margin: 0; border-radius: 8px; scroll-margin-top: 0.6rem; outline: none; transition: background-color 0.15s; }
 .block.chatting, .block.editing { margin: var(--chat-gap) 0; }
-.block-frame, .chat-tab-block { min-width: 0; padding: 0.35rem 0.95rem 0.8rem var(--block-pad); }
+.block-frame { min-width: 0; margin: 0; padding: 0.35rem 0.95rem 0.8rem var(--block-pad); border: none; }
 .block:not(.chatting, .editing) > .block-frame { padding-block: 0.2rem; }
-.chat-tab-block { border-width: 1px; border-style: solid; }
-.block-frame { margin: 0; border: none; }
 .block:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .block-handle { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--block-pad) - 0.5rem); margin: 0; padding: 0; border: none; border-radius: 0; background: none; cursor: pointer; visibility: hidden; }
 .block-handle::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--line); transition: background-color 0.15s; }
@@ -256,14 +260,14 @@ body.tree-folded #tree-edge { display: none; }
 .sub-foot .pill { color: var(--dim); }
 .chat-log { display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 0.5rem; }
 .chat-log:empty { display: none; }
-/* The log scrolls in a box of its own, bounded by the page so an active block of the document holds within the panel's visible height; the
-   box reaches the block's border lines, so the marks standing on them stay inside it, the log keeping its own edges. In a chat tab the box
-   is no box at all: the log is not bounded there. */
-#doc .block-chat > .chat-scroll { overflow: hidden auto; scrollbar-width: thin; margin: 0 calc(-0.95rem - var(--mark) / 2) 0.5rem calc(-1 * var(--block-pad) - var(--mark) / 2);
+/* The chat frame, one for every mount of the chat component: the log scrolls in a box of its own, bounded by the page (fitChat) so the chat holds
+   within the height its mount gives it -- an active block of the document within the panel's visible height, a chat tab within the visible height of
+   its body --, the thesis and the reply line staying out of the box. The box reaches the block's border lines, so the marks standing on them stay
+   inside it, the log keeping its own edges. */
+.block-chat > .chat-scroll { overflow: hidden auto; scrollbar-width: thin; margin: 0 calc(-0.95rem - var(--mark) / 2) 0.5rem calc(-1 * var(--block-pad) - var(--mark) / 2);
   padding-inline: calc(var(--block-pad) + var(--mark) / 2) calc(0.95rem + var(--mark) / 2); }
-#doc .chat-scroll > .chat-log { margin-bottom: 0; }
-#doc .chat-scroll:has(> .chat-log:empty) { display: none; }
-.chat-tab-block .chat-scroll { display: contents; }
+.chat-scroll > .chat-log { margin-bottom: 0; }
+.chat-scroll:has(> .chat-log:empty) { display: none; }
 /* A message is a full-width row of the log whose body is the bubble: the user's text flush left as the description, the AI's reply shifted
    right and highlighted -- the roles switch one body style. */
 .chat-msg { position: relative; display: flex; font-size: 0.9rem; line-height: 1.55; overflow-wrap: anywhere; }
@@ -441,6 +445,8 @@ textarea.block-text:focus { outline: none; }
 .block.chatting:not(.editing):has(.block-chat > .chat-input:not(:placeholder-shown)) .block-foot :is(.chat-hide, .chat-stop) { display: none; }
 .block-chat { margin-top: 0.3rem; }
 .chatting .block-chat { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px dashed var(--line); }
+/* A host holding no thesis -- an off-context session's -- draws no rule over its chat. */
+.block-frame:has(> .block-body:empty) > .block-chat { margin-top: 0; padding-top: 0; border-top: none; }
 .pill { position: relative; font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; padding: 0 0.65em 0 0.5em; border-radius: 999px; border: 1px solid color-mix(in oklab, currentColor 40%, transparent); background: linear-gradient(var(--tint), var(--tint)), var(--panel); white-space: nowrap; cursor: pointer; }
 .pill .ball { display: inline-block; width: 0.62em; height: 0.62em; border-radius: 50%; margin-right: 0.4em; }
 .chat-msg.recommendation .rec-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em; }
@@ -589,15 +595,21 @@ body.bottom-folded #bottom-panel .tabstrip { padding-right: 0.6rem; border-top: 
 #main-panel .tab .state-mark { flex: none; margin-right: 0.4em; font-size: 0.75rem; }
 #main-panel .tab-close { color: var(--dim); }
 #doc-pane[hidden], .chat-pane[hidden] { display: none; }
-.chat-pane { min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--panel); padding: 0.7rem 1.6rem var(--chat-gap) calc(var(--mark) / 2 + 0.2rem); }
-.chat-tab-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.9em; padding: 0 0.95rem 0.3rem 0.5rem; font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; color: var(--dim); }
+/* The body of a chat tab is the offset parent of its block, as the content panel is of the document's, so one measure serves both; the room the chat
+   leaves above and below it is the block's own margins. */
+.chat-pane { position: relative; min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--panel); padding: 0 1.6rem 0 calc(var(--mark) / 2 + 0.2rem); }
+.chat-tab-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.9em; padding: 0 0 0.3rem; font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; color: var(--dim); }
 .chat-tab-head .chat-tab-address { font-weight: 600; color: var(--text); }
 .chat-tab-head .chat-tab-gone { color: var(--red); }
 .chat-tab-head a, .chat-msg.link a, .msg-from a.session-link, .step-kind a.session-link { color: var(--accent); text-decoration: none; cursor: pointer; }
 .chat-tab-head a:hover, .chat-msg.link a:hover, .msg-from a.session-link:hover, .step-kind a.session-link:hover { text-decoration: underline; }
-.block.chat-tab-block { flex: 1 0 auto; display: flex; flex-direction: column; margin-bottom: 0; border-color: var(--line); }
-.chat-tab-block > .block-chat { flex: 1 0 auto; display: flex; flex-direction: column; margin-top: 0; padding-top: 0; border-top: none; }
-.chat-tab-block > .block-chat > .chat-scroll > .chat-log { flex: 1 0 auto; justify-content: flex-start; }
+/* The block of a chat tab fills the tab's body, the one rectangle a tab draws: its frame, its chat and the box of its log stretch with it, so the
+   reply line and the strip stand at its foot. */
+.chat-pane > .block { flex: 1 0 auto; display: flex; flex-direction: column; margin: 0.7rem 0 var(--chat-gap); border: 1px solid var(--line); }
+.chat-pane > .block > .block-frame, .chat-pane .block-chat { flex: 1 0 auto; display: flex; flex-direction: column; }
+.chat-pane .block-chat > .chat-scroll { flex: 1 0 auto; }
+/* A tab's body does not scroll, so the thesis -- or its editor -- scrolls within a share of it, leaving the log and the reply line their room. */
+.chat-pane .block-body { flex: none; max-height: 40vh; overflow: hidden auto; scrollbar-width: thin; }
 .chat-msg.link { font: 0.72rem/1.55 ui-monospace, Menlo, Consolas, monospace; color: var(--dim); }
 #status-menu .menu-row { display: flex; align-items: stretch; }
 #status-menu .menu-row > :first-child { flex: 1 1 auto; min-width: 0; }
@@ -640,7 +652,7 @@ body.bottom-folded #bottom-panel .tabstrip { padding-right: 0.6rem; border-top: 
   #rail-title .vertical { writing-mode: horizontal-tb; transform: none; }
   #tree-edge > .edge-mark { top: 50%; left: auto; right: 1.2rem; transform: translateY(-50%); }
   .chat-msg::after { width: calc(0.95rem + 1rem - 2px); }
-  #filter { width: 100%; }
+  #search { width: 100%; }
   #toasts { left: 1rem; right: 1rem; }
   .toast { max-width: none; }
 }
@@ -664,10 +676,11 @@ body.bottom-folded #bottom-panel .tabstrip { padding-right: 0.6rem; border-top: 
       <div class="head-line wrap">
         <span id="engine-state" hidden></span>
         <button id="engine-restart" hidden title="stop what runs and restart the engine now">restart now</button>
-        <button id="page-update" hidden title="the page changed on the server — reload it here, the selection, filter, open files and reply text kept">⟳ page updated</button>
+        <button id="page-update" hidden title="the page changed on the server — reload it here, the selection, search, status filter, open files and reply text kept">⟳ page updated</button>
         <span id="save-state"></span>
       </div>
-      <input id="filter" type="search" placeholder="Filter by UID or text (press /)" aria-label="filter">
+      <div class="search-box"><input id="search" type="search" placeholder="Search by UID or text (press /)" aria-label="search" autocomplete="off">
+        <button type="button" id="search-clear" class="round-mark search-clear" title="clear the search" aria-label="clear the search"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></div>
     </div>
     <div id="tree" role="treegrid" aria-label="Item outline"></div>
   </nav>
@@ -698,7 +711,7 @@ body.bottom-folded #bottom-panel .tabstrip { padding-right: 0.6rem; border-top: 
 <div id="sel-tools" popover="manual" class="msg-tools"><button type="button" class="msg-fold" aria-expanded="true" title="fold the selected text — it leaves the exchange"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="fill" d="M3.5 5.25h9L8 10.75z"/></svg></button><button type="button" class="msg-child" title="ask the AI to make the selection a child item"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3.5v6.5h7M9 7.5l2.5 2.5L9 12.5"/></svg></button><button type="button" class="msg-sibling" title="ask the AI to make the selection the next sibling item"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4"/></svg></button></div>
 <div id="mention-hint" popover="manual" role="listbox" aria-label="mention"></div>
 <div id="help-pop" popover aria-label="keys"><dl>
-  <dt>/</dt><dd>filter</dd>
+  <dt>/</dt><dd>search</dd>
   <dt>?</dt><dd>this list</dd>
   <dt>↑ ↓ PgUp PgDn Home End</dt><dd>move the selection in the pane holding the focus</dd>
   <dt>→ ←</dt><dd>unfold and fold a row</dd>
@@ -753,7 +766,7 @@ const state = {
   stopping: new Set(),  // turns whose stop this tab has requested and not yet seen land
   unfolded: new Set(),  // turn activities and steps unfolded in this tab: "<session address>:<log index of the reply>/<step index path>"
   expanded: new Set(JSON.parse(sessionStorage.getItem("assassin-expanded") || "[]")),
-  filter: "",
+  search: "",
   statusFilter: new Set(),
   rows: [],             // flattened visible tree, in DOM order
   treeSig: null,        // row structure the DOM was last built for
@@ -934,7 +947,7 @@ function toast(message, cls = "") {
 }
 
 const item = (uid) => state.model.items[uid];
-const filtersActive = () => Boolean(state.filter || state.statusFilter.size);
+const statusFilterActive = () => state.statusFilter.size > 0;
 function persistExpanded() { sessionStorage.setItem("assassin-expanded", JSON.stringify([...state.expanded])); }
 
 // ---- autosave ------------------------------------------------------------
@@ -1013,7 +1026,7 @@ function renderSaveState() {
   setHtml($("conflicts"), all.filter((d) => "conflict" in d).map((d) =>
     `<div class="conflict"><span class="conflict-message">⚠ <span class="mono">${esc(d.uid)}</span> ${esc(d.field)} changed on disk while you were editing it</span>`
     + `<button data-keep="${esc(d.key)}">keep mine</button><button data-take="${esc(d.key)}">take theirs</button></div>`).join(""));
-  $("doc").querySelectorAll(".save-mark").forEach(decorateSaveMark);
+  $("main-panel").querySelectorAll(".save-mark").forEach(decorateSaveMark);
 }
 
 function decorateSaveMark(mark) {
@@ -1026,15 +1039,10 @@ function decorateSaveMark(mark) {
 // ---- tree ----------------------------------------------------------------
 
 function visibleSet() {
-  // An item stays visible when itself or any descendant matches the filters.
-  const m = state.model, needle = state.filter.toLowerCase(), statuses = state.statusFilter;
+  // An item stays visible when itself or any descendant is of a chosen test status; with none chosen every item is.
+  const m = state.model, statuses = state.statusFilter;
   const memo = new Map();
-  const selfMatch = (uid) => {
-    const it = m.items[uid];
-    const text = !needle || uid.toLowerCase().includes(needle) || it.description_raw.toLowerCase().includes(needle);
-    const status = !statuses.size || statuses.has(it.test);
-    return text && status;
-  };
+  const selfMatch = (uid) => !statuses.size || statuses.has(m.items[uid].test);
   const visit = (uid, trail) => {
     if (memo.has(uid)) return memo.get(uid);
     if (trail.has(uid)) return false;
@@ -1050,7 +1058,7 @@ function visibleSet() {
 }
 
 function flatten(unfolded = false) {
-  const m = state.model, visible = visibleSet(), forced = unfolded || filtersActive(), rows = [];
+  const m = state.model, visible = visibleSet(), forced = unfolded || statusFilterActive(), rows = [];
   const walk = (uid, parent, trail) => {
     if (!visible.has(uid)) return;
     const kids = m.items[uid].children.filter((c) => visible.has(c));
@@ -1164,6 +1172,13 @@ function listedOf(uid, fresh) {
   const kept = liveOf(uid);
   return [...(fresh && kept && (kept.log.length || kept.turn) ? [kept] : []), ...filedOf(uid)];
 }
+// The sessions the ▾ of a chat tab lists: every other numbered session of the item -- the live one too once it holds a message or a turn.
+function othersOf(uid, address) {
+  return sessionsOf(uid).filter((chat) => chat.number != null && chat.address !== address && (chat.filed || chat.log.length || chat.turn));
+}
+// The sessions the ▾ of a host lists, `chat` being the one it shows: none without an item; of a mount bound to its session the item's others,
+// each opened in a tab of its own; else those the mount may show in its place.
+const listedAt = (h, chat) => (!h.uid ? [] : h.session ? othersOf(h.uid, h.session) : listedOf(h.uid, Boolean(chat?.fresh)));
 function listMarkHtml(uid, listed) {
   const live = liveOf(uid), found = listed.map((chat) => [chat === live ? sessionState(chat, uid, false) : STATE_ORDER.slice(0, 3).includes(chat.state) ? chat.state : null, chat])
     .filter(([name]) => name).sort((a, b) => STATE_ORDER.indexOf(a[0]) - STATE_ORDER.indexOf(b[0]))[0];
@@ -1221,7 +1236,7 @@ function renderTree() {
     const active = document.activeElement;
     if (tree.contains(active) && active.dataset.focusKey) focus = { key: active.dataset.focusKey, value: active.value, start: active.selectionStart, end: active.selectionEnd };
     state.rebuilding = true;
-    tree.innerHTML = nested(state.rows, rowHtml) || '<div class="empty">nothing matches the filter</div>';
+    tree.innerHTML = nested(state.rows, rowHtml) || '<div class="empty">nothing matches the status filter</div>';
     state.rebuilding = false;
     state.treeSig = sig;
   }
@@ -1287,7 +1302,7 @@ function reveal(el, options) {
 }
 
 // origin "tree": the document scrolls the block to its top unless it is already in view; origin "doc": the
-// tree unfolds down to the row and both panes scroll only as far as needed.
+// tree unfolds down to the row and both panes scroll only as far as needed; origin "search": the tree unfolds as for "doc", the document scrolls as for "tree".
 function select(uid, path = null, { focus = null, origin = "tree", smooth = false, panel = true } = {}) {
   path = docPath(uid, path);
   if (panel && state.tab != null) selectMainTab(null);  // the block is the document's
@@ -1295,7 +1310,7 @@ function select(uid, path = null, { focus = null, origin = "tree", smooth = fals
   state.selected = uid;
   state.path = path;
   state.panel = panel;
-  if (origin === "doc" && path) {
+  if (origin !== "tree" && path) {
     for (const above of path.split("/").slice(0, -1)) state.expanded.add(above);
     persistExpanded();
   }
@@ -1305,6 +1320,17 @@ function select(uid, path = null, { focus = null, origin = "tree", smooth = fals
   if (block && !inView(block, $("doc-pane"))) reveal(block, origin === "doc" ? { block: "nearest" } : { block: "start", behavior: smooth && !CALM.matches ? "smooth" : "auto" });
   if (focus === "row" && row) row.focus({ preventScroll: true });
   if (focus === "block" && block) block.focus({ preventScroll: true });
+}
+
+// The search: the first item of the document, in its order, whose UID, header (as its row shows it) or statement holds the typed text -- among those the status filter leaves shown --
+// is selected in both panes, the outline unfolded down to it and both panes scrolled to it. A text matching nothing leaves the selection and marks the field.
+function runSearch() {
+  if (!state.model) return;
+  const field = $("search"), needle = state.search.toLowerCase();
+  const holds = (text) => text.toLowerCase().includes(needle);
+  const found = needle ? flatten(true).find((r) => holds(r.uid) || holds(plainTitle(item(r.uid).title)) || holds(item(r.uid).description_raw)) : null;
+  if (needle && !found) field.setAttribute("aria-invalid", "true"); else field.removeAttribute("aria-invalid");
+  if (found) select(found.uid, found.path, { origin: "search" });
 }
 
 // ---- structure edits: add child / delete / unlink / move -----------------
@@ -1361,7 +1387,6 @@ async function createChild(input) {
   try {
     await syngate.command("create", { uid, parents: [parent], dir: (last || item(parent)).folder, order: last ? last.order + 10 : 0 });
     state.adding = null;
-    state.filter = $("filter").value = "";
     state.statusFilter.clear();
     state.expanded.add(parent);
     persistExpanded();
@@ -1405,7 +1430,7 @@ function descendants(uid) {
 }
 
 async function move(uid, from, to, before, link = false) {
-  if (filtersActive()) { toast("clear the filters to move items", "info"); return; }
+  if (statusFilterActive()) { toast("clear the status filter to move items", "info"); return; }
   const it = item(uid), refocus = $("tree").contains(document.activeElement);
   try {
     if (!it.parents.includes(to)) {
@@ -1477,14 +1502,19 @@ function endDrag() {
 
 // Markdown is rendered by `md` of the markdown renderer (markdown.js), inlined ahead of this script as the page is served.
 
-// An item's block: its handle, its label, its statement, the files it links to, its chat, and the controls of the chat at its foot.
+// The host markup of the chat component, one for every mount: the block of the host `h` -- the mount's `handle` on its left line, where it has
+// one -- framing the mount's own `head`, the thesis, the files opened from it, the chat and the strip of its controls at the foot.
+function hostHtml(h, head, handle = "") {
+  const data = [["uid", h.uid], ["path", h.path], ["session", h.session]].filter(([, value]) => value != null).map(([name, value]) => ` data-${name}="${esc(value)}"`).join("");
+  // Focus the article, not the fieldset: Firefox otherwise tabs from the legend button back to its own group.
+  return `<article class="block" tabindex="-1" aria-label="${esc(hostKey(h))}"${data}>${handle}<fieldset class="block-frame chat-host">${head}`
+    + '<div class="block-body"></div><div class="block-files"></div><div class="block-chat"></div>'
+    + '<div class="block-foot"><div class="block-ai"></div></div></fieldset></article>';
+}
+// An item's block mounts the component under its label, activated by its handle.
 function blockHtml(row) {
   const uid = esc(row.uid);
-  // Focus the article, not the fieldset: Firefox otherwise tabs from the legend button back to its own group.
-  return `<article class="block" tabindex="-1" aria-label="${uid}" data-uid="${uid}" data-path="${esc(row.path)}"><button type="button" class="block-handle"></button><fieldset class="block-frame chat-host">`
-    + `<legend><span class="tag"><span title="${uid}">${uid}</span><button type="button" class="status"></button></span></legend>`
-    + `<div class="block-body"></div><div class="block-files"></div><div class="block-chat"></div>`
-    + `<div class="block-foot"><div class="block-ai"></div></div></fieldset></article>`;
+  return hostHtml(row, `<legend><span class="tag"><span title="${uid}">${uid}</span><button type="button" class="status"></button></span></legend>`, '<button type="button" class="block-handle"></button>');
 }
 
 function fileViewHtml(f, path) {
@@ -1594,10 +1624,12 @@ function decorateFileView(el, f) {
 
 // ---- the chat component: one implementation rendering a chat session into the element it is mounted in (design/ui/chat_tab.md) ----
 
-// A chat host is the element the component is mounted in -- `.chat-host`, holding the `.block-chat` of the log and the reply line and the
-// `.block-ai` of the strip -- told by its descriptor: an item's block (a row: `uid`, `path`, `parent`) shows the item's live session under
-// its statement; a chat tab (`session`: the address, `tab`) shows that one session alone. The sessions are the server's, shared by every
-// host and every browser tab showing them; a tab only keeps where it shows them.
+// A chat host is the block the component is mounted in (hostHtml) -- its `.block-body` the thesis or its editor, its `.block-chat` the log and
+// the reply line, its `.block-ai` the strip -- told by its descriptor: `path`, its place among the hosts of the page; `uid`, the item whose
+// statement is its thesis, null off-context; `parent`, that item's; and `session`, the address of the one session the mount is bound to. A
+// mount telling none -- an item's block, by its row -- shows its item's live session through the view the tab keeps of it (state.views),
+// which shows and hides it; a mount telling one -- a chat tab -- shows that session always. Nothing else tells the mounts apart. The sessions
+// are the server's, shared by every host and every browser tab showing them; a tab only keeps where it shows them.
 function persistViews() { sessionStorage.setItem("assassin-chat-views", JSON.stringify([...state.views].filter(([, view]) => !view.byEdit && !view.fresh))); }
 // The host an element stands in, null outside any.
 function hostOf(el) {
@@ -1607,11 +1639,13 @@ function hostOf(el) {
 }
 function tabHost(address) {
   const uid = state.chats.get(address)?.uid ?? null;
-  return { path: "tab:" + address, session: address, tab: true, uid, parent: uid && item(uid) ? item(uid).parents[0] ?? null : null };
+  return { path: "tab:" + address, session: address, uid, parent: uid && item(uid) ? item(uid).parents[0] ?? null : null };
 }
 const hostEl = (path) => $("main-panel").querySelector(`.block[data-path="${CSS.escape(path)}"]`);
 // What a host's reply text and shown log length are kept under: the item of a block, the session of a tab.
 const hostKey = (h) => h.session ?? h.uid;
+// The session a host stands for as the server holds it: the one its mount is bound to, else its item's live one.
+const keptOf = (h) => (h.session ? state.chats.get(h.session) : liveOf(h.uid));
 // What names a session in the keys of the unfolded steps.
 const chatKey = (chat) => chat.address || chat.uid;
 // The live session of an item as its block shows it, the new-chat setup standing where it has none.
@@ -2117,7 +2151,7 @@ function toggleFold(key) {
 // The component's rendering of the session a host shows into the host's element `el`: the log and the reply line into its `.block-chat`,
 // the strip into its `.block-ai`. A block holds the reply line under its description, the log and the controls coming with the open chat; its
 // strip's first pill follows the state: ■ stop while a turn runs, ✓ done while the block is edited, ▴ done for the open chat, ▾ for a hidden
-// one with history. A chat tab always shows its session and has no done pill, no ▾ and no editor.
+// one with history. A mount bound to its session shows it always: its done pill comes with the editor alone, and its ▾ opens the item's other sessions in tabs of their own.
 function sessionCostHtml(chat) {
   let total = 0, reported = 0, missing = 0;
   for (const message of chat.log) {
@@ -2151,14 +2185,35 @@ function renderContextUsage(chat) {
     + ` transform="rotate(-90 10 10)" stroke-dasharray="${percent} 100"/></svg></span><span aria-hidden="true">${amount}</span></span>`;
 }
 
+// The thesis of a host: the statement of its item heading the chat as its first message, with the source files the item lists -- or, while the
+// host is edited, the description editor in its place; a host of no item, an off-context session's, holds none.
+function renderThesis(el, h) {
+  const body = el.querySelector(":scope > .block-frame > .block-body"), it = h.uid ? state.model.items[h.uid] : null, editing = Boolean(it) && state.editing === h.path;
+  el.classList.toggle("editing", editing);
+  if (editing) { renderEditor(body, h.uid, "description", false, ""); return; }
+  body.dataset.mode = "view";
+  setHtml(body, it ? viewHtml(h.uid, it) : "");
+  if (!it) return;
+  sourceFit.observe(body);
+  fitSources(body);
+}
+
+// The component's rendering of the host `h` into its block `el` -- the thesis, the files opened from it, the session -- then its frame: the one
+// fit every mount shares.
 function decorateChat(el, h) {
-  const view = h.tab ? null : state.views.get(h.path), kept = h.tab ? state.chats.get(h.session) : liveOf(h.uid);
+  renderThesis(el, h);
+  decorateFiles(el.querySelector(":scope > .block-frame > .block-files"), h.path);
+  renderChat(el, h);
+  fitChat(el);
+}
+function renderChat(el, h) {
+  const view = state.views.get(h.path), kept = keptOf(h), shows = Boolean(h.session || view);  // a bound session is shown always, an item's live one through its view
   if (view?.fresh && kept?.turn) { view.fresh = false; persistViews(); }  // a turn begun elsewhere is joined
-  const chat = chatAt(h), box = el.querySelector(".block-chat"), tools = el.querySelector(".block-ai"), editing = !h.tab && state.editing === h.path, key = hostKey(h);
-  el.classList.toggle("chatting", Boolean(chat) || Boolean(h.tab));
+  const chat = chatAt(h), box = el.querySelector(".block-chat"), tools = el.querySelector(".block-ai"), editing = state.editing === h.path, key = hostKey(h);
+  el.classList.toggle("chatting", shows);
   el.classList.toggle("busy", Boolean(chat && busy(chat)));
   if (kept?.turn) el.setAttribute("aria-busy", "true"); else el.removeAttribute("aria-busy");
-  if (chat && kept && (!h.tab || state.tab === h.session) && state.seen.get(key) !== messagesOf(kept)) { state.seen.set(key, messagesOf(kept)); persistSeen(); }
+  if (chat && kept && state.seen.get(key) !== messagesOf(kept)) { state.seen.set(key, messagesOf(kept)); persistSeen(); }
   if (!box.firstChild) box.innerHTML = '<div class="chat-scroll"><div class="chat-log" role="log" aria-live="polite"></div></div><div class="session-summary" hidden></div>'
     + `<div class="reply-media"></div><button type="button" class="reply-clear" title="clear the message">${MARK.remove}</button>`
     + '<input type="file" class="reply-file" multiple hidden>'
@@ -2172,7 +2227,7 @@ function decorateChat(el, h) {
   box.lastChild.tabIndex = chat || editing ? 0 : -1;
   if (!chat) {
     setHtml(box.querySelector(".reply-media"), "");
-    setHtml(box.querySelector(".chat-log"), h.tab ? '<div class="chat-msg note"><span class="spinner"></span> reading the session…</div>' : "");
+    setHtml(box.querySelector(".chat-log"), shows ? '<div class="chat-msg note"><span class="spinner"></span> reading the session…</div>' : "");
     setHtml(tools, "");  // a block at rest shows no control: the item's sessions are listed by the ▾ of the active block
     return;
   }
@@ -2189,12 +2244,12 @@ function decorateChat(el, h) {
     ? "send — the message is queued for the AI's next step (Ctrl/⌘+Enter)" : "send the message (Ctrl/⌘+Enter)"}">➤ send</button>`;
   const statePill = running ? (state.stopping.has(chat.turn) ? '<button type="button" class="pill chat-stop" disabled><span class="spinner"></span> stopping…</button>'
       : '<button type="button" class="pill chat-stop" title="stop the turn now — nothing more of it is applied">■ stop</button>')
-    : h.tab ? "" : `<button type="button" class="pill chat-hide" title="${editing ? "done — the statement is saved, the editor and the chat closed (Esc); Ctrl/⌘+Enter sends it"
+    : !view && !editing ? "" : `<button type="button" class="pill chat-hide" title="${editing ? "done — the statement is saved, the editor and the chat closed (Esc); Ctrl/⌘+Enter sends it"
       : none ? "cancel — nothing was sent, the chat is hidden" : "hide the chat here — ▾ lists it again, nothing is lost"}">${none ? "cancel" : "▴ done"}</button>`;
   // The failure pill (ORCHESTRATOR-FAILURE-PILL): the chat's last turn failed; the reply line stays free, a send starts the next turn.
   const failure = !running && kept?.failure, failurePill = failure ? `<button type="button" class="pill chat-failure" title="${esc(`the last turn failed at ${failure.phase}: ${failure.diagnosis}`)} — click to show the message">⚠ ${esc(failure.phase)} failed</button>` : "";
   // The ▾ of the item's other sessions: the earlier conversations stay reachable in the active block, over a fresh view too.
-  const listed = h.tab ? [] : listedOf(h.uid, Boolean(chat.fresh)), showPill = listed.length || (!h.tab && state.legacy.includes(h.uid))
+  const listed = listedAt(h, chat), showPill = listed.length || (!h.session && state.legacy.includes(h.uid))
     ? `<button type="button" class="pill chat-show" title="pick a session of the item — every one is kept">${listMarkHtml(h.uid, listed)}▾${listed.length > 1 ? ` ${listed.length}` : ""}</button>` : "";
   setHtml(tools, sendPill + statePill + failurePill + showPill + (editing ? `<span class="pill save-mark" data-uid="${esc(h.uid)}"></span>` : "")
     + `<span class="pill chat-pill${running ? " busy" : ""}">`
@@ -2255,7 +2310,7 @@ const newChatConnector = () => state.model.connectors[state.model.chat_defaults?
 // Showing the chat in a block: wherever the item is shown, in this tab or another, it is the same chat.
 // A view begun where no chat is active shows a new, fresh conversation.
 function showChat(row, byEdit = false) {
-  if (row.tab) return chatAt(row);
+  if (row.session) return chatAt(row);  // bound to its session, the mount keeps no view of it
   if (!state.views.has(row.path)) state.views.set(row.path, { uid: row.uid, byEdit, fresh: startsAnew(row.uid) });
   persistViews();
   return chatAt(row);
@@ -2281,9 +2336,17 @@ function openChat(row, picked = false) {
 // then every other -- an earlier conversation, a session a delegation began, with the turn that began it -- beside its tab mark ⧉, which opens
 // it in a chat tab without making it the live one; only a pick shows one in the block. An item holding a wire log of the earlier layout lists
 // that legacy log too.
-function showHidden(row, anchor) {
-  const kept = liveOf(row.uid), fresh = Boolean(chatAt(row)?.fresh);
-  openConversationMenu(row, kept, Boolean(fresh && kept && (kept.log.length || kept.turn)), anchor);
+function showHidden(h, anchor) {
+  const kept = liveOf(h.uid), bound = Boolean(h.session);
+  const tabMark = (address) => `<button role="menuitem" class="menu-side" data-chat-open="${esc(address)}" title="open ${esc(address)} in a chat tab — it does not become the live session" aria-label="open ${esc(address)} in a chat tab">⧉</button>`;
+  // A mount bound to its session keeps it: an entry of its list resumes nothing and opens or selects that session's tab.
+  const entry = (c) => {
+    const label = `${c === kept ? "● " : "○ "}${esc(conversationLabel(summaryOf(c)))}`;
+    return bound ? `<button role="menuitem" data-chat-open="${esc(c.address)}" title="open ${esc(c.address)} in its chat tab — this tab keeps its session">${label}</button>`
+      : `<div class="menu-row"><button role="menuitem" data-chat-resume="${c === kept ? "live" : esc(c.address)}">${label}</button>${c.number != null ? tabMark(c.address) : ""}</div>`;
+  };
+  openMenu(`<div class="menu-label">${bound ? "sessions" : "conversations"}</div>` + listedAt(h, chatAt(h)).map(entry).join("")
+    + (!bound && state.legacy.includes(h.uid) ? '<button role="menuitem" data-chat-wire="legacy" title="the wire log the item kept before its sessions had logs of their own">≡ Legacy log</button>' : ""), anchor, { row: h });
 }
 const logTitle = (log) => firstLine(log.find((m) => m.text && m.role !== "link")?.text).slice(0, 120);
 function startedLabel(started) {
@@ -2293,13 +2356,6 @@ function startedLabel(started) {
 }
 const conversationLabel = (c) => [c.title || "(no text yet)", plural(c.messages, "message"), c.origin && c.origin !== "user" && `by ${c.origin}`, startedLabel(c.started)].filter(Boolean).join(" · ");
 const summaryOf = (c) => (c.filed ? c : { title: logTitle(c.log), messages: c.log.length, started: c.started, origin: c.origin });
-function openConversationMenu(row, kept, live, anchor) {
-  const tabMark = (address) => `<button role="menuitem" class="menu-side" data-chat-open="${esc(address)}" title="open ${esc(address)} in a chat tab — it does not become the live session" aria-label="open ${esc(address)} in a chat tab">⧉</button>`;
-  openMenu('<div class="menu-label">conversations</div>'
-    + (live ? `<div class="menu-row"><button role="menuitem" data-chat-resume="live">● ${esc(conversationLabel(summaryOf(kept)))}</button>${kept.number != null ? tabMark(kept.address) : ""}</div>` : "")
-    + filedOf(row.uid).map((c) => `<div class="menu-row"><button role="menuitem" data-chat-resume="${esc(c.address)}">○ ${esc(conversationLabel(summaryOf(c)))}</button>${tabMark(c.address)}</div>`).join("")
-    + (state.legacy.includes(row.uid) ? '<button role="menuitem" data-chat-wire="legacy" title="the wire log the item kept before its sessions had logs of their own">≡ Legacy log</button>' : ""), anchor, { row });
-}
 // An entry of the list left stale by a delete or a rename names a session the server no longer holds: it opens no tab.
 function openListed(address) {
   if (state.chats.has(address)) openChatTab(address);
@@ -2482,11 +2538,11 @@ async function sendChat(row, statement = null, retry = false, composed = null, h
   const draft = chatTab(key)?.draft;
   if (draft && sendingTo(key)) { toast("waiting for the new chat to start", "info"); return; }
   // a fresh view's first send files the live conversation: the view stays fresh until it is answered, a send meanwhile joining the new one
-  const view = row.tab ? {} : state.views.get(row.path), fresh = Boolean(view.fresh) && !view.filing, entry = typed && input ? { ref: hostKey(row), text } : null;
+  const view = state.views.get(row.path) ?? {}, fresh = Boolean(view.fresh) && !view.filing, entry = typed && input ? { ref: hostKey(row), text } : null;
   Object.assign(view, { byEdit: false, ...(fresh ? { filing: true } : {}) });
   persistViews();
   const { uid, connector, model, effort, modes } = chat;
-  const to = draft ? { independent: true, recommendations: chat.recommendations } : row.tab ? { session: row.session } : { uid };
+  const to = draft ? { independent: true, recommendations: chat.recommendations } : row.session ? { session: row.session } : { uid };
   const links = uid && !retry && statement === null ? new Set(linksOf(chat)) : null;  // a matched message leaves a link line in its place
   const sent = entry ? parts : [];
   if (entry) { input.value = ""; takeParts(key, sent); sending.push(entry); renderDoc(); }
@@ -2609,7 +2665,8 @@ function extractItem(row, text, sibling) {
 // The editor's send: the item is saved first and its stored statement, changed or not, is the user's text of the turn -- the first message
 // of a new conversation, or announced into the one shown; nothing is sent while a turn runs or the statement is empty.
 async function sendEdited(row) {
-  if (busy(chatOf(row.uid))) { toast(`a turn of ${row.uid} is running — wait for it or stop it`, "info"); return; }
+  const chat = hostChat(row);
+  if (chat && busy(chat)) { toast(`a turn of ${row.uid} is running — wait for it or stop it`, "info"); return; }
   showChat(row);
   await flushAll();
   if (drafts.size) { toast("resolve the unsaved edits first"); return; }
@@ -2623,8 +2680,8 @@ async function sendEdited(row) {
 // Entering the reply field in the editor saves the item and waits for a message; nothing goes to the AI yet.
 async function finishEditing(row) {
   showChat(row);
-  state.views.get(row.path).byEdit = false;
-  persistViews();
+  const view = state.views.get(row.path);
+  if (view) { view.byEdit = false; persistViews(); }
   state.editing = null;
   renderDoc();
   focusChat(row.path);
@@ -2633,9 +2690,8 @@ async function finishEditing(row) {
 
 // The reply field entered, by click or by focus, while the statement is edited ends the edit.
 function enterReply(el) {
-  if (el.dataset.session) return;  // a chat tab's line is its session's
-  const row = { uid: el.dataset.uid, path: el.dataset.path };
-  if (state.editing === row.path) finishEditing(row);
+  const row = hostOf(el);
+  if (row && state.editing === row.path) finishEditing(row);
 }
 
 // The handle activates a block at rest -- its chat shown with the reply line, the focus in it, and the controls: a new, fresh conversation when
@@ -2738,7 +2794,7 @@ function toggleSources(box) {
   if (!opening) return;
   box.classList.add("open");
   box.querySelector(":scope > .sources-more").setAttribute("aria-expanded", "true");
-  const pane = $("doc-pane").getBoundingClientRect(), at = box.getBoundingClientRect(), below = pane.bottom - at.bottom - 8, above = at.top - pane.top - 8;
+  const pane = panelOf(box).getBoundingClientRect(), at = box.getBoundingClientRect(), below = pane.bottom - at.bottom - 8, above = at.top - pane.top - 8;
   if (box.querySelector(":scope > .sources-rest").offsetHeight > below && above > below) box.classList.add("up");
 }
 
@@ -2751,20 +2807,9 @@ function decorateBlock(el, row) {
   handle.setAttribute("aria-label", handle.title);
   el.classList.toggle("selected", selected);
   el.classList.toggle("in-sel", selected || Boolean(state.path && row.path.startsWith(state.path + "/")));
-  el.classList.toggle("editing", editing);
   el.classList.toggle("branch", it.children.length > 0);
   decorateLabel(el, it);
-  const body = el.querySelector(".block-body");
-  if (editing) renderEditor(body, row.uid, "description", false, "");
-  else {
-    body.dataset.mode = "view";
-    setHtml(body, viewHtml(row.uid, it));
-    sourceFit.observe(body);
-    fitSources(body);
-  }
-  decorateFiles(el.querySelector(".block-files"), row.path);
   decorateChat(el, row);
-  fitChat(el);
 }
 
 // ---- chat height: an active block of the document held within the content panel's visible height (design/chat/ai_chat.md) ----
@@ -2777,8 +2822,10 @@ function decorateBlock(el, row) {
 const LOG_LINES = 4, fitSheet = new CSSStyleSheet(), fitRules = new Map();
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, fitSheet];
 const fitWatch = new ResizeObserver((entries) => requestAnimationFrame(() => {
-  for (const { target } of entries) target.id === "doc-pane" ? fitAll() : fitChat(target);
+  for (const { target } of entries) target.matches(".block") ? fitChat(target) : fitAll(target);
 }));
+// The panel a chat frame is held within: the content panel for a block of the document, the body of a chat tab for the tab's block.
+const panelOf = (el) => el.closest("#doc-pane, .chat-pane");
 // The extent of the block `el`: the top and the bottom of its margin box in the panel's scroll coordinates.
 function extentOf(el) {
   const css = getComputedStyle(el);
@@ -2818,9 +2865,10 @@ function fitBlock(el) {
   const pane = $("doc-pane"), by = fitBy(el, pane);
   if (Math.abs(by) >= 0.5) pane.scrollTop += by;
 }
-function fitAll() { for (const el of $("doc").querySelectorAll(".block.chatting")) fitChat(el); }
+function fitAll(pane) { for (const el of pane.querySelectorAll(".block.chatting")) fitChat(el); }
+// The chat frame, for every mount: the log of the block `el` bounded to what its panel's visible height leaves of it.
 function fitChat(el) {
-  const log = el.querySelector(":scope > .block-frame > .block-chat > .chat-scroll");
+  const log = el.querySelector(".block-chat > .chat-scroll");
   if (!el.isConnected || !el.classList.contains("chatting") || !log) {
     if (!el._fit) return;
     el._fit = null;
@@ -2828,16 +2876,19 @@ function fitChat(el) {
     if (log?.dataset.fit) fitRules.get(log.dataset.fit).style.removeProperty("max-height");
     return;
   }
-  const pane = $("doc-pane"), view = pane.clientHeight;
-  if (!view) return;  // the document's tab is not shown
+  const pane = panelOf(el), view = pane.clientHeight;
+  if (!view) return;  // the panel's tab is not shown
   if (!log.dataset.fit) {
     const n = fitSheet.cssRules.length;
-    fitSheet.insertRule(`#doc .block-chat > .chat-scroll[data-fit="${n}"] {}`, n);
+    fitSheet.insertRule(`.block-chat > .chat-scroll[data-fit="${n}"] {}`, n);
     fitRules.set(String(n), fitSheet.cssRules[n]);
     log.dataset.fit = n;
   }
   const rule = fitRules.get(log.dataset.fit), was = el._fit, rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const before = extentOf(el), rest = before.bottom - before.top - log.offsetHeight;
+  // What the log may not take is the rest of the extent -- less the room a mount filling its panel leaves unused under the reply line while the log is
+  // bound lower than the panel now allows, which is the log's to take back.
+  const before = extentOf(el), box = log.parentElement, slack = Math.max(Math.floor(box.getBoundingClientRect().bottom - box.lastElementChild.getBoundingClientRect().bottom), 0);
+  const rest = before.bottom - before.top - log.offsetHeight - slack;
   const room = Math.max(Math.floor(view - rest), Math.ceil(LOG_LINES * 0.9 * 1.55 * rem)) + "px";
   if (rule.style.maxHeight !== room) rule.style.maxHeight = room;
   if (log._atEnd ?? true) log.scrollTop = log.scrollHeight;
@@ -2847,14 +2898,11 @@ function fitChat(el) {
   if (!was) fitWatch.observe(el);
 }
 fitWatch.observe($("doc-pane"));
-// Whether a block's extent ends in view is what the panel's scroll leaves it; whether a log is at its end, what its own scroll leaves it.
-$("doc-pane").addEventListener("scroll", () => {
-  const pane = $("doc-pane");
-  for (const el of $("doc").querySelectorAll(".block.chatting")) if (el._fit) el._fit.footIn = endsInView(el, pane);
-}, { passive: true });
-$("doc").addEventListener("scroll", (event) => {
-  const log = event.target;
-  if (log.classList?.contains("chat-scroll")) log._atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+// Whether a block's extent ends in view is what its panel's scroll leaves it; whether a log is at its end, what its own scroll leaves it.
+$("main-panel").addEventListener("scroll", (event) => {
+  const pane = event.target;
+  if (pane.matches?.("#doc-pane, .chat-pane")) { for (const el of pane.querySelectorAll(".block.chatting")) if (el._fit) el._fit.footIn = endsInView(el, pane); }
+  else if (pane.classList?.contains("chat-scroll")) pane._atEnd = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 4;
 }, { capture: true, passive: true });
 
 // ---- tab bar: the one strip of tab handles both tab panels mount (design/ui/tab_bar.md) ----
@@ -3021,10 +3069,11 @@ function newAgentTab() {
 }
 
 function addressTab(tab, address) {
-  const { handle, close } = tab.slot, host = tab.pane.querySelector(".chat-host");
+  const { handle, close } = tab.slot, host = tab.pane.querySelector(".block");
   mainTabs.rekey(tab.slot.value, address, sessionGroup(address));
   tab.address = handle.dataset.chatTab = close.dataset.chatClose = tab.pane.dataset.session = host.dataset.session = address;
   host.dataset.path = tabHost(address).path;
+  host.setAttribute("aria-label", tab.draft ? "New chat" : address);
   mainTabs.caption(address, tab.draft ? "New chat" : address);
   close.title = tab.draft ? "discard this draft" : "close this tab — the session stays";
   close.setAttribute("aria-label", tab.draft ? close.title : `close the tab of ${address}`);
@@ -3050,13 +3099,12 @@ function openChatTab(address, { select = true, draft = null } = {}) {
     Object.assign(pane, { className: "chat-pane", id: `${key}-pane`, hidden: true });
     pane.setAttribute("role", "tabpanel");
     pane.setAttribute("aria-labelledby", key);
-    pane.innerHTML = '<div class="chat-tab-head"></div>'
-      + '<fieldset class="block chat-host chat-tab-block chatting" tabindex="-1">'
-      + '<div class="block-chat"></div><div class="block-foot"><div class="block-ai"></div></div></fieldset>';
+    pane.innerHTML = hostHtml(tabHost(address), '<div class="chat-tab-head"></div>');  // the tab mounts the component under its head line
     const slot = mainTabs.add(address, sessionGroup(address), { id: key, controls: `${key}-pane`, mark: '<span class="tab-mark"></span>' });
     tab = { wrap: slot.wrap, slot, pane, draft, gone: false };
     addressTab(tab, address);
     $("main-panel").append(pane);
+    fitWatch.observe(pane);
     state.tabs.push(tab);
   }
   if (select) selectMainTab(address); else { persistChatTabs(); renderChatTabs(); }
@@ -3080,6 +3128,7 @@ function selectMainTab(address) {
 function closeChatTab(address) {
   const at = state.tabs.findIndex((tab) => tab.address === address);
   if (at < 0) return;
+  if (state.editing === tabHost(address).path) stopEditing();
   const next = state.tab === address ? mainTabs.successor(address) : undefined;
   const [tab] = state.tabs.splice(at, 1), input = tab.pane.querySelector(".chat-input");
   if (tab.draft) state.attachments.delete(address);
@@ -3094,7 +3143,7 @@ function closeChatTab(address) {
 // the server no longer holds keeps what it shows under the head `session removed` and sends nothing.
 function renderChatTabs() {
   for (const tab of state.tabs) {
-    const chat = tab.draft || state.chats.get(tab.address), handle = tab.wrap.querySelector(".tab"), host = tab.pane.querySelector(".chat-host");
+    const chat = tab.draft || state.chats.get(tab.address), handle = tab.wrap.querySelector(".tab"), host = tab.pane.querySelector(".block");
     if (!chat) {
       if (tab.gone) continue;
       tab.gone = true;
@@ -3145,7 +3194,7 @@ function renderDoc() {
       levels.at(-1).append(old.get(row.path));
     }
     doc.replaceChildren(levels[0]);
-    if (!state.docRows.length) doc.innerHTML = '<div class="empty">nothing matches the filter</div>';
+    if (!state.docRows.length) doc.innerHTML = '<div class="empty">nothing matches the status filter</div>';
     if (keep && doc.contains(keep.el)) {
       keep.el.focus({ preventScroll: true });
       if (keep.el.setSelectionRange && keep.start != null) keep.el.setSelectionRange(keep.start, keep.end);
@@ -3246,7 +3295,8 @@ function startEditing(path = state.path) {
   const row = state.docRows.find((r) => r.path === path);
   if (row) showChat(row, true);
   renderDoc();
-  const host = $("doc").querySelector(`[data-path="${CSS.escape(path)}"]`), text = host && host.querySelector(":scope > .block-frame > .block-body textarea, :scope > .sub-body textarea");
+  const host = hostEl(path) || $("doc").querySelector(`[data-path="${CSS.escape(path)}"]`);  // the block of a host, or a file view
+  const text = host && host.querySelector(":scope > .block-frame > .block-body textarea, :scope > .sub-body textarea");
   if (!text) return;
   text.focus({ preventScroll: true });
   text.setSelectionRange(text.value.length, text.value.length);
@@ -3344,7 +3394,7 @@ function closeChat(row) {
   stopEditing();
   if (state.views.has(row.path) && !busy(chatOf(row.uid))) hideChat(row.path);
   renderDoc();
-  blockEl(row.path)?.focus({ preventScroll: true });
+  hostEl(row.path)?.focus({ preventScroll: true });
 }
 
 // ---- runs (review / clear) ----------------------------------------------
@@ -4102,7 +4152,7 @@ function restoreTabs(running) {
 
 // ---- mention hint: `@` typed in a statement editor or a reply line hints the items it may name ----
 
-const MENTION_FIELDS = "#doc textarea.block-text", MENTION_RE = /(^|[\s(])@([^\s@]*)$/, MENTION_LIMIT = 6;
+const MENTION_FIELDS = "#main-panel textarea.block-text", MENTION_RE = /(^|[\s(])@([^\s@]*)$/, MENTION_LIMIT = 6;
 // el: the field being hinted; start: where its `@` stands; dismissed: the word Esc closed, kept closed until the caret leaves it.
 const mention = { el: null, start: 0, entries: [], sig: "", index: 0, dismissed: null, picking: false };
 
@@ -4209,7 +4259,7 @@ function idle() {
     && !document.querySelector(":popover-open") && getSelection().isCollapsed;
 }
 
-// What a reload keeps of the tab beyond what the session storage already holds: the selection, the filters, the open file views, the
+// What a reload keeps of the tab beyond what the session storage already holds: the selection, the search and the status filter, the open file views, the
 // unfolded steps, the text of every reply line and the scroll of both panes.
 function uiState() {
   const replies = new Map(state.replies);
@@ -4217,7 +4267,7 @@ function uiState() {
     const host = input.closest(".block");
     if (input.value.trim()) replies.set(host.dataset.session ?? host.dataset.uid, input.value);
   }
-  return { selected: state.selected, path: state.path, panel: state.panel, filter: state.filter, statusFilter: [...state.statusFilter],
+  return { selected: state.selected, path: state.path, panel: state.panel, search: state.search, statusFilter: [...state.statusFilter],
     files: [...state.files.values()].map((f) => [f.path, f.anchor]), unfolded: [...state.unfolded], replies: [...replies],
     scroll: [$("doc-pane").scrollTop, $("tree-pane").scrollTop] };
 }
@@ -4232,7 +4282,7 @@ async function reloadPage() {
 }
 
 async function restoreUi(saved) {
-  state.filter = $("filter").value = saved.filter || "";
+  state.search = $("search").value = saved.search || "";
   state.statusFilter = new Set(saved.statusFilter || []);
   state.unfolded = new Set(saved.unfolded || []);
   state.replies = new Map(saved.replies || []);
@@ -4299,7 +4349,8 @@ async function takeModel(model, asked, seq, whole) {
   persistViews();
   if (state.selected && !model.items[state.selected]) state.selected = null;
   state.path = state.selected && docPath(state.selected, state.path);
-  if (state.editing && !flatten(true).some((r) => r.path === state.editing) && ![...state.files.values()].some((f) => f.anchor + "#" + f.path === state.editing)) stopEditing();
+  if (state.editing && !flatten(true).some((r) => r.path === state.editing) && ![...state.files.values()].some((f) => f.anchor + "#" + f.path === state.editing)
+    && !state.tabs.map((tab) => tabHost(tab.address)).some((h) => h.path === state.editing && model.items[h.uid])) stopEditing();
   if (state.adding && !model.items[state.adding.parent]) state.adding = null;
   if (booting) { restoreTabs(model.job); restoreChatTabs(); }
   if (model.job && state.job?.id !== model.job) attachJob(model.job);
@@ -4388,7 +4439,7 @@ tree.addEventListener("focusout", (event) => { if (event.target.classList.contai
 tree.addEventListener("dragstart", (event) => {
   const handle = event.target.nodeType === 1 && event.target.closest(".handle");
   if (!handle) return;
-  if (filtersActive()) { event.preventDefault(); toast("clear the filters to move items", "info"); return; }
+  if (statusFilterActive()) { event.preventDefault(); toast("clear the status filter to move items", "info"); return; }
   const el = handle.closest(".row"), row = rowOf(el);
   state.drag = { uid: row.uid, from: row.parent, under: descendants(row.uid) };
   event.dataTransfer.effectAllowed = "copyMove";
@@ -4431,10 +4482,11 @@ document.addEventListener("focusout", (event) => {
 // A press outside the edited block -- its statement, handle and chat -- ends the edit: the statement saved and rendered again, the chat left
 // shown as it is. A menu or popover over the page and the conflict bar are no such press.
 document.addEventListener("pointerdown", (event) => {
-  const row = state.editing && !state.rebuilding && state.docRows.find((r) => r.path === state.editing), el = row && blockEl(row.path);
+  const path = !state.rebuilding && state.editing;
+  const el = path && hostEl(path);  // the block of the host edited: the edit of a file view ends by its own keys
   const target = event.target.nodeType === 1 ? event.target : event.target.parentElement;
   if (!el || !target || el.contains(target) || target.closest("[popover], #conflicts")) return;
-  const view = state.views.get(row.path);
+  const view = state.views.get(path);
   if (view) { view.byEdit = false; persistViews(); }
   state.editing = null;
   renderDoc();
@@ -4458,14 +4510,14 @@ const doc = $("doc"), mainPanel = $("main-panel");
 // The session a host stands for, shown or not: a tab's own, a block's item's live one.
 const hostChat = (h) => (h.session ? sessionChat(h.session) : chatOf(h.uid));
 // The chat component's handlers serve every host of the main panel -- the blocks of the document and the chat tabs alike -- each finding its
-// host from the element the event came from. In the reply line Esc is the done mark of a block, the typed text kept for later; while a turn
-// runs, and in a chat tab, it only returns the focus to the host.
+// host from the element the event came from. In the reply line Esc is the done mark, the typed text of a chat it hides kept for later; while a turn
+// runs it only returns the focus to the host.
 mainPanel.addEventListener("keydown", (event) => {
   if (!event.target.classList.contains("chat-input")) return;
   const el = event.target.closest(".block"), h = hostOf(el), chat = hostChat(h);
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); sendChat(h, null, false, null, event.shiftKey ? "now" : "queue"); }
   if (stopKey(event)) { event.preventDefault(); stopTurn(chat); }
-  if (event.key === "Escape") { event.preventDefault(); !h.tab && !(chat && busy(chat)) ? closeChat(h) : el.focus({ preventScroll: true }); }
+  if (event.key === "Escape") { event.preventDefault(); !(chat && busy(chat)) ? closeChat(h) : el.focus({ preventScroll: true }); }
   event.stopPropagation();
 });
 mainPanel.addEventListener("click", (event) => {
@@ -4478,8 +4530,18 @@ mainPanel.addEventListener("click", (event) => {
     if (jump.dataset.file && state.path) openFile(jump.dataset.file, state.path, jump.dataset.frag);
     return;
   }
-  if (!el || !target.closest(".block-ai, .block-chat") || target.closest(".file-view")) return;
-  const h = hostOf(el), chat = chatAt(h), tool = target.closest(".msg-tools button"), fold = target.closest("[data-fold]");
+  if (!el || target.closest(".file-view")) return;
+  const more = target.closest(".sources-more");
+  if (more) { toggleSources(more.closest(".block-sources")); return; }
+  const h = hostOf(el);
+  // A click on the thesis of a host -- its block but the handle, the label's icon, the source list, the links, the chat and the strip -- turns it
+  // into the description editor; a click that ends a text selection leaves the rendered view as it is.
+  if (!target.closest(".block-foot, .block-chat")) {
+    if (item(h.uid) && getSelection().isCollapsed && !target.closest(".block-handle, .status, .block-sources, a.filelink, a.jump")) startEditing(h.path);
+    return;
+  }
+  if (!target.closest(".block-ai, .block-chat")) return;
+  const chat = chatAt(h), tool = target.closest(".msg-tools button"), fold = target.closest("[data-fold]");
   if (target.closest(".prune-mark")) togglePrune(chat, target.closest(".prune-mark"));
   else if (fold) toggleFold(fold.dataset.fold);
   else if (target.closest(".chat-input")) enterReply(el);
@@ -4529,8 +4591,6 @@ $("new-agent").addEventListener("click", newAgentTab);
 doc.addEventListener("click", (event) => {
   const el = event.target.closest(".block"), view = event.target.closest(".file-view"), target = event.target;
   if (!el) return;
-  const more = target.closest(".sources-more");
-  if (more) { toggleSources(more.closest(".block-sources")); return; }
   const link = target.closest("a.filelink, a.jump");
   if (link) {
     event.preventDefault();
@@ -4549,12 +4609,10 @@ doc.addEventListener("click", (event) => {
     openStatusPopup(state.docRows.find((r) => r.path === path), target.closest(".status"));
     return;
   }
-  if (target.closest(".block-sources")) return;
-  if (!getSelection().isCollapsed) return;
-  if (state.path !== path || !state.panel) select(uid, path, { origin: "doc" });
-  startEditing(path);
+  if (target.closest(".block-sources") || !getSelection().isCollapsed) return;
+  if (state.path !== path || !state.panel) select(uid, path, { origin: "doc" });  // the block clicked is the selected one; its thesis turns into the editor by the chat component's handler
 });
-doc.addEventListener("focusin", (event) => {
+mainPanel.addEventListener("focusin", (event) => {
   if (!state.rebuilding && event.target.classList.contains("chat-input")) enterReply(event.target.closest(".block"));
 });
 const statusMenu = $("status-menu");
@@ -4709,7 +4767,13 @@ $("counts").addEventListener("click", (event) => {
   $("counts")._html = null;
   render();
 });
-$("filter").addEventListener("input", () => { state.filter = $("filter").value.trim(); render(); });
+$("search").addEventListener("input", () => { state.search = $("search").value.trim(); runSearch(); });
+$("search-clear").addEventListener("click", () => {
+  const field = $("search");
+  field.value = state.search = "";
+  runSearch();
+  field.focus({ preventScroll: true });
+});
 
 // One screenful along `pane`, never less than one row.
 function pageTarget(rows, index, dir, pane) {
@@ -4726,20 +4790,22 @@ const stopKey = (event) => event.key === "." && (event.ctrlKey || event.metaKey)
 document.addEventListener("keydown", (event) => {
   const el = document.activeElement, typing = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA"), inDoc = Boolean(el && el.closest("#doc"));
   if (el && el.closest("[popover]")) return;
+  // The description editor is the chat component's whatever mounts it: its keys act on the host it stands in. The editor of a file view, the
+  // document's own, only ends by Esc.
+  if (typing && state.model && el.dataset.field && el.closest("#main-panel .block")) {
+    const block = el.closest(".block"), h = hostOf(block), statement = el.dataset.field === "description";
+    if (event.key === "Escape") { event.preventDefault(); statement ? closeChat(h) : (stopEditing(), render(), block.focus({ preventScroll: true })); }
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && statement) { event.preventDefault(); sendEdited(h); }
+    if (stopKey(event)) { event.preventDefault(); if (statement) stopTurn(hostChat(h)); }
+    return;
+  }
   if (el && el.closest(".chat-pane")) {  // a chat tab holds the focus: its turn is stopped from the keyboard, the document's keys rest
     if (stopKey(event)) { event.preventDefault(); stopTurn(hostChat(hostOf(el))); }
     return;
   }
-  if (event.key === "/" && !typing) { event.preventDefault(); $("filter").focus(); return; }
+  if (event.key === "/" && !typing) { event.preventDefault(); $("search").focus(); return; }
   if (event.key === "?" && !typing) { event.preventDefault(); toggleHelp(); return; }
   if (!state.model) return;
-  if (typing && inDoc && el.dataset.field) {
-    const block = el.closest(".block"), row = { uid: el.dataset.uid, path: block.dataset.path };
-    if (event.key === "Escape") { event.preventDefault(); el.dataset.field === "description" ? closeChat(row) : (stopEditing(), render(), block.focus({ preventScroll: true })); }
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && el.dataset.field === "description") { event.preventDefault(); sendEdited(row); }
-    if (stopKey(event)) { event.preventDefault(); stopTurn(chatOf(row.uid)); }
-    return;
-  }
   if (typing) return;
   const rows = inDoc ? state.docRows : state.rows.filter((r) => !r.adding), pane = inDoc ? doc : tree;
   const index = rows.findIndex((r) => (state.path ? r.path === state.path : r.uid === state.selected)), row = rows[index];

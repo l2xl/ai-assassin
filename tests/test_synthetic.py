@@ -714,7 +714,8 @@ def test_a_stop_closes_the_turns_gate_so_no_call_run_or_delegation_is_applied_pa
     outcome = app.turn_snapshot(turn, wait=5)
     assert connection.halted is True and (outcome["status"], outcome["error"]) == (409, "turn stopped")
     assert "LEAF-002" not in app._load() and app.jobs.current is None and "LEAF-001/1" not in app.chats
-    assert len(connection.prompts) == 1 and app.chats_snapshot()["chats"]["ROOT/1"]["log"][-1] == {"role": "stopped", "text": "turn stopped"}
+    closing = app.chats_snapshot()["chats"]["ROOT/1"]["log"][-1]  # the closing message also carries the turn's timing and activity (`log_fields`)
+    assert len(connection.prompts) == 1 and (closing["role"], closing["text"]) == ("stopped", "turn stopped")
 
     connection = HaltedConnection("Hold", {"kind": "calls", "calls": [{"tool": "agent", "uid": "LEAF-001", "prompt": "Hold"}]}, {"kind": "text", "text": "Never."})
     app.connectors = {"scripted": connection}

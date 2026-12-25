@@ -138,9 +138,15 @@ def test_a_session_of_any_size_goes_on_with_the_next_message_and_no_setting_boun
 def test_the_log_keeps_a_pruned_step_whole_under_its_pruned_mark(server):
     base, app = server
     message = read_turn(base, app, Rewritable(calls({"tool": "query", "uid": "LEAF-001"}), {"kind": "text", "text": "Read it."}))
-    step = message["steps"][calls_step(message) - 1]
-    assert step["pruned"] is True and step["lines"] and step["lines"][0].startswith("- LEAF-001: ")
-    assert message["text"] == "Read it." and "pruned" not in message  # the reply was not judged without a prune agent
+    number = calls_step(message)
+    assert "pruned" not in message["steps"][number - 1] and "pruned" not in message  # nothing is cut by itself: no turn is judged when it ends
+    call(base, app, "/api/chat/LEAF-001", {"prune": {"turn": 1, "step": number, "pruned": True}})
+    call(base, app, "/api/chat/LEAF-001", {"prune": {"turn": 1, "step": "reply", "pruned": True}})
+    turn(base, app, "LEAF-001", "Next")  # the user's switches take effect with the chat's next message
+    shown = logged(base, app)[1]
+    step = shown["steps"][number - 1]
+    assert step["pruned"] is True and step["lines"] and step["lines"][0].startswith("- LEAF-001: ") and "prune_next" not in step  # whole, under the mark
+    assert shown["pruned"] is True and shown["text"] == "Read it." and not shown.get("cuts") and "folded" not in step  # the reply likewise, apart from the user's fold
 
 
 @pytest.mark.syngate("ORCHESTRATOR-PRUNE-SWITCH", "page")
@@ -155,29 +161,41 @@ def test_the_prune_switch_marks_every_step_and_ai_message_and_takes_effect_with_
     assert "${PRUNE_ICON}</button>" in mark and 'title="${title}" aria-label="${title}"' in mark and 'aria-pressed="${next}"' in mark
     assert ".prune-mark .prune-cross, .prune-mark.on .prune-eye { display: none; }" in page and ".prune-mark.on .prune-cross { display: inline; }" in page  # an eye on what is kept, a cross on what was pruned
     assert ".prune-mark::before" not in page and ".prune-mark.now::before" not in page  # no drawn word is left
-    assert "grid-template-columns: auto minmax(0, 1fr) 3.4rem" in page  # the column of a call response's mark stays
+    assert "--prune-col: 3.4rem" in page and "width: var(--prune-col)" in page  # one column for every switch, the mark standing in it
+    assert "grid-template-columns: auto minmax(0, 1fr) var(--prune-col)" in page  # a call response's mark standing in the same one
     connection = Rewritable(calls({"tool": "query", "uid": "LEAF-001"}), {"kind": "text", "text": "Read it."})
     connection.replays = []
     connection.turn_span = lambda session, rounds: {"session": session, "start": 0, "rounds": rounds, "tokens": None}
     connection.replay_session = lambda session, turns, block, **options: connection.replays.append((session, turns, options)) or ("rewritten", session)
     message = read_turn(base, app, connection)
     number = calls_step(message)
-    call(base, app, "/api/chat/LEAF-001", {"prune": {"turn": 1, "step": number, "pruned": False}})
+    assert "pruned" not in message["steps"][number - 1] and "prune_next" not in message["steps"][number - 1] and "pruned" not in message  # nothing is cut by itself
+    call(base, app, "/api/chat/LEAF-001", {"prune": {"turn": 1, "step": number, "pruned": True}})
     call(base, app, "/api/chat/LEAF-001", {"prune": {"turn": 1, "step": "reply", "pruned": True}})
     shown = logged(base, app)[-1]
-    assert shown["steps"][number - 1]["pruned"] is True and shown["steps"][number - 1]["prune_next"] is False  # the running session is as it was
+    assert "pruned" not in shown["steps"][number - 1] and shown["steps"][number - 1]["prune_next"] is True  # the running session is as it was
     assert shown["prune_next"] is True and "pruned" not in shown and connection.replays == []
     with pytest.raises(Exception):
         call(base, app, "/api/chat/LEAF-001", {"prune": {"turn": 9, "step": 1, "pruned": True}})
     second = turn(base, app, "LEAF-001", "Next")
     session, turns, options = connection.replays[0]
     assert session == "session-2" and options == {"force": True}  # a switch set by hand asks no worth
-    assert list(turns[0]["verdicts"]) == ["1:reply"] and list(turns[0]["was"]) == [f"1:{number}"]
+    assert sorted(turns[0]["verdicts"]) == sorted([f"1:{number}", "1:reply"]) and turns[0]["was"] == {}
     heard = connection.heard[2]
-    assert heard["session"] == "session-2" and "[turn 1 reply: AI text — read with log]" in heard["text"] and STUB not in heard["text"]
+    stub = assassin_ui.pruning.stub_line(1, number, assassin_ui.pruning.describe(message["steps"][number - 1]))
+    assert heard["session"] == "session-2" and "[turn 1 reply: AI text — read with log]" in heard["text"] and stub in heard["text"]
     assert any(step.get("kind") == "context" and "brought in from turn 1" in step["text"] for step in second["steps"])
     shown = logged(base, app)[1]
-    assert shown["pruned"] is True and "pruned" not in shown["steps"][number - 1] and "prune_next" not in shown
+    assert shown["pruned"] is True and shown["steps"][number - 1]["pruned"] is True and "prune_next" not in shown  # both are in the session's pruning now
+    call(base, app, "/api/chat/LEAF-001", {"prune": {"turn": 1, "step": number, "pruned": False}})  # one returned to the session
+    shown = logged(base, app)[1]
+    assert shown["steps"][number - 1]["pruned"] is True and shown["steps"][number - 1]["prune_next"] is False
+    turn(base, app, "LEAF-001", "Again")
+    session, turns, options = connection.replays[1]
+    assert session == connection.heard[3]["session"] and options == {"force": True}
+    assert list(turns[0]["verdicts"]) == ["1:reply"] and sorted(turns[0]["was"]) == sorted([f"1:{number}", "1:reply"])
+    shown = logged(base, app)[1]
+    assert "pruned" not in shown["steps"][number - 1] and shown["pruned"] is True
 
 
 LOG = "document.querySelector('#doc .block[data-uid=LEAF-001] .chat-log')"

@@ -11,12 +11,11 @@ import time
 
 import pytest
 
-import assassin_ui
 import synthetic
 from test_agents import Heard, _library_agent
 from test_api_connection import chunk, connection, fake  # noqa: F401 -- loopback API fixtures
-from test_assassin_ui import (EchoConnector, GatedConnector, LEAF_BLOCK, RunningAgentConnector, app, call, chrome, enter_reply,  # noqa: F401 -- fixtures
-                              item_page, open_chat, reload, send, server)
+from test_assassin_ui import (EchoConnector, FRAMES, GatedConnector, LEAF_BLOCK, MOUNTS, QueueConnector, RunningAgentConnector, app, call, chrome,  # noqa: F401 -- fixtures
+                              enter_reply, item_page, open_chat, reload, send, server, tree_item)
 from test_function_tools import tool_chunk
 from test_matching import MatchingConnection, embed
 from conftest import ranked
@@ -158,7 +157,7 @@ def test_a_chat_tab_shows_one_session_alone_captioned_with_its_address_and_state
     log = f"[...{pane('LEAF-001/1')}.querySelectorAll('.chat-msg')].map((el) => el.className + ':' + el.querySelector('.msg-part').textContent.trim())"
     assert page.eval(log)[0] == "chat-msg user:First" and len(page.eval(log)) == 2  # the one session, alone
     assert page.eval(f"{pane('LEAF-001/1')}.querySelector('.chat-tab-head').textContent").startswith("LEAF-001/1by user")
-    assert page.eval(f"Boolean({pane('LEAF-001/1')}.querySelector('.chat-tab-head a.jump'))") and page.eval(f"{pane('LEAF-001/1')}.querySelector('.statement, .block-body')") is None  # no statement
+    assert page.eval(f"Boolean({pane('LEAF-001/1')}.querySelector('.chat-tab-head a.jump'))") and page.eval(f"{pane('LEAF-001/1')}.querySelector('textarea[data-field]')") is None  # no editor open at rest
     page.eval("document.querySelector('#main-panel [data-chat-close=\"LEAF-001/1\"]').click()")
     assert page.eval(TABS) == [] and page.eval("[state.tab, document.getElementById('doc-pane').hidden, document.getElementById('tab-doc').getAttribute('aria-selected')]") == [None, False, "true"]
     assert page.eval(f"Boolean({pane('LEAF-001/1')})") is False
@@ -173,10 +172,10 @@ def test_the_item_block_and_a_chat_tab_mount_the_one_chat_component_a_message_se
     open_in_tab(page)
     both = ["#doc .block[data-uid=\"LEAF-001\"]", "#main-panel .chat-pane[data-session=\"LEAF-001/1\"]"]
     page.wait(f"document.querySelector('{both[1]} .chat-msg.ai')")
-    shape = lambda root: (f"(() => {{ const host = document.querySelector('{root}').closest('.chat-host') || document.querySelector('{root} .chat-host'); return [host.className.includes('chat-host'), "
+    shape = lambda root: (f"(() => {{ const host = document.querySelector('{root}').closest('.chat-host') || document.querySelector('{root} .chat-host'); return [host.className, host.parentElement.matches('article.block'), [...host.children].slice(1).map((el) => el.className).join(' '), "
                           "Boolean(host.querySelector(':scope > .block-chat .chat-log')), Boolean(host.querySelector(':scope > .block-chat .chat-input')), "
                           "Boolean(host.querySelector('.block-ai .chat-setup')), Boolean(host.querySelector('.chat-send'))]; })()")
-    assert page.eval(shape(both[0])) == page.eval(shape(both[1])) == [True, True, True, True, True]  # the same markup, the same strip
+    assert page.eval(shape(both[0])) == page.eval(shape(both[1])) == ["block-frame chat-host", True, "block-body block-files block-chat block-foot", True, True, True, True]  # one host markup under the mount's own head, the same strip
     log = lambda root: f"[...document.querySelectorAll('{root} .chat-log .chat-msg')].map((el) => el.className + ':' + el.querySelector('.msg-part').textContent.trim())"
     assert page.eval(log(both[0])) == page.eval(log(both[1])) and len(page.eval(log(both[1]))) == 2
     page.eval("(() => { const box = document.querySelector('#main-panel .chat-pane[data-session=\"LEAF-001/1\"] .chat-host'); box.querySelector('.chat-input').value = 'From the tab'; box.querySelector('.chat-send').click(); })()")
@@ -190,6 +189,129 @@ def test_the_item_block_and_a_chat_tab_mount_the_one_chat_component_a_message_se
     page.wait(f"document.querySelectorAll('{both[1]} .chat-msg.ai').length === 3")
     assert page.eval(log(both[0])) == page.eval(log(both[1])) and page.eval(log(both[1]))[4] == "chat-msg user:Again in the block"  # sent in the block, shown in the tab
 
+
+@pytest.mark.syngate("ASSASSIN-UI-CHAT-THESIS")
+def test_the_items_thesis_heads_the_chat_rendered_the_same_in_its_block_and_in_a_context_bound_chat_tab_an_off_context_session_showing_none(server, chrome):
+    base, app = server
+    page = open_chat(server, chrome, echo=Heard())
+    converse(page, "First", 1)
+    open_in_tab(page)
+    page.wait(f"{pane('LEAF-001/1')}?.querySelector('.chat-msg.ai')")
+    mounts = (MOUNTS["tab"], LEAF_BLOCK)
+    thesis = lambda host: f"{host}.querySelector('.chat-host > .block-body')"
+    statement = lambda host: f"{thesis(host)}.querySelector('.block-text').innerHTML"
+    for host in mounts:
+        assert page.eval(f"{host}.querySelectorAll('.block-body').length") == 1  # the first message of the exchange, shown once
+        for later in (".chat-log", ".chat-input"):  # heading the log and the reply line
+            assert page.eval(f"Boolean({thesis(host)}.compareDocumentPosition({host}.querySelector('{later}')) & Node.DOCUMENT_POSITION_FOLLOWING)")
+        assert page.eval(f"{thesis(host)}.querySelectorAll('textarea, input, [contenteditable]').length") == 0  # rendered: its editor opens on demand (AI_CHAT-022)
+    assert page.eval(statement(mounts[0])) == page.eval(statement(mounts[1])) != ""  # one rendering of the statement of the session's item
+    current = tree_item(server, "LEAF-001")["description_raw"]
+    assert call(base, app, "/api/item/LEAF-001", {"description": "Leaf\n\nChanged under the tab.\n", "base": {"description": current}})[0] == 200
+    for host in mounts:  # it follows the item in either, the tab being the mount shown first
+        page.wait(f"{thesis(host)}.textContent.includes('Changed under the tab.')")
+        page.eval("document.getElementById('tab-doc').click()")
+    assert page.eval(statement(mounts[0])) == page.eval(statement(mounts[1]))
+    # an off-context session has no item: neither its blank draft nor its numbered tab shows a thesis
+    page.tab.locator("#new-agent").click()
+    none = f"(() => {{ const body = {VISIBLE}.querySelector('.chat-host > .block-body'); return [body.innerHTML, body.offsetHeight]; }})()"
+    assert page.eval(none) == ["", 0]
+    line = page.tab.locator("#main-panel .chat-pane:not([hidden]) .chat-input")
+    line.fill("Off context")
+    line.press("Control+Enter")
+    page.wait(f"{VISIBLE}.querySelector('.chat-msg.ai')")
+    assert page.eval(f"{VISIBLE}.dataset.session") != "LEAF-001/1" and page.eval(none) == ["", 0]
+
+
+# The frame of the chat in a block, called with it -- whether its thesis, reply line and strip stand in the visible span of the
+# panel holding it, the overflow and scroll of the log, the bound its rule puts on it and the part of the panel left to scroll.
+FRAME = ("((block) => { const pane = block.closest('#doc-pane, .chat-pane'), box = pane.getBoundingClientRect(), log = block.querySelector('.block-chat > .chat-scroll'),"
+         " thesis = block.querySelector('.block-body'), line = block.querySelector('.chat-input'), strip = block.querySelector('.block-foot'), css = getComputedStyle(log);"
+         " const inside = (el) => { const r = el.getBoundingClientRect(); return r.top >= box.top - 1 && r.bottom <= box.bottom + 1; };"
+         " return { thesis: thesis ? inside(thesis) : null, line: inside(line), strip: inside(strip), over: log.scrollHeight - log.clientHeight, at: log.scrollTop,"
+         " overflow: css.overflowY, bound: css.maxHeight !== 'none', display: css.display, panel: pane.scrollHeight - pane.clientHeight, scroll: pane.scrollTop,"
+         " top: block.offsetTop - parseFloat(getComputedStyle(block).marginTop), foot: block.offsetTop + block.offsetHeight + parseFloat(getComputedStyle(block).marginBottom),"
+         " view: pane.clientHeight, parent: block.offsetParent === pane }; })")
+TAB = MOUNTS["tab"]
+
+def long_chat(server, chrome, turns=5):
+    """A page whose LEAF-001 chat holds `turns` long answers, each far taller than the log may take of any window."""
+    replies = [({"kind": "text", "text": "\n\n".join(f"Reply {i}, paragraph {n} of a long answer." for n in range(14))}, None) for i in range(turns + 4)]
+    page = open_chat(server, chrome, echo=QueueConnector(*replies))
+    for n in range(1, turns + 1):
+        answered(page, LEAF_BLOCK, n, lambda text: send(page, "LEAF-001", text))
+    return page
+
+def answered(page, host, count, send_to):
+    """Send the next question through `send_to` and wait until the `count`-th answer of the chat shown in `host` stands, the turn over."""
+    send_to(f"Question {count}?")
+    page.wait(f"{host}.querySelectorAll('.chat-msg.ai').length === {count} && !{host}.classList.contains('busy') && !{host}.querySelector('.chat-msg.sending')")
+    page.eval(FRAMES)
+
+def send_in_tab(page, text):
+    page.eval(f"(() => {{ const box = {TAB}; box.querySelector('.chat-input').value = {text!r}; box.querySelector('.chat-send').click(); }})()")
+
+@pytest.mark.syngate("ASSASSIN-UI-CHAT-FRAME")
+def test_every_mount_holds_the_chat_within_its_height_by_one_implementation_only_the_log_scrolling_and_following_its_end(server, chrome):
+    page = long_chat(server, chrome)
+    page.eval("openChatTab(state.live.get('LEAF-001'))")
+    page.wait(f"{TAB} && {TAB}.querySelectorAll('.chat-msg.ai').length === 5")
+    page.eval(FRAMES)
+    mounts = {"tab": TAB, "block": LEAF_BLOCK}
+    shown = lambda name: page.eval(f"{FRAME}({mounts[name]})")
+    tab = shown("tab")
+    assert tab["thesis"] is True and tab["line"] and tab["strip"] and tab["panel"] <= 1  # a long session: thesis, reply line and strip in view, the tab itself not scrolling
+    assert tab["over"] > 0 and abs(tab["at"] - tab["over"]) <= 2  # the log holds the length, scrolled to its end
+    page.eval(f"{TAB}.querySelector('.block-chat > .chat-scroll').scrollTop = 0")
+    page.eval(FRAMES)
+    answered(page, TAB, 6, lambda text: send_in_tab(page, text))
+    held = shown("tab")
+    assert held["at"] == 0 and held["over"] > tab["over"] and held["thesis"] and held["line"] and held["strip"] and held["panel"] <= 1  # scrolled up, it stays where it was
+    page.eval(f"{TAB}.querySelector('.block-chat > .chat-scroll').scrollTop = 1e6")
+    page.eval(FRAMES)
+    answered(page, TAB, 7, lambda text: send_in_tab(page, text))
+    followed = shown("tab")
+    assert followed["over"] > held["over"] and abs(followed["at"] - followed["over"]) <= 2 and followed["line"] and followed["strip"]  # scrolled to its end, it follows the end
+    page.eval("selectMainTab(null)")
+    page.eval(FRAMES)
+    block = shown("block")
+    assert block["thesis"] is True and block["line"] and block["strip"] and block["over"] > 0 and abs(block["at"] - block["over"]) <= 2  # the block: the same frame
+    # one implementation: the same rule bounds the log of either mount, the same style makes it the scrolling box
+    logs = page.eval("[...document.querySelectorAll('.block-chat > .chat-scroll[data-fit]')].map((el) => [el.closest('.chat-pane') ? 'tab' : 'block',"
+                     " fitRules.get(el.dataset.fit).selectorText.replace(/[0-9]+/, 'N'), getComputedStyle(el).overflowY, getComputedStyle(el).display])")
+    assert sorted({mount for mount, *_ in logs}) == ["block", "tab"]
+    assert {tuple(rest) for _, *rest in logs} == {('.block-chat > .chat-scroll[data-fit="N"]', "auto", "block")}
+    assert tab["bound"] and block["bound"] and tab["overflow"] == block["overflow"] == "auto" and tab["display"] == block["display"] == "block"
+    assert page.errors == []
+
+@pytest.mark.syngate("ASSASSIN-UI-CHAT-TAB-HEIGHT")
+def test_a_chat_tab_gives_the_frame_the_visible_height_of_its_body_so_a_long_session_never_moves_its_thesis_or_reply_line_out_of_view(server, chrome):
+    page = long_chat(server, chrome)
+    page.eval("openChatTab(state.live.get('LEAF-001'))")
+    page.wait(f"{TAB} && {TAB}.querySelectorAll('.chat-msg.ai').length === 5")
+    page.eval(FRAMES)
+    frame = lambda: page.eval(f"{FRAME}({TAB})")
+    tall = frame()
+    assert tall["parent"] and tall["scroll"] == 0 and tall["panel"] <= 1  # the body does not scroll: only the log does
+    assert abs(tall["top"]) <= 1 and abs(tall["foot"] - tall["view"]) <= 2  # the frame is the visible height of the body, margins included
+    assert tall["thesis"] and tall["line"] and tall["strip"] and tall["over"] > 0 and abs(tall["at"] - tall["over"]) <= 2
+    head = page.eval(f"{pane('LEAF-001/1')}.querySelector('.chat-tab-head').getBoundingClientRect().top - {pane('LEAF-001/1')}.getBoundingClientRect().top")
+    assert head < 40  # the head and the thesis stay at the top of the body
+    size = page.tab.viewport_size
+    page.tab.set_viewport_size({"width": size["width"], "height": size["height"] - 200})  # the body shrinks: the frame follows it
+    page.wait(f"{pane('LEAF-001/1')}.clientHeight < {tall['view']}")
+    page.eval(FRAMES)
+    low = frame()
+    assert low["view"] < tall["view"] and low["panel"] <= 1 and abs(low["foot"] - low["view"]) <= 2 and low["thesis"] and low["line"] and low["strip"] and low["over"] > tall["over"]
+    gap = lambda: page.eval(f"{TAB}.querySelector('.block-foot').getBoundingClientRect().top - {TAB}.querySelector('.chat-input').getBoundingClientRect().bottom")
+    foot = gap()
+    page.tab.set_viewport_size(size)  # the body grows again: the log takes the room back, the reply line staying at the frame's foot
+    page.wait(f"Math.abs({pane('LEAF-001/1')}.clientHeight - {tall['view']}) <= 1")
+    page.eval(FRAMES)
+    back = frame()
+    assert back["panel"] <= 1 and abs(back["foot"] - back["view"]) <= 2 and back["thesis"] and back["line"] and back["strip"]
+    assert abs(back["over"] - tall["over"]) <= 2 and abs(gap() - foot) <= 1 and abs(back["at"] - back["over"]) <= 2
+    assert page.errors == []
 
 class Matching(MatchingConnection):
     """The matching connection offering the settings the page lists a connector by."""
@@ -294,6 +416,38 @@ def test_a_context_bound_session_opens_in_a_tab_on_demand_by_the_setup_menu_the_
     page.eval("document.querySelector('#status-menu [data-chat-open=\"LEAF-001/1\"]').click()")
     assert page.eval(TABS) == ["ROOT/1", "LEAF-001/1"] and page.eval("state.tab") == "LEAF-001/1"
     assert page.eval("state.live.get('LEAF-001')") == "LEAF-001/1"
+
+
+@pytest.mark.syngate("AI_CHAT-CONVERSATIONS", "tab")
+def test_the_strip_of_a_context_bound_chat_tab_lists_the_items_other_sessions_each_entry_opening_or_selecting_that_sessions_tab_the_tab_keeping_its_one_session(server, chrome):
+    base, app = server
+    page = open_chat(server, chrome)
+    converse(page, "First", 1)
+    page.eval(f"{LEAF_BLOCK}.querySelector('.block-ai .chat-hide').click()")
+    enter_reply(page, "LEAF-001")
+    send(page, "LEAF-001", "Second")  # the first conversation filed behind the live one
+    page.wait(f"{LEAF_BLOCK}.querySelector('.chat-msg.ai')")
+    page.eval("openChatTab('LEAF-001/2')")
+    page.wait(f"{pane('LEAF-001/2')}?.querySelector('.chat-msg.ai')")
+    pill = lambda address: f"{pane(address)}.querySelector('.block-ai .chat-show')"
+    entries = "[...document.querySelectorAll('#status-menu [data-chat-open]')].map((b) => [b.dataset.chatOpen, b.getAttribute('role')])"
+    resumes = "document.querySelectorAll('#status-menu [data-chat-resume]').length"
+    assert page.eval(f"Boolean({pill('LEAF-001/2')})") and page.eval(f"{pill('LEAF-001/2')}.textContent.includes('▾')")  # the component's one strip
+    page.eval(f"{pill('LEAF-001/2')}.click()")
+    assert page.eval("document.getElementById('status-menu').matches(':popover-open')")
+    assert page.eval(entries) == [["LEAF-001/1", "menuitem"]] and page.eval(resumes) == 0  # the others, none of them resumed as the live session
+    page.eval("document.querySelector('#status-menu [data-chat-open=\"LEAF-001/1\"]').click()")
+    page.wait(f"{pane('LEAF-001/1')}?.querySelector('.chat-msg.ai')")
+    assert page.eval(TABS) == ["LEAF-001/2", "LEAF-001/1"] and page.eval("state.tab") == "LEAF-001/1"  # opened and selected
+    assert page.eval(f"[{pane('LEAF-001/2')}.dataset.session, {pane('LEAF-001/1')}.dataset.session]") == ["LEAF-001/2", "LEAF-001/1"]  # each tab keeps its one session
+    assert page.eval("state.live.get('LEAF-001')") == "LEAF-001/2"  # no session made the live one
+    page.eval(f"{pill('LEAF-001/1')}.click()")
+    assert page.eval(entries) == [["LEAF-001/2", "menuitem"]] and page.eval(resumes) == 0  # a filed session's tab lists the live one, not itself
+    page.eval("document.querySelector('#status-menu [data-chat-open=\"LEAF-001/2\"]').click()")
+    assert page.eval(TABS) == ["LEAF-001/2", "LEAF-001/1"] and page.eval("state.tab") == "LEAF-001/2"  # the open tab selected, none added
+    page.tab.locator("#new-agent").click()
+    assert page.eval(f"Boolean({VISIBLE}.querySelector('.block-ai .chat-show'))") is False  # an off-context session has no item: no list
+    assert page.errors == []
 
 
 @pytest.mark.syngate("ASSASSIN-UI-CHAT-TAB-KEEP")

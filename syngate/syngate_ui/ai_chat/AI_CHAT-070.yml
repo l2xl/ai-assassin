@@ -1,10 +1,10 @@
 ---
-parents: [AI-CHAT]
-order: 10
+parents: [ASSASSIN-UI-CHAT-COMPONENT]
+order: 420
 test: e4d67b3fd3c1a260e34f9885ce7b60772951204193a9e099f4915443a12fe511
 review: 5b4a4be1a761f82aa562bc33baa8a7cca084c552e22949a21a2fcd9c75218b33
 ---
 Reply line
-stands under the statement of an active block only, with the item's chat; a message sent from it goes to the exchange without touching the item.
+stands at the foot of the chat its mount shows, in an item's block only while the block is active; a message sent from it goes to the exchange without touching the item.
 
 [design/chat/reply_line.md](design/chat/reply_line.md)

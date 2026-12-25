@@ -179,11 +179,13 @@ def test_the_shipped_prune_agent_schema_is_the_shape_of_the_answer_the_library_r
 @pytest.mark.syngate("ORCHESTRATOR-PRUNE-SWITCH", "unit")
 def test_the_prune_switch_returns_a_pruned_message_or_cuts_a_kept_one_with_the_next_message_the_running_session_kept():
     state = pruning.new_state()
-    pruning.end_turn(state, 1, [TEXT, TREE])
+    assert pruning.pruned_next(state) == {} and pruning.changed_turn(state) is None  # nothing is cut by itself
+    pruning.switch(state, 1, 2, TREE, True)  # a step cut by hand, brought in with the next message
+    pruning.settle(state)
     pruning.take_stubs(state)
     pruning.switch(state, 1, 2, TREE, False)  # back into the session
     pruning.switch(state, 1, 1, TEXT, True)  # out of it
-    assert list(pruning.pruned_now(state)) == ["1:2"]  # the running session is not ended
+    assert list(state["applied"]) == ["1:2"]  # the running session is not ended: it holds what it held
     assert list(pruning.pruned_next(state)) == ["1:1"] and pruning.pruned_next(state)["1:1"]["stub"] == "[turn 1 step 1: AI text — read with log]"
     assert pruning.changed_turn(state) == 1
     pruning.settle(state)  # what the next message brings in

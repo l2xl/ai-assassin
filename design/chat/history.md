@@ -18,7 +18,7 @@ nothing is lost`) is the only state pill besides `■ stop`: it closes whatever 
 the editor, its statement saved, and the chat — and puts the block back at rest, which shows no
 control. Text left in the reply line is kept by the tab, in memory, and is back in the line when
 the item's chat shows again. `▾` (`.chat-show`) is the way back to what was said: it stands in the
-strip of an active block whenever the item has a session besides the one shown — so over a fresh
+strip of an active block — and of a chat tab of a context-bound session, whose entries open that session's tab and resume nothing — whenever the item has a session besides the one shown — so over a fresh
 view, the conversation the handle or the editor began, the live one is reachable too — and opens
 the drop-down of those sessions, even when it holds a single one (`conversations`,
 `data-chat-resume`, over a fresh view the live one first marked `●` unless it is empty, the filed

@@ -1,6 +1,6 @@
 ---
-parents: [AI_CHAT-070]
-order: 10
+parents: [AI-CHAT]
+order: 2
 test: a916c59986159aa221c08b5799d2145f26b6c12789c317d310f64140684a8448
 review: 2cdeac9d9d4d3230d3ad66a01aa111b7047682fc9f5bc91dadb375c2114acdb1
 ---

@@ -72,7 +72,7 @@ only the log scrolls inside it, everything else keeping its natural height.
   ends at the panel's bottom edge. A block already in full view does not move. A double click on the block's handle fits it the same way, the handle
   being the one control a double click fits from.
 
-A chat tab is not bounded this way: its session fills the tab's body as it does.
+A chat tab is bounded the same way, by the same frame of the chat component: its session fills the visible height of the tab's body, the item thesis at its top, the reply line and the controls strip at its foot, and only the log scrolling between them and following its end.
 
 ## Subagents in the chat
 

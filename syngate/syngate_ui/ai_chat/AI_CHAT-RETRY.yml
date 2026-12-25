@@ -1,6 +1,6 @@
 ---
-parents: [AI-CHAT]
-order: 120
+parents: [ASSASSIN-UI-CHAT-COMPONENT]
+order: 210
 test: {api: 8d27fb671e4f27872882c976295e82d371c2b72768378c827a88eb2d6dbae8b8, retry: 69453cd0b9929bad812f8b3d338efd0ee8c41b6fd7a0586c22da951686a90ecc}
 review: 81b2effec067dc5f567a751e80682885b2b858e298da30dfae1c280b92c9bf35
 ---

@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI]
 order: 105
-test: ~
+test: 9319c27e21c939b28f74d062ba6b047fb20d03ef2442f826dfe9d33cb28702e7
+review: 3f04289876331214aca59098205c253d178940582f671d0ce77a9d9e0dadfdf4
 ---
 Test status filter
 narrows both panes to the items of the test statuses chosen by the status chips of the tree panel head, the outline unfolded to every match with an ancestor kept for a matching descendant.

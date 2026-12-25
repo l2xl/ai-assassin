@@ -1,8 +1,8 @@
 ---
 parents: [CLAUDE_CODE, AI_CHAT-STOP-BUTTON]
 order: 80
-test: {interrupt: 6f24efcc1d9b09539963c2aa9bc8d4f6a847700072d2c84ed96d8d5496477960, gate: be79d205772fd019ad782e38d732b5a38e75491ccffb7e461f7024810650cb99}
-review: a58f10eb46806503b3c662d173bbfaec1a4a824b372c5648f742e1f1835f48c8
+test: {interrupt: 6f24efcc1d9b09539963c2aa9bc8d4f6a847700072d2c84ed96d8d5496477960, gate: 7820b36a90fbb46e15715314deee98d6fabf2c1aea2034f0fbe341f23533715e}
+review: a5adf4fa722b44e44776919260af3ea3bc0e0ee96de587841f4699af0514c45b
 ---
 Immediate interruption facility
 of the Claude Code connector ends a turn the instant the stop is received, nothing of the turn applied past the stop.

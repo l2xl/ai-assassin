@@ -2,8 +2,8 @@
 parents: [ASSASSIN-UI-CHAT-TAB-OFF-CONTEXT, AI-CHAT, ASSASSIN-UI-CHAT-TAB-OPEN]
 order: -10
 sources: [src/ai_scratcher/assassin_ui.html, tests/test_chat_tabs.py]
-test: cb10472e532049303196c2a547f8de71c89d6805a10802450bbadcb2c2058642
-review: bcb8b999de695ec91cea36ea4990b9e2075c652e2d95a3dec3860804daa0ff80
+test: 926a76db2fffa875571a9c684ec7e85288efea4edb78e6567cb7d3cdb6bb7529
+review: 9ff7e7205c65694545000b2cab31c34f5a93af7d176f500f7a73ddce166aa766
 ---
 Chat component
 is the one implementation of the whole chat of a session — the item thesis with its editor, the log, the reply line, the strip and the marks — built from one host markup and one set of handlers into the element it is mounted in: the item's block and the chat tab mount it by a descriptor telling the session and what the mount offers, no chat markup, style or handler existing beside it and none of them written per kind of mount.

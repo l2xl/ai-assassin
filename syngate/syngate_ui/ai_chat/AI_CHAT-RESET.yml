@@ -2,8 +2,8 @@
 parents: [ASSASSIN-UI-CHAT-COMPONENT]
 order: 550
 test: {api: 8810626df9b714af43b35fd227d66fba0eb4f2419ab668df7a232489a0d8b610, reset: 7f07702c9a4a6a0b53a754d26ade4a54708bee14bfc841125f6ec32b670c3902,
-  tabs: ~}
-review: 874aa2853b9aee1bf66ab8429b0540821e171766ce532c75688b211729ffa1e5
+  tabs: 13ce5e301597ab5285878054fe2a6400fda6f23e571c71743fc6e11f1e6cee27}
+review: 4a6db13960ae77eba0fc38e74f247c04046cc26e6f7f35c397a28ba968f8ccba
 ---
 Chat reset
 is offered in the setup menu as a new session, a new chat and a delete of the live conversation.

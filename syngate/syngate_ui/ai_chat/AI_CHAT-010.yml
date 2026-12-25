@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-COMPONENT]
 order: 490
-test: {selection: ~, bounds: ~}
-review: ab014b83116844d6f5664b74838d400af5829753c5944be283436db3527efa3a
+test: {selection: e5179b4d64e490d72cf3fdacc29eda27077342146b836b9240dcc27865f07e4a, bounds: 3f212f945934f9d4ab4eb56bf0742de41bfa518340125370b9914d70a69ed4bb}
+review: 8be3f7abc1e6621495ec52835f95c762a92a87ff4e58819fa6572700cd8e2618
 ---
 Setup selector
 of the chat picks the AI connector, its model and effort, offering only the efforts the chosen model supports.

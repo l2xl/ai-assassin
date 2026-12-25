@@ -1,7 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-COMPONENT]
 sources: [src/ai_scratcher/assassin_ui.html, tests/test_chat_tabs.py]
-test: ~
+test: f9f65d7df8ac3495cc6bd10689b009ceafb1782d153a4d82fae93496363e1897
+review: 0818db36255e8b83a5f26ed85da93ded197fe43cef082ad663edbeb46235f8e1
 ---
 Item thesis
 is the statement of the session's item heading the chat as its first message, rendered the same in every mount — an item's block and a chat tab of a context-bound session alike —, an off-context session, which has no item, showing none.

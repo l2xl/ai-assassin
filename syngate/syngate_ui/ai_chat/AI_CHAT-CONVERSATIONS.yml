@@ -2,9 +2,9 @@
 parents: [ASSASSIN-UI-CHAT-COMPONENT]
 order: 540
 sources: [src/ai_scratcher/assassin_ui.html]
-test: {api: 31a731f0c6cf3d10ada3aa0a68cb1ff1334c9f6343456a4150e7c4f1c2a9ae8c, list: 48c4a324d00b3633d94d44e9741a09c51688c5b861419cb48c9634fffaa1fb7f,
-  tab: ~}
-review: 02e7dc3512eb7a4b67d8b0406521d13b8bc06c7376c0212e01373f5e4c64bc48
+test: {api: 31a731f0c6cf3d10ada3aa0a68cb1ff1334c9f6343456a4150e7c4f1c2a9ae8c, list: 589847d0ff2d4f274687b4d3156374afab03ec6ca033eb8444b9f5598c0ec1bf,
+  tab: 69b367c6f68cb5984c719506f87424e230ea51dc5c5aebe60cbc9d303f3da542}
+review: aa82c79a36afe4d6037dbbc448133df7371188d7e384d0b744430a930ff5be28
 ---
 Conversation list
 of an item holds every session of the item but the live one — the user's earlier conversations and the sessions delegations began, each with who began it — never erased, each resumable as the live session; its `▾` pill stands in the chat strip of an active block and of a chat tab of a context-bound session, never on a block at rest.

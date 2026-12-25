@@ -1,9 +1,9 @@
 ---
 parents: [ASSASSIN-UI-CHAT-COMPONENT]
 order: 470
-test: {hide: 56247ca4c28a265c5f2d9c2652a0dde89cd86012460b004667190a04c1dc6bd5, history: 1bc63742b248b9ca5df1ad88410e97b5c4cc35c09f87cacf55ed1ce1ac44478c,
-  esc: b95f51f65237c94fd857d200f8e03d7dd6ac4629cea035f420c4990bdbcd4ba8}
-review: 3d5c53d4ff343c7c1fbad42a0d28422144d7e5b31f6ebd915e9ede12c108c51f
+test: {hide: 2f6d45dc79b292ac94b90c20129994e2ed4777ff6bffc5bdff024d6ec01612aa, history: e8da6f937678d0a93918ea271a4a93e348b0baef9dd84f5212ae06c4b85e6b15,
+  esc: 6a892edb7d0d90c165059f4b6e499f5ceb00efe001a351a530625b3991be42e1}
+review: 7296399d0b5ebdee0e06f6ee988d4dbe55afdec9a0056f1b8006dc51e8a24871
 ---
 Chat pill
 leads the block's strip, its role following the context: `▴ done` while the statement is edited, `cancel` on an open chat holding no turn yet and `▴ done` on one holding turns — each closing the editor and the chat, which keeps its history and session — `■ stop` while a turn runs, and a green `➤ send` while the reply line holds text, whatever the chat's state; the strip holds no other send pill.

@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-011]
 order: 40
-test: 4ca70d2a03476bdaa466c6ff850a14183673ab63db416f72bca77a95db5ad108
-review: 5d5a05dd6ee02af24f1c9204828f49ce4f2a1eaf52a1035ac432a13fb53b1e86
+test: f2ac67c7d8a204f5f50f8423fef062521ad88cbe03391e0b0cc88f1dfdf6f4da
+review: 4cc7b938c6534a6bec5503c7bbec4b72613da9dad5ecf4f62a14daf043edb940
 ---
 Tree edit permission
 switch of the chat is on by default and is the harness's own: with it off a reply's add, edit, move and remove calls are refused, the refusal going back to the AI as its next prompt, and the chat reads the DAG only — query and context never switch off — the model told so with every turn; a delegated turn cannot switch it on while its parent's is off.

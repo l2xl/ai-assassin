@@ -2,7 +2,7 @@
 parents: [ASSASSIN-UI-CHAT-COMPONENT]
 order: 170
 test: df6a5106bc53e93cc101b1e537adee48dbb49d69c9487fbddb291a6217e05bd9
-review: e63eacdae5fb0df155b7d23eb22b1f9ef9b80295c27c0e0e8caf1506cd829e3a
+review: d92ccf1424b78516c82d18f1cf5d5683e8895fbfe68205499132385d076d718f
 ---
 Subagent run indicator
 of a running subagent is a link that opens the subagent's session in a chat tab.

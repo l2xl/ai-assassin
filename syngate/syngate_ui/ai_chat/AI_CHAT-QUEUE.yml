@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-COMPONENT]
 order: 190
-test: d663e57a98b9a255b72a58f850cf17edcf33a56a5c07fc4bbd83288ca4c45965
-review: f9153c8f76da23e5386f37618006ddbabe010e393e9fb13524d6023e0ed33c19
+test: 3e34fd58e67f4f18815a1f67306b8202479cc4af846c0f9b3c864c3caa9b9f75
+review: cac56c27f8e9f923f825b4ed77a6ff6a354b739899cd90003c6274d7924cda0f
 ---
 Queued message
 is what a message sent from the reply line while a turn of the chat runs becomes instead of a refusal: it stands at the end of the log, a spinner at its left and no hint above it, until the AI takes it — at the running turn's next step, shown there among its blocks, or as the next turn of the same session the moment the running one ends — and until then its mark withdraws it back into the reply line.

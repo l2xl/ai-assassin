@@ -1,8 +1,8 @@
 ---
 parents: [ORCHESTRATOR-PRUNE, ASSASSIN-UI-CHAT-COMPONENT]
 order: 320
-test: {unit: 651f13192fe254e5b9e61f7627ceb2dad77767c85736bb75461eea0c27501789, page: 863048f6910f399ad5500e35fddef50b60be15a36f1500886d4988ccf3b80ad7}
-review: bdb3f8cc64fd78213c803d023c3f0228034fe1f1754e87f4d33e1a44a6df2b32
+test: {unit: 651f13192fe254e5b9e61f7627ceb2dad77767c85736bb75461eea0c27501789, page: c77857198a87565a7d2e14c9d6cd5088137f340c6d4cdbf3d516ab3d1c7c86c0}
+review: 4f549b1ddd16ac5fa3d7711ac62b2b26b0f65061f6389fa9261e2ce5dc97187d
 ---
 Pruned message
 stays in the log in full under a pruned mark, a state apart from the user's fold.

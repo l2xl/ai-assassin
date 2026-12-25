@@ -2,7 +2,7 @@
 parents: [ORCHESTRATOR-RECOMMEND-BEHAVIOUR, ASSASSIN-UI-CHAT-COMPONENT]
 order: 520
 test: 70b11f091aa68e6292fea68dcdba5991c5178a38df59645da7c762b20bf3d07d
-review: afb0b1f182904d34e358df2c9ec73a1dc1f16c9ce56d65da035ce2350d20d490
+review: 6ff008080ccb1a172322dfc26fe120da4dc474590a0fdbf636b03f796d61cfc4
 ---
 Behaviour control
 stands among the chat's setup controls and changes the chat's recommendation behaviour at any time.

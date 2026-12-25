@@ -2,7 +2,7 @@
 parents: [ORCHESTRATOR-FAILURE, ASSASSIN-UI-CHAT-COMPONENT]
 order: 460
 test: 1991dac7987171ca08bbc6fecddfbe0e50086fcb7d31212ec78a582f8fb73998
-review: 9dbd39259f3d431fc26a2ffecd367f0b584641fe441e19367686015e87fa5e2c
+review: 2794f91ba7fa10b875601f264ec0b2321417ee8a6f20643304b64d9a55f1128e
 ---
 Failure pill
 stands beside the reply line's input while the chat's last turn failed, naming the phase, and leaves with the next turn's start; the input and the send stay enabled throughout.

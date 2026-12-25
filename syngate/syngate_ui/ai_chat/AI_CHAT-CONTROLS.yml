@@ -1,8 +1,8 @@
 ---
 parents: [ASSASSIN-UI-CHAT-COMPONENT]
 order: 150
-test: b0e21fc5cdd069f090885e950bd6554dd601ca271c3cb66e4803580cedd1d930
-review: 151399db72760cc5e8e6fcd9c1a9b31ab78d65e86e6182c10f055e3aaee7166a
+test: b3dd9619d356c11789b5b730ad4e2757b2ce0e9324691c7a06174dd3f4573d54
+review: d2188d3419404066b5778cf72b4f0dd46df9e58961bdaa12fb7e93d441fc1553
 ---
 Message marks
 are the fold and extraction marks of every message but the statement, the fold marks on the block's handle line and the extraction marks at its right edge, shown while the pointer is over the message and none of its text is selected.

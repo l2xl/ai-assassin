@@ -1,9 +1,9 @@
 ---
 parents: [ORCHESTRATOR-PRUNE, ASSASSIN-UI-CHAT-COMPONENT]
 order: 350
-test: {unit: 05080333bc487c867042a9669c74c05122a2b266dcf67768b61ff4f2bbb8162e, page: 91ca2e4875291eeb7d386bb966c18bfc1267991a886c97cd2c1ce8d83474d35f,
-  marks: 1e41c3cec9e41c9d10b1f43b83c8406aaa69d5cc8fc6dccc6b4830faa2878c1a}
-review: 7b47e23b80d0163361f256a4c96f0265c8471e5c1a9bd2f2a8d5dc89d7affdd0
+test: {unit: 9baa90a6b8ba85ad6c5e0821c9352103850aded57bacf82decc6fad2905d490b, page: 0109a5847515eb3ee88b5337a306a53d82cb49d367c31a75f592cb9c9919cdb6,
+  marks: 7c5f3d0d32cb3e529393c2d5e7b06b3137b896d0434d53d545cd88cb09cc19aa}
+review: 8b2fc77f052b280e3a4e57bba73fe4bcacd7d2af7ac8e165df572953ae9c8237
 ---
 Prune switch
 is a mark on every step line and AI message of the log, the user's messages aside — an icon of a page of text lines, an eye over it on what the session holds and a cross over it on what was pruned — which returns a pruned one to the session or cuts a kept one, taking effect with the chat's next message without ending the running session.

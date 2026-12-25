@@ -2,7 +2,7 @@
 parents: [ORCHESTRATOR-SETUP, ASSASSIN-UI-CHAT-COMPONENT]
 order: 450
 test: b5b07359982714b1e780ce8279c86b1e63f8183db28803f74360e10bc47a9205
-review: 1e334f378e6e3b4d00d967f850f94e655b54427f48f66b147b228f1b483ea9a2
+review: 1297f72ebc08ca93854ad94ed656fa68da8c2e38434f35447e794ac943f4d018
 ---
 Setup at first start
 is run by the server itself while the settings hold no orchestrator section, every chat showing its progress in place of the reply line's hint.

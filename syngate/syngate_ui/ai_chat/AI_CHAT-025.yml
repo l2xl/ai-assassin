@@ -2,7 +2,7 @@
 parents: [ASSASSIN-UI-CHAT-COMPONENT, ASSASSIN-UI-MARKDOWN]
 order: 107
 test: 73332c072d8fb0c26a36ddc1a9aa9282e3401b958eff315e89d8809d53811526
-review: 9c90523bf61192516eb47bbda5e0f9d964c57ea19fa5fe854857890b51f606a5
+review: 8bb1051b2434603715345144e36c743d46716daba234b146eadb6ee694525430
 ---
 Message styles
 switch one thing between the roles: the user's messages read as the description, left on the panel background; the AI's replies sit right and highlighted.

@@ -1,8 +1,8 @@
 ---
 parents: [AI_CHAT-TURN-BLOCKS]
 order: 10
-test: ff118a456726840569474182cff317da3bb386d63f7f3a7f454f3d3afc654b2e
-review: d84ad37ccc3c1beec184f221b60632fb6efc7cadb3879011082cf2a5c887e2f0
+test: 725556d2ce3ce546518d452b80d15721ae66869a2a0d94f45de6b81e5c7b3f13
+review: 12c7176dbc262c8ebd386ef7e87c6df2f2097ab3bcc2f980dd002146ccb7a821
 ---
 Reply text
 is the AI's own text alone, the harness adding no line of the calls applied, which the turn's blocks already show; those lines, each repeated one once with its count, go only where a model reads the outcome without the log — the report a delegating turn receives and the history a new session starts from.

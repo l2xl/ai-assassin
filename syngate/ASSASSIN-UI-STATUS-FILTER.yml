@@ -1,0 +1,9 @@
+---
+parents: [ASSASSIN-UI]
+order: 105
+test: ~
+---
+Test status filter
+narrows both panes to the items of the test statuses chosen by the status chips of the tree panel head, the outline unfolded to every match with an ancestor kept for a matching descendant.
+
+A move of an item is refused while a status is chosen.

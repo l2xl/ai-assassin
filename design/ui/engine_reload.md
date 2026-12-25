@@ -6,7 +6,7 @@ Whatever part of the engine changes — by the AI's own turn, an IDE, git or a r
 - **The page** is read from `assassin_ui.html` for every `GET /`, stamped with its version (`data-page` on the root element, the first
   16 hex digits of its sha256); the frontend's `page` event names the version served now. A tab hearing of another one reloads itself
   as soon as it is idle — no unsaved edit, no open editor, menu, popup or mention hint, no drag, no selected text, no text in the field
-  holding the focus — keeping in the session storage, beyond what it always keeps, the selection, the filters, the open file views, the
+  holding the focus — keeping in the session storage, beyond what it always keeps, the selection, the search text and the status filter, the open file views, the
   unfolded steps, the text of every reply line (back in the line when its chat shows) and the scroll of both panes. A busy tab shows
   `⟳ page updated` in the header, which reloads it on click, and reloads by itself once idle.
 - **The server's Python sources** — the `*.py` files of the package — are watched every second. A change, or a `restart now`, first

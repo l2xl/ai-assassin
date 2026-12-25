@@ -1,0 +1,10 @@
+---
+parents: [ASSASSIN-UI]
+order: 100
+test: 2eb8a78b0a1ff5dc911bfa0d1e6a422f40e3ba2a9f23e4da43ee71161053a19d
+review: 28cf641f13bcad90419ea216a86603ba8dba26d8619a5c01a26b352bf4f47a0e
+---
+Outline search
+selects the first item, in the order of the document, whose UID, header — as the outline shows it — or statement holds the text typed in the search field of the tree panel head, as the text is typed, unfolding the outline down to it and scrolling both panes to it.
+
+A text matching nothing leaves the selection as it is and marks the field.

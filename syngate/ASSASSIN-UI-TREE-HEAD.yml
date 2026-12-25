@@ -5,4 +5,4 @@ test: b65664a2383339662e18e931fe98a2a711fc6e9966e57737e6e2976d399a14e0
 review: 9487fb7c54376be872cfc34775f1b33b150f4e95d36d858757c8698507fb5b5d
 ---
 Tree panel head
-holds the project title, the syngate status — the status chips and the gate banner —, the engine, page update and save states and the filter field, the page having no header above its panels.
+holds the project title, the syngate status — the status chips and the gate banner —, the engine, page update and save states and the search field, the page having no header above its panels.

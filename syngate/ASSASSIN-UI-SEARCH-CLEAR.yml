@@ -1,0 +1,6 @@
+---
+parents: [ASSASSIN-UI-SEARCH]
+test: ~
+---
+Search clear mark
+is a round button with a cross at the end of the search field, shown only while the field holds text, which empties the field and returns the focus to it, leaving the selection as it is.

@@ -87,7 +87,7 @@ def test_a_changed_page_reloads_an_idle_tab_with_its_state_kept_and_waits_on_a_b
     changed.write_bytes(assassin_ui.PAGE_FILE.read_bytes() + b"\n<!-- changed -->\n")
     enter_reply(page, "LEAF-001")
     page.eval(f"(() => {{ const input = {REPLY}; input.focus(); input.value = 'half a thought'; window.marker = 1; }})()")
-    page.eval("(() => { const filter = document.getElementById('filter'); filter.value = 'leaf'; filter.dispatchEvent(new Event('input')); })()")
+    page.eval("(() => { const search = document.getElementById('search'); search.value = 'leaf'; search.dispatchEvent(new Event('input')); })()")
     assert page.eval("[document.getElementById('page-update').hidden, document.documentElement.dataset.page]") == [True, assassin_ui.page_sha()]
 
     monkeypatch.setattr(assassin_ui, "PAGE_FILE", changed)
@@ -97,7 +97,7 @@ def test_a_changed_page_reloads_an_idle_tab_with_its_state_kept_and_waits_on_a_b
 
     page.eval("document.activeElement.blur()")  # idle: the next poll reloads the tab
     settle(page, "window.marker === undefined && state.model && document.querySelector('#tree [data-uid=\"LEAF-001\"]')")
-    kept = "[state.filter, document.getElementById('filter').value, state.selected, state.replies.get('LEAF-001'), document.getElementById('page-update').hidden, document.documentElement.dataset.page]"
+    kept = "[state.search, document.getElementById('search').value, state.selected, state.replies.get('LEAF-001'), document.getElementById('page-update').hidden, document.documentElement.dataset.page]"
     assert page.eval(kept) == ["leaf", "leaf", "LEAF-001", "half a thought", True, assassin_ui.page_sha()]
     enter_reply(page, "LEAF-001")
     page.wait(f"{REPLY}.value === 'half a thought'")  # the reply text is back in the line with the chat
